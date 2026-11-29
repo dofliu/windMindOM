@@ -222,9 +222,9 @@ def test_source_kind_is_known_before_the_live_loop_starts(tmp_path, monkeypatch)
     seen: Dict[str, object] = {}
     original = DataBroker._start_simulator
 
-    def spy(self: DataBroker, run_loop: bool = True, fresh: bool = False) -> None:
+    def spy(self: DataBroker, run_loop: bool = True, fresh: bool = False, **options: object) -> None:
         seen["kind"] = self._source_kind
-        original(self, run_loop=run_loop, fresh=fresh)
+        original(self, run_loop=run_loop, fresh=fresh, **options)  # type: ignore[arg-type]  # 回填等選項照傳
 
     monkeypatch.setattr(DataBroker, "_start_simulator", spy)
     for run_loop, kind in ((True, "simulation"), (False, "scenario")):

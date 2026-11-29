@@ -215,6 +215,39 @@ export function saveFarmEvents(config: FarmEventConfig): Promise<FarmEventState>
   return request<FarmEventState>('PUT', '/api/operations/farm-events', config);
 }
 
+// ─── 歷史回填（WMOM-20261126-02）──────────────────────────────────────────
+
+export interface BackfillStatus {
+  /** 還沒補完（Live 的時鐘還在追現在；批次暫停即時模擬、重啟中也是） */
+  active: boolean;
+  /** Live 迴圈正在補 */
+  running: boolean;
+  /** 回填的起點（風場時鐘，UTC）；這次啟動沒有回填為 null */
+  start: string | null;
+  /** 追上現在的時刻；還在補為 null */
+  finished_at: string | null;
+  sim_clock: string | null;
+  /** 還差幾秒（模擬時間） */
+  behind_s: number | null;
+  /** 每實際秒補幾個模擬秒 */
+  rate: number | null;
+  /** 估計還要幾個實際秒 */
+  eta_s: number | null;
+  /** 最多回填幾天（原始讀值的保留天數） */
+  max_days: number;
+  /** 沒有回填的原因 */
+  note: string | null;
+}
+
+export function fetchBackfill(): Promise<BackfillStatus> {
+  return request<BackfillStatus>('GET', '/api/operations/backfill');
+}
+
+/** 風場從頭開始、先補出 `days` 天的歷史（會丟掉目前的風場狀態；已存的讀值、事件、工單都留著）。 */
+export function startBackfill(days: number): Promise<BackfillStatus> {
+  return request<BackfillStatus>('POST', '/api/operations/backfill', { days });
+}
+
 export interface FaultGeneratorConfig {
   enabled: boolean;
   mean_days_between_faults: number;

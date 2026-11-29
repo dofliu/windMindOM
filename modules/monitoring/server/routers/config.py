@@ -467,6 +467,9 @@ async def set_time_scale(body: dict):
     scale = body.get("time_scale", 1.0)
     if scale < 1.0 or scale > 86400:
         raise HTTPException(400, "time_scale must be between 1 and 86400")
+    if b.simulator.backfilling:
+        # 回填是全速補跑、不看時間倍率（WMOM-20261126-02）：補完再設
+        raise HTTPException(409, "歷史回填中，回填結束後才能設定時間倍率")
     b.simulator.time_scale = float(scale)
     return {"time_scale": b.simulator.time_scale}
 

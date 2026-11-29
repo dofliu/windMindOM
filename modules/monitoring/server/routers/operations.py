@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Annotated, Dict, Optional, Tuple
+from typing import TYPE_CHECKING, Annotated, Dict, Optional, Tuple
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -23,6 +23,9 @@ from modules.workflow.domain import WorkOrderType
 from server.batch_state import reject_during_batch
 from server.data_broker import DataBroker
 from simulator.time_utils import iso_utc, parse_iso, utc_now
+
+if TYPE_CHECKING:
+    from simulator.wind_series import MeasuredWindPlayback
 
 router = APIRouter(prefix="/api/operations", tags=["operations"])
 
@@ -551,3 +554,71 @@ async def fault_records(
     broker = get_broker()
     cases = await asyncio.to_thread(broker.fault_records.cases, turbine_id, open_only, limit, source)
     return {"cases": cases}
+
+
+# ── 歷史回填（WMOM-20261126-02）──────────────────────────────────────────
+
+
+@router.get("/backfill", dependencies=[Depends(require_roles(Role.SUPERVISOR))])
+async def backfill_status() -> Dict[str, object]:
+    """歷史回填的進度：起點、模擬時鐘、還差多少秒、每實際秒補幾個模擬秒、估計還要多久；沒有回填的原因（``note``）。"""
+    return get_broker().backfill_status()
+
+
+@router.post("/backfill",
+             dependencies=[Depends(reject_during_batch), Depends(require_roles(Role.SUPERVISOR))])
+async def start_backfill(body: Dict[str, object]) -> Dict[str, object]:
+    """風場從頭開始，先補出 ``days`` 天的歷史再接著即時運轉。
+
+    會重新啟動即時模擬、丟掉目前的風場狀態（鎖存的跳機、疲勞、結垢、進行中的故障）；已經存下的讀值、事件、工單
+    都留著，回填的起點不早於它們（Live 的歷史在時間上不往回）——已經跑了一段的風場，能補的只有最後一筆之後
+    的空白。補的速度約每實際秒幾十個模擬秒（14 台約 74 倍），期間伺服器照常可用。
+
+    Args:
+        body: ``{"days": 天數, "wind_series_id": 選填, "alignment": "absolute" | "replay"}``。``days`` 大於 0、
+            不超過原始讀值的保留天數。``wind_series_id``：起跑前就套用這份匯入過的實測風況序列（同
+            ``POST /api/config/wind/series/{id}/apply``；``alignment`` 預設 ``absolute``——依日期對時，補的那幾天
+            就照那幾天實測的風；序列沒涵蓋的時段依 ``at_end`` 循環或回到模型）。
+
+    Returns:
+        回填的進度（同 ``GET /api/operations/backfill``）。
+    """
+    broker = get_broker()
+    raw = body.get("days")
+    try:
+        days = float(str(raw))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, "days 要是數字") from exc
+    keep = broker.backfill_max_days
+    if not 0 < days <= keep:
+        raise HTTPException(422, f"days 要大於 0、不超過原始讀值的保留天數 {keep}")
+    if broker.source_kind == "live":
+        raise HTTPException(409, "目前接的是實際資料（OPC），不能回填模擬的歷史")
+    measured = await _measured_playback(broker, body)
+    from server.app import activate_simulation
+
+    await asyncio.to_thread(activate_simulation, True, True, days, measured)
+    return broker.backfill_status()
+
+
+async def _measured_playback(broker: DataBroker, body: Dict[str, object]) -> Optional["MeasuredWindPlayback"]:
+    """回填要套用的實測風況序列（沒給 ``wind_series_id`` 為 None）。"""
+    raw_id = body.get("wind_series_id")
+    if raw_id is None:
+        return None
+    from simulator.wind_series import MeasuredWindPlayback, MeasuredWindSeries, WindSeriesError
+
+    try:
+        series_id = int(str(raw_id))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, "wind_series_id 要是整數") from exc
+    alignment = str(body.get("alignment") or "absolute")
+    stored = broker.storage.get_wind_series(series_id) if broker.storage is not None else None
+    if stored is None:
+        raise HTTPException(404, "找不到這份實測風況序列")
+    series = await asyncio.to_thread(MeasuredWindSeries.from_npz, stored["data"], stored["summary"])
+    try:
+        return MeasuredWindPlayback(series=series, series_id=series_id, name=stored["name"], alignment=alignment)
+    except WindSeriesError as exc:
+        raise HTTPException(422, str(exc)) from exc
+

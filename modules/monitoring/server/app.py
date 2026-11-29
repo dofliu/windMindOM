@@ -11,11 +11,13 @@ if TYPE_CHECKING:
 
     from modules.cost.services.failure_rates import FailureObservations
     from modules.workflow.domain.work_order import WorkOrder, WorkOrderStatus
+    from simulator.wind_series import MeasuredWindPlayback
     from simulator.engine import WindFarmSimulator
 
 from server.models import DataSourceConfig, DataSourceMode, SimulationConfig
 from server.farm_registry import FarmRegistry
 from server.data_broker import DataBroker
+from simulator.time_utils import iso_utc
 
 # Global instances
 farm_registry = FarmRegistry()
@@ -121,6 +123,8 @@ def _apply_continuous_run_settings(farm_id: str) -> None:
       之後以 ``PUT /api/operations/fault-generator`` / ``/crew`` / ``/inspection-plan`` 存的設定為準。
     - ``WMOM_OM_LOOP``（預設開）：運維閉環——即時模擬的跳機自動開工單、工單開工讓機組進維修模式、完工修復
       機組、記運轉狀態供可用率計算（WMOM-20261125-04）。
+    - ``WMOM_BACKFILL_DAYS``（預設 0）：自動啟動的即時模擬從頭開始時（沒有還原存檔），先補出這麼多天的歷史再接著
+      即時運轉（WMOM-20261126-02）；還原了存檔就接著上次的狀態跑、不回填。
 
     Args:
         farm_id: 啟用中的風場（只用在啟動訊息）。
@@ -144,8 +148,17 @@ def _apply_continuous_run_settings(farm_id: str) -> None:
     autostart = os.environ.get("WMOM_AUTOSTART_SOURCE", "").strip().lower()
     if autostart == "simulation":
         try:
-            activate_simulation(run_loop=True)
+            backfill_days = _env_days("WMOM_BACKFILL_DAYS", 0, minimum=0)
+            if backfill_days > broker.backfill_max_days:
+                # 補得更多也會被保留期刪掉
+                print(f"[Server] Warning: WMOM_BACKFILL_DAYS={backfill_days} 超過原始讀值的保留天數，"
+                      f"改成 {broker.backfill_max_days}")
+                backfill_days = broker.backfill_max_days
+            activate_simulation(run_loop=True, backfill_days=float(backfill_days))
             resumed = "resumed from checkpoint" if broker.live_restored else "fresh state"
+            backfill = broker.simulator.backfill if broker.simulator is not None else None
+            if backfill is not None and backfill.finished_at is None:
+                resumed += f", backfilling from {iso_utc(backfill.start)}"
             print(f"[Server] Active farm: {farm_id} (autostart: live simulation, {resumed})")
             return
         except Exception as exc:  # noqa: BLE001  自動啟動失敗不能讓伺服器起不來
@@ -295,10 +308,13 @@ def _start_modbus_for(simulator: 'Optional[WindFarmSimulator]') -> None:
         print(f"[Server] Warning: Modbus TCP server not started: {e}")
 
 
-def activate_simulation(run_loop: bool = True, fresh: bool = False) -> None:
+def activate_simulation(run_loop: bool = True, fresh: bool = False, backfill_days: float = 0.0,
+                        measured_wind: Optional["MeasuredWindPlayback"] = None) -> None:
     """啟動模擬來源：起 simulator + 套風場 spec（+ Modbus）。由 ``/api/source/select`` 呼叫、可重入。
 
     ``fresh=True``：即使開了重啟續跑（``WMOM_LIVE_RESUME``）也不還原存檔，風場從頭開始（WMOM-20261125-03-b）。
+    ``backfill_days``＞0：風場從頭開始時先補出這麼多天的歷史，再接著即時運轉（WMOM-20261126-02）；
+    ``measured_wind``＝Live 起跑前就套用的實測風況序列。
 
     ``run_loop=True``（「即時模擬」）＝自由跑連續產資料 + 起 Modbus TCP（給外部 client 讀即時值）。
     ``run_loop=False``（「產生情境」，DEC-20260720-01 PR B）＝只建 simulator 供批次生成、**不自由跑**、
@@ -308,24 +324,26 @@ def activate_simulation(run_loop: bool = True, fresh: bool = False) -> None:
     farm = farm_registry.get_farm(farm_id)
     turbine_count = farm.turbine_count if farm else 14
 
+    spec = None
+    if farm and farm.turbine_spec:
+        from simulator.physics.turbine_physics import TurbineSpec
+        try:
+            spec = TurbineSpec.from_farm_dict(farm.turbine_spec)
+        except Exception as e:  # noqa: BLE001
+            print(f"[Server] Warning: could not apply farm spec: {e}")
+
     _stop_modbus()  # 舊 simulator 若有 Modbus，先停（switch_mode 會換掉 simulator 物件）
+    # 機組規格在 Live 迴圈起跑前套上（broker 在建好模擬器、還原存檔之後才起跑）：起跑後才套的話，前面那幾步用的是
+    # 預設規格，而且 update_spec 會和 Live 執行緒同時動同一台機組——回填一起跑就是全速，那段會有好幾分鐘
     broker.switch_mode(
         DataSourceConfig(mode=DataSourceMode.SIMULATION),
         SimulationConfig(turbineCount=turbine_count),
         run_loop=run_loop,
         fresh=fresh,
+        backfill_days=backfill_days,
+        measured_wind=measured_wind,
+        turbine_spec=spec,
     )
-
-    if farm and farm.turbine_spec and broker.simulator:
-        from simulator.physics.turbine_physics import TurbineSpec
-        try:
-            spec = TurbineSpec.from_farm_dict(farm.turbine_spec)
-            for model in broker.simulator.turbines.values():
-                # 規格相同就不重套：update_spec 會重建 PLC 保護層，從存檔還原的鎖存與計數會被清掉
-                if model.spec != spec:
-                    model.update_spec(spec)
-        except Exception as e:  # noqa: BLE001
-            print(f"[Server] Warning: could not apply farm spec: {e}")
 
     if run_loop:
         _start_modbus_for(broker.simulator)

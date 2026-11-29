@@ -311,6 +311,24 @@ const FARM_EVENTS = {
   },
 };
 
+const BACKFILL_IDLE = {
+  active: false, running: false, start: null, finished_at: null, sim_clock: null, behind_s: null, rate: null,
+  eta_s: null, max_days: 183, note: null,
+};
+
+const BACKFILL_RUNNING = {
+  active: true,
+  running: true,
+  max_days: 183,
+  start: '2026-11-22T06:00:00.000000+00:00',
+  finished_at: null,
+  sim_clock: '2026-11-24T18:30:00.000000+00:00',
+  behind_s: 412200,
+  rate: 74.2,
+  eta_s: 5630,
+  note: null,
+};
+
 describe('自動運轉', () => {
   beforeEach(() => {
     routes['GET /api/operations/inspection-plan'] = () => ({ body: PLAN });
@@ -329,6 +347,7 @@ describe('自動運轉', () => {
     routes['PUT /api/operations/farm-events'] = (_u, init) => ({
       body: { ...FARM_EVENTS, config: JSON.parse(String(init.body)) },
     });
+    routes['GET /api/operations/backfill'] = () => ({ body: BACKFILL_IDLE });
   });
 
   async function openTab() {
@@ -351,6 +370,65 @@ describe('自動運轉', () => {
     const put = calls.find(c => c.method === 'PUT' && c.url.pathname === '/api/operations/fault-generator')!;
     expect(put.body).toEqual({ ...GENERATOR.config, enabled: true, mean_days_between_faults: 3 });
     expect(await screen.findByText('已儲存')).toBeInTheDocument();
+  });
+
+  it('歷史回填：顯示進度；開始前要確認，取消就不送', async () => {
+    routes['GET /api/operations/backfill'] = () => ({ body: BACKFILL_RUNNING });
+    routes['POST /api/operations/backfill'] = () => ({ body: BACKFILL_RUNNING });
+    await openTab();
+    const card = await screen.findByTestId('backfill');
+    expect(card).toHaveTextContent('回填起點 2026-11-22 06:00 UTC');
+    expect(screen.getByTestId('backfill-progress')).toHaveTextContent('還差 4.8 天');
+    expect(screen.getByTestId('backfill-progress')).toHaveTextContent('每實際秒補 74.2 秒');
+    expect(screen.getByTestId('backfill-progress')).toHaveTextContent('約再 1.6 小時');
+    expect(screen.getByRole('button', { name: '風場從頭開始並回填' })).toBeDisabled();
+    expect(card).toHaveTextContent('最多 183 天');
+  });
+
+  it('歷史回填：即時模擬暫停時照樣算還沒補完、繼續問進度，錯誤在下一次問到之後消掉', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let answer: { status?: number; body: unknown } = { body: { ...BACKFILL_RUNNING, running: false } };
+      routes['GET /api/operations/backfill'] = () => answer;
+      await openTab();
+      const card = await screen.findByTestId('backfill');
+      expect(card).toHaveTextContent('暫停中');
+      expect(screen.getByRole('button', { name: '風場從頭開始並回填' })).toBeDisabled();
+      answer = { status: 500, body: { detail: 'boom' } };
+      await act(async () => {
+        vi.advanceTimersByTime(10000);
+      });
+      await waitFor(() => expect(card).toHaveTextContent('boom'));
+      answer = { body: BACKFILL_RUNNING };
+      await act(async () => {
+        vi.advanceTimersByTime(10000);
+      });
+      await waitFor(() => expect(screen.getByTestId('backfill-progress')).toBeInTheDocument());
+      expect(card).not.toHaveTextContent('boom');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('歷史回填：送出天數；沒有回填的原因照列', async () => {
+    routes['POST /api/operations/backfill'] = () => ({
+      body: { ...BACKFILL_IDLE, note: '已存的資料已經到現在，沒有回填' },
+    });
+    await openTab();
+    await screen.findByTestId('backfill');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.change(screen.getByLabelText('回填幾天'), { target: { value: '14' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '風場從頭開始並回填' }));
+    });
+    expect(calls.some(c => c.method === 'POST' && c.url.pathname === '/api/operations/backfill')).toBe(false);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '風場從頭開始並回填' }));
+    });
+    expect(confirm).toHaveBeenCalledTimes(2);
+    const post = calls.find(c => c.method === 'POST' && c.url.pathname === '/api/operations/backfill')!;
+    expect(post.body).toEqual({ days: 14 });
+    expect(await screen.findByText('已存的資料已經到現在，沒有回填')).toBeInTheDocument();
   });
 
   it('風場事件：空白＝不產生，強度與時長沿用；發生過的列出來', async () => {

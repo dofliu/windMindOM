@@ -27,7 +27,7 @@ from .time_utils import iso_utc, parse_iso
 
 logger = logging.getLogger(__name__)
 
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 2  # 2：加歷史回填的狀態（WMOM-20261126-02）
 CHECKPOINT_FILENAME = "live_checkpoint.pkl"
 _MAGIC = b"WMOM-LIVE-CHECKPOINT\n"
 _MAX_HEADER_BYTES = 1 << 20
