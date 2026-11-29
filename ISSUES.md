@@ -17,10 +17,12 @@
 | in_progress | 1 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 176 |
-| **total** | **189** |
+| done | 177 |
+| **total** | **190** |
 
-最後更新：2026-11-29（**WMOM-20261126-04 done**：電網 recovery profile 的起點改用模擬時間——設定時只標記待定、下一次取值用那一步的模擬時間定；故障的注入時間也是模擬時間；電網模型與故障引擎不再讀實際時間。修正前模擬時間比實際時間早 1 小時，第一步算出 29 Hz / −7338 V；帶 recovery 的批次實際時間差 30 秒資料就不同。open 10 / in_progress 1 / deferred 2 / done 176 = 189。詳見 `work-logs/2026-11/2026-11-29-grid-sim-time.md`）。
+最後更新：2026-11-29（**WMOM-20261126-02 done**：歷史回填——Live 迴圈的時鐘從過去起跑、全速補到現在（每步 1 秒、14 台約 70 倍），讀值、事件、工單、故障紀錄、準備卡都和即時運轉一樣產生、依時間順序寫進去；回填中重啟接著補；可在起跑前套用實測風況；`POST/GET /api/operations/backfill`、`WMOM_BACKFILL_DAYS`、營運頁卡片，DEC-20261129-02。新開 WMOM-20261129-01（工單時間用風場時鐘）。open 10 / in_progress 1 / deferred 2 / done 177 = 190。詳見 `work-logs/2026-11/2026-11-29-history-backfill.md`）。
+
+前次：2026-11-29（**WMOM-20261126-04 done**：電網 recovery profile 的起點改用模擬時間——設定時只標記待定、下一次取值用那一步的模擬時間定；故障的注入時間也是模擬時間；電網模型與故障引擎不再讀實際時間。修正前模擬時間比實際時間早 1 小時，第一步算出 29 Hz / −7338 V；帶 recovery 的批次實際時間差 30 秒資料就不同。open 10 / in_progress 1 / deferred 2 / done 176 = 189。詳見 `work-logs/2026-11/2026-11-29-grid-sim-time.md`）。
 
 前次：2026-11-29（**WMOM-20261127-09 done**：準備卡認得只有 10 分鐘資料——卡片從讀值量取樣間隔（`signals.data_resolution_s`），過期的門檻＝一個取樣間隔＋5 分鐘，取樣間隔 ≥ 60 秒時標 `coarse_data`（不算降級）、卡上多一句說明；卡片 1.4，兩種卡共用；重播只有 10 分鐘統計時過期 10 → 0、標示資料有問題 76% → 59%（剩下是資料包太短沒有基準、同場機組太少），DEC-20261129-01。統計表原本停在 13 / 171 / 187，逐條核實後改正。open 11 / in_progress 1 / deferred 2 / done 175 = 189。詳見 `work-logs/2026-11/2026-11-29-ten-minute-cards.md`）。
 
@@ -2065,6 +2067,17 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Depends on**: WMOM-20261125-05（done）、EPIC-DS 題庫（done）
 - **Reference**: DEC-20261127-11、DEC-20261126-05
 
+### WMOM-20261129-01 — 工單的時間用風場時鐘
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: low
+- **Estimate**: 1 天
+- **Owner**: -
+- **Source**: WMOM-20261126-02（DEC-20261129-02）。歷史回填與時間倍率讓風場時鐘和實際時間不同，工單的建立 / 開工 / 完工時間（workflow 的 `created_at`、`started_at`、`finished_at`、業務編號的年月）仍是實際時間：回填期間開的工單都標在回填的那幾個小時，和事件、準備卡的風場時鐘對不上；對外 API 的工單游標依 `created_at`。
+- **Description**: 即時模擬開的工單（運維閉環、維修班、自動定檢）用風場時鐘記時間；人在畫面上開的單照實際時間——或一律記兩個時間。要決定：對外 API 給哪一個、業務編號的年月、工單游標、`crew.py` 與 `inspection_plan.py` 現在的換算、準備卡「以前的工單」的篩選（`briefing.py` 依 `created_at`）。
+- **Depends on**: WMOM-20261126-02（done）
+
 ### WMOM-20261127-09 — 故障出勤卡認得只有 10 分鐘資料的情況
 
 - **Status**: done（2026-11-29，DEC-20261129-01：卡片的 `signals` 加 `data_resolution_s`〔視窗與基準那段的讀值一起量、相鄰兩筆時間差的中位數，不到 3 個間隔為 null〕；`stale_data`＝最後一筆比截止點早超過一個取樣間隔＋5 分鐘〔`briefing.stale_after`〕；取樣間隔 ≥ 60 秒標 `coarse_data`、`notes` 多一句說明、不算降級；兩種卡共用〔`_reading_flags`〕，卡片 1.4；`external_api_v1.md` §3.10、前端跟著改；重播只有 10 分鐘統計時 `stale_data` 10 → 0、`coarse_data` 27/29〔另 2 張在資料包開始不久就跳機、統計不到 4 筆，量不出取樣間隔〕、標示資料有問題 76% → 59%，其他資料條件不變。詳見 `work-logs/2026-11/2026-11-29-ten-minute-cards.md`）
@@ -2202,7 +2215,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261126-02 — 歷史回填：先補出一段歷史，再接著即時運轉
 
-- **Status**: open
+- **Status**: done（2026-11-29，DEC-20261129-02：回填走 Live 迴圈本身——`WindFarmSimulator.begin_backfill(start)` 讓時鐘從過去起跑、全速補到現在〔不受 6 小時補跑上限、不看時間倍率，每步照樣 1 秒：天氣狀態是每次取值走一步，加大步長天氣會變慢〕，讀值 / 事件 / 工單 / 故障紀錄 / 準備卡 / 可用率都走即時運轉原本的路、依時間順序寫進去，歸檔、`live_epoch`、游標都不必另外處理；回填狀態跟著存檔、回填中重啟接著補且重跑段不重寫；起點不早於已存的資料；保留期資料時鐘每往前一天也跑一次；`POST/GET /api/operations/backfill`〔可在起跑前套用實測風況 `absolute`〕、`WMOM_BACKFILL_DAYS`、營運頁「歷史回填」卡；14 台約 70 倍〔7 天約 2.4 小時〕。工單時間仍是實際時間，另開 WMOM-20261129-01。詳見 `work-logs/2026-11/2026-11-29-history-backfill.md`）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 2–3 天

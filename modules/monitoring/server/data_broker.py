@@ -1,3 +1,4 @@
+import math
 import re
 import sys
 import os
@@ -5,7 +6,7 @@ import threading
 import time as _time
 from collections import deque
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator, List, Optional, Dict, Tuple, TYPE_CHECKING
 
@@ -31,6 +32,7 @@ from simulator.time_utils import (
 if TYPE_CHECKING:
     from server.om_loop import OmLoop
     from server.opc_adapter import OPCDAAdapter
+    from simulator.wind_series import MeasuredWindPlayback
 
 
 def _map_state(state: str) -> TurbineStatus:
@@ -246,6 +248,8 @@ class DataBroker:
     # 原始讀值總共留幾天（WMOM-20261125-03-c）：超過 RAW_RETENTION_DAYS 的部分在每日 Parquet 歸檔裡
     # （每列約 0.13 KB），循環保存。0＝不歸檔，照舊只留 RAW_RETENTION_DAYS 天。半年＝DEC-20261125-01
     ARCHIVE_RETENTION_DAYS = 183
+    # 資料時鐘每往前這麼多就跑一次保留期（回填與時間倍率讓資料時鐘跑得比實際時間快，WMOM-20261126-02）
+    RETENTION_DATA_STEP = timedelta(days=1)
     # 找「最近寫入的 Live 讀值」時最多往回看幾個 Live session（連續重啟而沒寫資料的 session 會佔掉名額）
     _CLOCK_LOOKBACK_SESSIONS = 200
     # 1-min aggregate retention (days)
@@ -303,6 +307,9 @@ class DataBroker:
         self.live_retrip: bool = False
         # 這次啟動的即時模擬是不是從存檔還原的
         self.live_restored: bool = False
+        # 歷史回填（WMOM-20261126-02）：沒有回填的原因（給管理端看）、估計速度的基準（實際時間, 模擬時鐘）
+        self.backfill_note: Optional[str] = None
+        self._backfill_progress: Optional[Tuple[float, datetime]] = None
         # 即時資料的連續段編號：這份風場狀態從頭開始的那個 session 的 id。還原存檔時沿用存檔裡的，
         # 所以重啟續跑、產生情境都不會改變它；只有風場狀態真的重來才會變
         self.live_epoch: int = 0
@@ -404,12 +411,15 @@ class DataBroker:
 
     def start(self, config: Optional[DataSourceConfig] = None,
               sim_config: Optional[SimulationConfig] = None,
-              run_loop: bool = True, fresh: bool = False) -> None:
+              run_loop: bool = True, fresh: bool = False, backfill_days: float = 0.0,
+              measured_wind: Optional["MeasuredWindPlayback"] = None) -> None:
         """Start the data broker in simulation or OPC mode and launch background maintenance.
 
         ``run_loop`` 只在 SIMULATION 有意義：True＝即時模擬（自由跑連續產資料，source_kind
         ``simulation``）；False＝產生情境（simulator 供批次、不自由跑，source_kind ``scenario``，
         DEC-20260720-01 PR B）。``fresh``＝即使開了重啟續跑也不還原存檔，風場從頭開始。
+        ``backfill_days``＞0（即時模擬、風場從頭開始時）：先補出這麼多天的歷史再接著即時運轉（WMOM-20261126-02）。
+        ``measured_wind``：Live 迴圈起跑前就套用的實測風況序列（回填時對時選 ``absolute``，補的那幾天就照實測的風）。
         """
         with self._lifecycle_lock:
             if sim_config:
@@ -423,7 +433,8 @@ class DataBroker:
             if self.mode == DataSourceMode.SIMULATION:
                 # 先設來源種類再起迴圈：Live 執行緒第一步的事件就要用模擬時鐘（live_clock 看這個欄位）
                 self._source_kind = "simulation" if run_loop else "scenario"
-                self._start_simulator(run_loop=run_loop, fresh=fresh)
+                self._start_simulator(run_loop=run_loop, fresh=fresh, backfill_days=backfill_days,
+                                      measured_wind=measured_wind)
             else:
                 self._start_opc(config)
                 self._source_kind = "live"
@@ -520,10 +531,15 @@ class DataBroker:
         None（未選）。"""
         return self._source_kind
 
-    def _start_simulator(self, run_loop: bool = True, fresh: bool = False) -> None:
+    def _start_simulator(self, run_loop: bool = True, fresh: bool = False, backfill_days: float = 0.0,
+                         measured_wind: Optional["MeasuredWindPlayback"] = None) -> None:
         """建立 simulator。``run_loop=True``＝即時模擬（起自由跑背景 thread、連續產資料）；
         ``run_loop=False``＝**產生情境**（DEC-20260720-01 PR B）：只建 simulator 供批次生成用，
-        **不起自由跑迴圈**——情境是可重現的凍結資料集，不該持續產生新資料。"""
+        **不起自由跑迴圈**——情境是可重現的凍結資料集，不該持續產生新資料。
+
+        ``backfill_days``＞0 且風場從頭開始（沒有還原存檔）：Live 從過去起跑、全速補到現在（``_begin_backfill``）。
+        ``measured_wind``：起跑前套用的實測風況序列（第一步就照它，不先跑一段模型的風）。
+        """
         if self.simulator and self.simulator.is_running:
             self.simulator.stop()
 
@@ -575,9 +591,15 @@ class DataBroker:
                     print(f"[DataBroker] 還原即時模擬的狀態時出錯，從頭開始：{exc}")
                     self._reset_resume_state()
             self.simulator.on_checkpoint(self._write_live_checkpoint)
+        self.backfill_note = None
         if run_loop and not self.live_restored:
             # 風場從頭開始（沒開續跑、沒有可用的存檔、選擇從頭開始）：時鐘接在已存的 Live 讀值之後
             self._continue_after_stored_data()
+            if backfill_days > 0:
+                self._begin_backfill(backfill_days)
+        elif run_loop and backfill_days > 0:
+            self.backfill_note = "還原了存檔：風場接著上次的狀態跑，沒有回填（要回填請選擇從頭開始）"
+        self._backfill_progress = None
         loop = self._om_loop_if_enabled()
         if run_loop and loop is not None:
             loop.rebuild()  # 進行中的工單 → 哪些機組在維修模式
@@ -587,9 +609,21 @@ class DataBroker:
         if run_loop:
             self.apply_live_settings()   # 故障產生器、模擬維修班的設定（存在風場 DB）
 
+        if run_loop and measured_wind is not None:
+            self.simulator.wind_model.set_measured(measured_wind)
+            clock = self.simulator.sim_clock
+            self.record_event(
+                event_type="wind", source="config", title="Wind config updated: measured series",
+                detail="Wind follows an imported measured series",
+                payload={"series_id": measured_wind.series_id, "alignment": measured_wind.alignment,
+                         "at_end": measured_wind.at_end},
+                timestamp=iso_utc(clock) if clock is not None else None)
+
         # Register data callback (throttled writes)
         self.simulator.on_data(self._on_sim_data)
         if run_loop:
+            if self.simulator.backfilling and self.simulator.sim_clock is not None:
+                self._backfill_progress = (_time.monotonic(), self.simulator.sim_clock)
             self.simulator.start(time_step=self._sim_config.timeStep)
 
     def _checkpoint_path(self) -> Path:
@@ -617,6 +651,73 @@ class DataBroker:
             simulator.start_clock_after(latest)
             self._last_write_slot = int(latest.timestamp() // self.WRITE_INTERVAL_S)  # 那個時段已經有一筆
             print(f"[DataBroker] 已存的 Live 讀值到 {iso_utc(latest)}（在現在之後），模擬時鐘接著走")
+
+    def _begin_backfill(self, days: float) -> None:
+        """歷史回填（WMOM-20261126-02）：Live 從 ``days`` 天前起跑、全速補到現在。
+
+        起點不早於已經存下的東西——Live 的歷史在時間上不往回：已存的 Live 讀值（寫入順序＝時間順序，對外 API 的
+        游標依寫入順序）、歸檔已經處理過的日子（``archived_through``，那些日子不會再歸檔）、SQLite 已經刪到的地方
+        （``hot_from``）。起點離現在不到一個寫入間隔就不回填。結果寫在 ``backfill_note``。
+        """
+        simulator = self.simulator
+        if simulator is None:
+            return
+        now = utc_now()
+        start = now - timedelta(days=days)
+        bounds: List[datetime] = []
+        try:
+            stamps = [self.storage.last_live_reading_timestamp(tid, max_sessions=self._CLOCK_LOOKBACK_SESSIONS)
+                      for tid in simulator.turbines]
+            latest = max((parse_iso(ts) for ts in stamps if ts), default=None)
+            if latest is not None:
+                bounds.append(latest + timedelta(seconds=self.WRITE_INTERVAL_S))
+            state = self.live_archive.state()
+            bounds += [parse_iso(moment) for moment in (state.archived_through, state.hot_from) if moment]
+        except Exception as exc:  # noqa: BLE001  查不到已存的到哪：不回填，照常從現在起跑
+            self.backfill_note = f"查不到已存的資料到哪，沒有回填：{exc}"
+            print(f"[DataBroker] {self.backfill_note}")
+            return
+        if simulator.sim_clock is not None:
+            bounds.append(simulator.sim_clock + timedelta(seconds=1))
+        start = max([start, *bounds])
+        # 起點對齊寫入的時段：第一筆讀值落在一個完整的時段開頭
+        slot = math.ceil(start.timestamp() / self.WRITE_INTERVAL_S) * self.WRITE_INTERVAL_S
+        start = datetime.fromtimestamp(slot, tz=timezone.utc)
+        if (now - start).total_seconds() < self.WRITE_INTERVAL_S:
+            self.backfill_note = "已存的資料已經到現在，沒有回填"
+            print(f"[DataBroker] {self.backfill_note}")
+            return
+        simulator.begin_backfill(start)
+        self.backfill_note = None
+        print(f"[DataBroker] 歷史回填：從 {iso_utc(start)} 起跑，全速補到現在（約 {(now - start).total_seconds() / 86400:.2f} 天）")
+
+    def backfill_status(self) -> Dict[str, object]:
+        """歷史回填的進度（WMOM-20261126-02）：起點、模擬時鐘、還差多少、補的速度與估計還要多久。
+
+        速度＝這次啟動（或還原）之後的平均：每實際秒補了幾個模擬秒。
+        """
+        simulator = self.simulator
+        state = simulator.backfill if simulator is not None else None
+        out: Dict[str, object] = {"active": False, "start": None, "finished_at": None, "sim_clock": None,
+                                  "behind_s": None, "rate": None, "eta_s": None, "note": self.backfill_note}
+        if simulator is None or state is None:
+            return out
+        clock = simulator.sim_clock
+        out.update(start=iso_utc(state.start), sim_clock=iso_utc(clock) if clock else None,
+                   finished_at=iso_utc(state.finished_at) if state.finished_at else None,
+                   active=simulator.backfilling and simulator.is_running)
+        if clock is None or not simulator.backfilling:
+            return out
+        behind = max(0.0, (utc_now() - clock).total_seconds())
+        out["behind_s"] = round(behind, 1)
+        wall = _time.monotonic()
+        baseline = self._backfill_progress
+        if baseline is not None and wall - baseline[0] >= 1.0:
+            rate = (clock - baseline[1]).total_seconds() / (wall - baseline[0])
+            if rate > 1.0:
+                out["rate"] = round(rate, 1)
+                out["eta_s"] = round(behind / (rate - 1.0))   # 補的同時現在也往前走
+        return out
 
     def _reset_resume_state(self) -> None:
         """清掉還原存檔留下的 broker 狀態（還原失敗、重新啟動時用）。"""
@@ -662,7 +763,11 @@ class DataBroker:
             return
         moment = parse_iso(last_written)
         gap_s = (moment - saved.sim_clock).total_seconds()
-        if abs(gap_s) > self._MAX_REPLAY_S * saved_scale:
+        replay_limit = self._MAX_REPLAY_S * saved_scale
+        if simulator.backfilling:
+            # 回填中是全速補跑（不受時間倍率限制）：存檔間隔的 30 實際秒可能已經補了好幾個模擬小時
+            replay_limit = max(replay_limit, simulator.MAX_CATCH_UP_S)
+        if abs(gap_s) > replay_limit:
             # 最後一列離存檔點太遠：不是「存檔後、關閉前」寫的（例：沒有命名的批次把模擬時間的列寫進
             # Live session），不拿它當重跑的依據
             return
@@ -941,15 +1046,18 @@ class DataBroker:
 
     def switch_mode(self, config: DataSourceConfig,
                     sim_config: Optional[SimulationConfig] = None,
-                    run_loop: bool = True, fresh: bool = False) -> None:
+                    run_loop: bool = True, fresh: bool = False, backfill_days: float = 0.0,
+                    measured_wind: Optional["MeasuredWindPlayback"] = None) -> None:
         """Switch between simulation and OPC data source modes.
 
-        ``run_loop`` 傳給 ``start``（SIMULATION 時：True＝即時模擬自由跑、False＝產生情境不自由跑）。
+        ``run_loop`` 傳給 ``start``（SIMULATION 時：True＝即時模擬自由跑、False＝產生情境不自由跑）；
+        ``backfill_days``、``measured_wind`` 見 ``start``。
         """
         with self._lifecycle_lock:
             self.stop()
             self.mode = config.mode
-            self.start(config, sim_config, run_loop=run_loop, fresh=fresh)
+            self.start(config, sim_config, run_loop=run_loop, fresh=fresh, backfill_days=backfill_days,
+                       measured_wind=measured_wind)
 
     # ── Background maintenance ──
 
@@ -972,8 +1080,13 @@ class DataBroker:
             self._maintenance_thread = None
 
     def _maintenance_loop(self) -> None:
-        """Run downsampling every 5 minutes, cleanup every hour."""
+        """Run downsampling every 5 minutes, cleanup every hour.
+
+        保留期（``run_retention``）除了每實際小時一次，資料時鐘每往前一天也跑一次（WMOM-20261126-02）：回填與
+        時間倍率讓資料時鐘跑得比實際時間快，只看實際時間的話 SQLite 會先堆幾天的讀值才歸檔。
+        """
         last_cleanup = 0
+        last_clock: Optional[datetime] = None
         while self._maintenance_running:
             # 可中斷睡眠：wait 回傳 True＝被 stop 喚醒（提早結束）；False＝睡滿 300 秒（做維護）。
             # 取代原本的 time.sleep(300)——那會讓 stop() 一律卡到 join timeout（5 秒）才回。
@@ -984,11 +1097,29 @@ class DataBroker:
             try:
                 self.storage.run_downsampling()
                 now = _time.time()
-                if now - last_cleanup > 3600:  # hourly
+                clock = self._retention_clock(self.storage)
+                if self._retention_due(now - last_cleanup, clock, last_clock):
                     self.run_retention()
                     last_cleanup = now
+                    last_clock = clock
+                elif last_clock is None:
+                    last_clock = clock
             except Exception as e:
                 print(f"[DataBroker] Maintenance error: {e}")
+
+    @classmethod
+    def _retention_due(cls, wall_since_last: float, clock: Optional[datetime],
+                       last_clock: Optional[datetime]) -> bool:
+        """該不該跑保留期：離上次超過一個實際小時，或資料時鐘從上次往前了 ``RETENTION_DATA_STEP``。
+
+        Args:
+            wall_since_last: 離上次跑過幾個實際秒。
+            clock: 現在的資料時鐘（``_retention_clock``）；沒有資料為 None。
+            last_clock: 上次跑時的資料時鐘；還沒記過為 None。
+        """
+        if wall_since_last > 3600:
+            return True
+        return clock is not None and last_clock is not None and clock - last_clock >= cls.RETENTION_DATA_STEP
 
     @property
     def om_loop(self) -> 'OmLoop':

@@ -4,6 +4,7 @@ import pickle
 import time
 import math
 import threading
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Dict, List, Callable, Optional, Set
 from collections import deque
@@ -49,6 +50,23 @@ def _zero_non_finite(scada: Dict[str, float]) -> List[str]:
 _MAX_PHYSICS_DT = 5.0
 
 
+@dataclass(frozen=True)
+class BackfillState:
+    """歷史回填的狀態（WMOM-20261126-02；跟著 Live 的存檔）。
+
+    Attributes:
+        start: 回填的起點（模擬時間）。
+        finished_at: 追上現在、結束回填時的模擬時鐘；還在補為 None。
+    """
+
+    start: datetime
+    finished_at: Optional[datetime] = None
+
+    def finished(self, clock: datetime) -> "BackfillState":
+        """結束回填（``clock``＝那時的模擬時鐘）。"""
+        return replace(self, finished_at=clock)
+
+
 class WindFarmSimulator:
     """Wind farm simulator engine — produces realistic SCADA data via callbacks.
 
@@ -72,7 +90,7 @@ class WindFarmSimulator:
     _CHECKPOINT_FIELDS = (
         "wind_model", "grid_model", "turbines", "fault_engine", "_turbulence_gen", "_per_turbine_wind",
         "_last_yaw_err_rad", "_direction_offset_deg", "_sim_clock", "latest_data", "fault_generator",
-        "farm_event_generator",
+        "farm_event_generator", "backfill",
     )
 
     def __init__(self, turbine_count: int = 14, base_wind_speed: float = 10.0,
@@ -103,6 +121,8 @@ class WindFarmSimulator:
         # Live 模擬時鐘：最近一步的時間（tz-aware UTC）；Live 還沒跑過為 None。單調遞增——時間倍率調回 1、
         # 批次結束、重啟還原之後都從這裡往後走，不跳回實際時間（WMOM-20261125-03-a）
         self._sim_clock: Optional[datetime] = None
+        # 歷史回填（WMOM-20261126-02）：Live 從過去的時刻起跑、全速補到現在；跟著存檔，重啟後接著補
+        self.backfill: Optional[BackfillState] = None
         self._running = False       # Live 自由跑迴圈旗標（_loop / start / stop 專用）
         self._bulk_running = False  # generate_bulk 批次續跑旗標（與 _running 解耦，見 stop_live_loop）
         # 即時模擬裡跳過機的故障不鎖機組：鎖存解除後自動重啟、故障還在就再跳（WMOM-20261125-06-a）。
@@ -454,6 +474,35 @@ class WindFarmSimulator:
         if self._sim_clock is None or moment > self._sim_clock:
             self._sim_clock = moment
 
+    def begin_backfill(self, start: datetime) -> None:
+        """歷史回填（WMOM-20261126-02）：Live 從過去的 ``start`` 起跑，全速補到現在，之後照常即時運轉。
+
+        回填走的就是 Live 迴圈本身（每步 ``time_step``、同一個 callback），只是時鐘從過去開始、落後多少都
+        補（不受 ``MAX_CATCH_UP_S`` 限制）、補的期間不看時間倍率。讀值、事件、工單、故障紀錄都和即時運轉
+        一樣產生，依時間順序寫進去。不加大步長：風況模型的天氣狀態是每次取值走一步（不是每模擬秒），步長
+        變大天氣的變化就跟著變慢，回填的歷史會和之後的即時資料不一樣。
+
+        Args:
+            start: 回填的起點（tz-aware；往下取到整秒）。第一步是 ``start`` 之後一個 ``time_step``。
+
+        Raises:
+            RuntimeError: Live 迴圈還在跑。
+            ValueError: ``start`` 不在模擬時鐘之後（Live 的歷史不往回）。
+        """
+        if self._thread is not None and self._thread.is_alive():
+            raise RuntimeError("Live 迴圈還在跑，不能開始回填")
+        start = to_utc(start).replace(microsecond=0)
+        if self._sim_clock is not None and start <= self._sim_clock:
+            raise ValueError(f"回填的起點 {start.isoformat()} 不在模擬時鐘 {self._sim_clock.isoformat()} 之後")
+        self._sim_clock = start
+        self.backfill = BackfillState(start=start)
+
+    @property
+    def backfilling(self) -> bool:
+        """正在回填（Live 的時鐘還在補到現在）。"""
+        state = self.backfill
+        return state is not None and state.finished_at is None
+
     def _emit(self, readings: List[Dict]) -> None:
         """把一步的讀值交給各 callback（個別 callback 出錯不影響模擬）。
 
@@ -478,6 +527,8 @@ class WindFarmSimulator:
         - ``time_scale`` > 1：每個實際秒跑 ``int(time_scale)`` 步，時鐘因此跑在實際時間前面；調回 1
           之後維持領先的量繼續走，不跳回實際時間。
         - 每一步都呼叫 callback（加速時也是）：寫入的間隔、事件的時間都跟模擬時鐘。
+        - 回填中（``begin_backfill``，WMOM-20261126-02）：落後多少都全速補、不跳到現在，也不看時間倍率；
+          追上現在（下一步的時間還沒到）就結束回填，之後照上面的規則。
 
         模擬時間一律 tz-aware UTC（WMOM-20261021-03-c）。
         """
@@ -504,7 +555,9 @@ class WindFarmSimulator:
                         # 不等下一個定期時間：幾秒後再試（多半是撞上 API 執行緒正在改模型）
                         next_checkpoint = time.monotonic() + self.CHECKPOINT_RETRY_S
                 scale = self.wind_model.time_scale
-                if scale <= 1.0:
+                backfill = self.backfill
+                filling = backfill is not None and backfill.finished_at is None
+                if scale <= 1.0 or filling:
                     if accelerated:
                         accelerated = False
                         lead = max(timedelta(0), clock - utc_now())
@@ -512,10 +565,15 @@ class WindFarmSimulator:
                     next_time = clock + step
                     behind = (target - next_time).total_seconds()
                     if behind < 0:
+                        if filling and backfill is not None:
+                            # 回填追上現在：之後照常即時運轉（存檔裡記下結束的時刻）
+                            self.backfill = backfill.finished(clock)
+                            self._checkpoint_requested = True
+                            continue
                         # 下一步的時間還沒到。stop() 會喚醒；其餘情況醒來後回頂端重新判斷
                         self._wake.wait(-behind)
                         continue
-                    if behind > self.MAX_CATCH_UP_S:
+                    if behind > self.MAX_CATCH_UP_S and not filling:
                         next_time = target.replace(microsecond=0)  # 落後太多：跳到現在
                     clock = next_time
                     self._sim_clock = clock
