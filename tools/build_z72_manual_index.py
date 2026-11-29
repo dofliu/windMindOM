@@ -43,7 +43,8 @@ def build_index(pages: List[str]) -> Dict[str, object]:
 
     Returns:
         ``{"source", "pages", "sections": [{"id", "title", "level", "start_page", "end_page"}]}``；``end_page``＝下一個
-        章節開始的那一頁（同一頁開始時就是這一頁），最後一節到手冊結尾。
+        （開始在比這一節晚的頁的）章節開始的那一頁——章節常從頁面中間開始，前一節的內文會延續到那一頁；最後一節到
+        手冊結尾。
     """
     toc = "\n".join(pages[i] for i in _TOC_PAGES)
     found: List[Dict[str, object]] = []
@@ -56,9 +57,7 @@ def build_index(pages: List[str]) -> Dict[str, object]:
     found.sort(key=lambda s: (int(str(s["start_page"])), str(s["id"])))
     for index, section in enumerate(found):
         later = [int(str(s["start_page"])) for s in found[index + 1:] if int(str(s["start_page"])) > int(str(section["start_page"]))]
-        section["end_page"] = (later[0] - 1) if later else len(pages)
-        if int(str(section["end_page"])) < int(str(section["start_page"])):
-            section["end_page"] = section["start_page"]
+        section["end_page"] = later[0] if later else len(pages)
     return {"source": "docs/__Z72UserManual.pdf（HEL0378LR03, Harakosan Europe BV）", "pages": len(pages),
             "sections": found}
 

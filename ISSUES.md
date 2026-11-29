@@ -2073,7 +2073,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261129-02 — 外部 RAG 驗證（第 1 層）：Z72 手冊 QA 答案檔
 
-- **Status**: in_progress
+- **Status**: in_progress（2026-11-29：章節索引 138 節、58 個碼的答案草稿〔532 個要點、每點附手冊原文摘錄並核對過、引用 61 個章節〕、確認頁 https://claude.ai/artifact/12hdiMdTadnuAGZfa2cBh4 ；等劉老師確認。詳見 `work-logs/2026-11/2026-11-29-manual-qa.md`）
 - **Milestone**: EPIC-SF（對外驗證）
 - **Priority**: medium
 - **Estimate**: 3–5 天（含劉老師確認）
