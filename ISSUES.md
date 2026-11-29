@@ -2215,7 +2215,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261126-02 — 歷史回填：先補出一段歷史，再接著即時運轉
 
-- **Status**: done（2026-11-29，DEC-20261129-02：回填走 Live 迴圈本身——`WindFarmSimulator.begin_backfill(start)` 讓時鐘從過去起跑、全速補到現在〔不受 6 小時補跑上限、不看時間倍率，每步照樣 1 秒：天氣狀態是每次取值走一步，加大步長天氣會變慢〕，讀值 / 事件 / 工單 / 故障紀錄 / 準備卡 / 可用率都走即時運轉原本的路、依時間順序寫進去，歸檔、`live_epoch`、游標都不必另外處理；回填狀態跟著存檔、回填中重啟接著補且重跑段不重寫；起點不早於已存的資料；保留期資料時鐘每往前一天也跑一次；`POST/GET /api/operations/backfill`〔可在起跑前套用實測風況 `absolute`〕、`WMOM_BACKFILL_DAYS`、營運頁「歷史回填」卡；14 台約 70 倍〔7 天約 2.4 小時〕。工單時間仍是實際時間，另開 WMOM-20261129-01。詳見 `work-logs/2026-11/2026-11-29-history-backfill.md`）
+- **Status**: done（2026-11-29，DEC-20261129-02：回填走 Live 迴圈本身——`WindFarmSimulator.begin_backfill(start)` 讓時鐘從過去起跑、全速補到現在〔不受 6 小時補跑上限、不看時間倍率，每步照樣 1 秒：天氣狀態是每次取值走一步，加大步長天氣會變慢〕，讀值 / 事件 / 工單 / 故障紀錄 / 準備卡 / 可用率都走即時運轉原本的路、依時間順序寫進去，歸檔、`live_epoch`、游標都不必另外處理；回填狀態跟著存檔、回填中重啟接著補且重跑段不重寫；起點不早於已存的資料；保留期資料時鐘每往前一天也跑一次；`POST/GET /api/operations/backfill`〔可在起跑前套用實測風況 `absolute`〕、`WMOM_BACKFILL_DAYS`、營運頁「歷史回填」卡；機組規格在起跑前套上〔code review〕；14 台約 65–70 倍〔端對端 6 小時 331 秒；7 天約 2.5 小時〕。工單時間仍是實際時間，另開 WMOM-20261129-01。詳見 `work-logs/2026-11/2026-11-29-history-backfill.md`）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 2–3 天

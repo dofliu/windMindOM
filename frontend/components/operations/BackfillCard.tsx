@@ -49,7 +49,10 @@ const BackfillCard: React.FC<Props> = ({ lang, pollMs = 10000 }) => {
     if (!active) return undefined;
     const timer = window.setInterval(() => {
       fetchBackfill()
-        .then(setStatus)
+        .then(next => {
+          setStatus(next);
+          setError(null);
+        })
         .catch(setError);
     }, pollMs);
     return () => window.clearInterval(timer);
@@ -109,7 +112,15 @@ const BackfillCard: React.FC<Props> = ({ lang, pollMs = 10000 }) => {
                 ) : null}
               </div>
             )}
-            {status.active && (
+            {status.active && !status.running && (
+              <div>
+                {ui(
+                  'Paused (the live farm is stopped, e.g. while a scenario is generated); it carries on when the live farm runs again.',
+                  '暫停中（即時模擬停著，例如正在產生情境）；即時模擬再跑起來就接著補。',
+                )}
+              </div>
+            )}
+            {status.active && status.running && (
               <div data-testid="backfill-progress">
                 {ui('Farm clock', '風場時鐘')} <span style={{ color: C.text }}>{fmtTime(status.sim_clock)}</span>
                 {' · '}
@@ -128,7 +139,14 @@ const BackfillCard: React.FC<Props> = ({ lang, pollMs = 10000 }) => {
           </div>
         )}
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <Field label={ui('Days to backfill', '回填幾天')}>
+          <Field
+            label={ui('Days to backfill', '回填幾天')}
+            hint={
+              status
+                ? ui(`At most ${status.max_days} (raw data retention)`, `最多 ${status.max_days} 天（原始讀值的保留天數）`)
+                : undefined
+            }
+          >
             <Input type="number" value={days} onChange={setDays} ariaLabel={ui('Days to backfill', '回填幾天')} />
           </Field>
           <Btn variant="primary" onClick={start} loading={starting} disabled={active}>

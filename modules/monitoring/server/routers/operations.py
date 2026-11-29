@@ -589,7 +589,7 @@ async def start_backfill(body: Dict[str, object]) -> Dict[str, object]:
         days = float(str(raw))
     except (TypeError, ValueError) as exc:
         raise HTTPException(422, "days 要是數字") from exc
-    keep = broker.archive_days if broker.archive_days > 0 else broker.raw_hot_days
+    keep = broker.backfill_max_days
     if not 0 < days <= keep:
         raise HTTPException(422, f"days 要大於 0、不超過原始讀值的保留天數 {keep}")
     if broker.source_kind == "live":

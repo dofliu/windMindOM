@@ -149,6 +149,11 @@ def _apply_continuous_run_settings(farm_id: str) -> None:
     if autostart == "simulation":
         try:
             backfill_days = _env_days("WMOM_BACKFILL_DAYS", 0, minimum=0)
+            if backfill_days > broker.backfill_max_days:
+                # 補得更多也會被保留期刪掉
+                print(f"[Server] Warning: WMOM_BACKFILL_DAYS={backfill_days} 超過原始讀值的保留天數，"
+                      f"改成 {broker.backfill_max_days}")
+                backfill_days = broker.backfill_max_days
             activate_simulation(run_loop=True, backfill_days=float(backfill_days))
             resumed = "resumed from checkpoint" if broker.live_restored else "fresh state"
             backfill = broker.simulator.backfill if broker.simulator is not None else None
@@ -319,7 +324,17 @@ def activate_simulation(run_loop: bool = True, fresh: bool = False, backfill_day
     farm = farm_registry.get_farm(farm_id)
     turbine_count = farm.turbine_count if farm else 14
 
+    spec = None
+    if farm and farm.turbine_spec:
+        from simulator.physics.turbine_physics import TurbineSpec
+        try:
+            spec = TurbineSpec.from_farm_dict(farm.turbine_spec)
+        except Exception as e:  # noqa: BLE001
+            print(f"[Server] Warning: could not apply farm spec: {e}")
+
     _stop_modbus()  # 舊 simulator 若有 Modbus，先停（switch_mode 會換掉 simulator 物件）
+    # 機組規格在 Live 迴圈起跑前套上（broker 在建好模擬器、還原存檔之後才起跑）：起跑後才套的話，前面那幾步用的是
+    # 預設規格，而且 update_spec 會和 Live 執行緒同時動同一台機組——回填一起跑就是全速，那段會有好幾分鐘
     broker.switch_mode(
         DataSourceConfig(mode=DataSourceMode.SIMULATION),
         SimulationConfig(turbineCount=turbine_count),
@@ -327,18 +342,8 @@ def activate_simulation(run_loop: bool = True, fresh: bool = False, backfill_day
         fresh=fresh,
         backfill_days=backfill_days,
         measured_wind=measured_wind,
+        turbine_spec=spec,
     )
-
-    if farm and farm.turbine_spec and broker.simulator:
-        from simulator.physics.turbine_physics import TurbineSpec
-        try:
-            spec = TurbineSpec.from_farm_dict(farm.turbine_spec)
-            for model in broker.simulator.turbines.values():
-                # 規格相同就不重套：update_spec 會重建 PLC 保護層，從存檔還原的鎖存與計數會被清掉
-                if model.spec != spec:
-                    model.update_spec(spec)
-        except Exception as e:  # noqa: BLE001
-            print(f"[Server] Warning: could not apply farm spec: {e}")
 
     if run_loop:
         _start_modbus_for(broker.simulator)

@@ -156,7 +156,8 @@ def test_a_new_farm_is_backfilled_in_time_order_then_runs_live(tmp_path: Path) -
     try:
         _wait(lambda: not sim.backfilling)
         status = broker.backfill_status()
-        assert status["active"] is False and status["finished_at"] is not None and status["note"] is None
+        assert status["active"] is False and status["running"] is False
+        assert status["finished_at"] is not None and status["note"] is None
         _wait(lambda: _stamps(broker)[-1] > parse_iso(str(status["finished_at"])))   # 之後照常寫
     finally:
         broker.stop()
@@ -255,6 +256,52 @@ def test_a_measured_wind_series_is_applied_before_the_first_step(tmp_path: Path)
     assert parse_iso(event["timestamp"]) == sim.backfill.start  # type: ignore[union-attr]
     rows = broker.live_history.readings("WT001", ["WMET_WSpeedNac"], limit=100)
     assert rows and all(abs(row.values[0] - 4.2) < 2.5 for row in rows), "第一筆就照實測的 4.2 m/s（加上紊流）"
+
+
+def test_the_farm_spec_is_applied_before_the_loop_starts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """機組規格在 Live 迴圈起跑前套上（code review）：回填一起跑就是全速，起跑後才套的話前面那段用的是預設規格。"""
+    from simulator.physics.turbine_physics import TurbineSpec
+
+    spec = TurbineSpec(rated_power_kw=1800.0)
+    seen: List[bool] = []
+    original = WindFarmSimulator.start
+
+    def start(self: WindFarmSimulator, time_step: float = 1.0) -> None:
+        seen.append(all(model.spec == spec for model in self.turbines.values()))
+        original(self, time_step)
+
+    monkeypatch.setattr(WindFarmSimulator, "start", start)
+    broker = _broker(tmp_path)
+    broker.start(DataSourceConfig(mode=DataSourceMode.SIMULATION), SimulationConfig(turbineCount=2, timeStep=1.0),
+                 run_loop=True, backfill_days=60 / 86400, turbine_spec=spec)
+    broker.stop()
+    assert seen == [True]
+
+
+def test_measured_wind_is_not_applied_when_no_backfill_starts(tmp_path: Path) -> None:
+    """要回填卻沒有回填（已存的資料已經到現在）：實測風況不套用，原因寫出來。"""
+    from simulator.wind_series import MeasuredWindPlayback, parse_csv
+
+    first = _broker(tmp_path)
+    _start(first)
+    try:
+        _wait(lambda: bool(_stamps(first)))
+    finally:
+        first.stop()
+    begin = utc_now().replace(second=0, microsecond=0)
+    lines = ["timestamp,wind_speed,wind_direction,ambient_temp,ti",
+             *[f"{(begin + timedelta(minutes=10 * i)).isoformat()},4.2,200,15,0.08" for i in range(5)]]
+    playback = MeasuredWindPlayback(series=parse_csv("\n".join(lines), timezone_name="UTC"), alignment="absolute")
+    second = _broker(tmp_path)
+    second.start(DataSourceConfig(mode=DataSourceMode.SIMULATION), SimulationConfig(turbineCount=2, timeStep=1.0),
+                 run_loop=True, backfill_days=1.0, measured_wind=playback)
+    try:
+        assert second.simulator is not None and second.simulator.wind_model.get_status()["mode"] != "measured"
+        status = second.backfill_status()
+        assert status["note"] == "已存的資料已經到現在，沒有回填；實測風況沒有套用"
+        assert status["max_days"] == second.archive_days
+    finally:
+        second.stop()
 
 
 # ── 3. 保留期也看資料時鐘 ─────────────────────────────────────────────────

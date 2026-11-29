@@ -312,11 +312,14 @@ const FARM_EVENTS = {
 };
 
 const BACKFILL_IDLE = {
-  active: false, start: null, finished_at: null, sim_clock: null, behind_s: null, rate: null, eta_s: null, note: null,
+  active: false, running: false, start: null, finished_at: null, sim_clock: null, behind_s: null, rate: null,
+  eta_s: null, max_days: 183, note: null,
 };
 
 const BACKFILL_RUNNING = {
   active: true,
+  running: true,
+  max_days: 183,
   start: '2026-11-22T06:00:00.000000+00:00',
   finished_at: null,
   sim_clock: '2026-11-24T18:30:00.000000+00:00',
@@ -379,6 +382,32 @@ describe('自動運轉', () => {
     expect(screen.getByTestId('backfill-progress')).toHaveTextContent('每實際秒補 74.2 秒');
     expect(screen.getByTestId('backfill-progress')).toHaveTextContent('約再 1.6 小時');
     expect(screen.getByRole('button', { name: '風場從頭開始並回填' })).toBeDisabled();
+    expect(card).toHaveTextContent('最多 183 天');
+  });
+
+  it('歷史回填：即時模擬暫停時照樣算還沒補完、繼續問進度，錯誤在下一次問到之後消掉', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let answer: { status?: number; body: unknown } = { body: { ...BACKFILL_RUNNING, running: false } };
+      routes['GET /api/operations/backfill'] = () => answer;
+      await openTab();
+      const card = await screen.findByTestId('backfill');
+      expect(card).toHaveTextContent('暫停中');
+      expect(screen.getByRole('button', { name: '風場從頭開始並回填' })).toBeDisabled();
+      answer = { status: 500, body: { detail: 'boom' } };
+      await act(async () => {
+        vi.advanceTimersByTime(10000);
+      });
+      await waitFor(() => expect(card).toHaveTextContent('boom'));
+      answer = { body: BACKFILL_RUNNING };
+      await act(async () => {
+        vi.advanceTimersByTime(10000);
+      });
+      await waitFor(() => expect(screen.getByTestId('backfill-progress')).toBeInTheDocument());
+      expect(card).not.toHaveTextContent('boom');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('歷史回填：送出天數；沒有回填的原因照列', async () => {

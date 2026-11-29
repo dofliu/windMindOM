@@ -565,7 +565,7 @@ class WindFarmSimulator:
                     next_time = clock + step
                     behind = (target - next_time).total_seconds()
                     if behind < 0:
-                        if filling and backfill is not None:
+                        if filling and backfill is not None:   # filling 已含 backfill 不是 None（給型別檢查）
                             # 回填追上現在：之後照常即時運轉（存檔裡記下結束的時刻）
                             self.backfill = backfill.finished(clock)
                             self._checkpoint_requested = True
