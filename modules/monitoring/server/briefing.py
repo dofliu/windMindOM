@@ -121,9 +121,11 @@ _FIT_MIN_DX: Dict[Tuple[str, Optional[str]], float] = {
 OWN_BASELINE_TAGS: Tuple[str, ...] = ("WVIB_Band1pX", "WVIB_Band1pY")
 SPEED_TAG = "WROT_RotSpd"
 ROTOR_SPEED_REF_RPM = TurbineSpec().max_rotor_rpm   # 只用來把量級拉回原本的單位；比的是比值，抵掉了
-OWN_BASELINE_MIN_RPM = 8.0        # 轉速太低時除以轉速² 會放大雜訊
+# 由 8.5 天回填（8 台，第 7.5 天注入結冰 0.3 / 0.15、變槳不平衡 0.25，都沒有警報）定：轉速 14 rpm 以上、門檻 1.15 時
+# 健康機組 0/160 個機組小時被標、有故障的 57/57；8 rpm 時健康機組被標 1/160，1.18 以上開始漏（DEC-20261129-03）
+OWN_BASELINE_MIN_RPM = 14.0       # 轉速太低時除以轉速² 會放大雜訊
 OWN_BASELINE_MIN_SAMPLES = 30     # 至少幾筆能用的讀值（10 秒一筆＝5 分鐘）
-OWN_BASELINE_HIGH_RATIO = 1.30    # 比自己的基準高這麼多（整段與最近一段都要）才算偏高——由 8.5 天回填的健康機組定
+OWN_BASELINE_HIGH_RATIO = 1.15    # 比自己的基準高這麼多（整段與最近一段都要）才算偏高
 # Z72 手冊：自動偏航在對準誤差超出 ±15° 才啟動——死區內的對準誤差是正常的運轉
 YAW_DEAD_BAND_DEG = 15.0
 _NORMAL_BANDS: Dict[str, float] = {
