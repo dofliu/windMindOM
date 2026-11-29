@@ -210,7 +210,7 @@ DELETE /api/auth/api-keys/{id}
 ```json
 {"business_key": "WO-LEGAC-202611-001", "turbine_id": "WT005", "data_cutoff": "2026-11-25T22:30:17.000000Z",
  "card": {
-  "card_version": "1.2", "kind": "fault_dispatch",
+  "card_version": "1.4", "kind": "fault_dispatch",
   "work_order": {"business_key": "WO-LEGAC-202611-001", "turbine_id": "WT005", "type": "corrective",
                  "priority": "normal", "source_alarm_code": 240},
   "data_cutoff": "2026-11-25T22:30:17.000000Z", "generated_late": false,
@@ -229,7 +229,7 @@ DELETE /api/auth/api-keys/{id}
    "recent_window": {"start": "2026-11-25T22:20:17.000000Z", "end": "2026-11-25T22:30:17.000000Z"},
    "baseline_window": {"start": "2026-11-25T15:30:17.000000Z", "end": "2026-11-25T21:30:17.000000Z"},
    "samples": 360, "baseline_samples": 277, "peers": 13,
-   "last_reading_ts": "2026-11-25T22:30:10.000000Z", "source": "...",
+   "last_reading_ts": "2026-11-25T22:30:10.000000Z", "data_resolution_s": 10.0, "source": "...",
    "items": [
     {"name": "Z72PLC__UI_Loc_WGEN_Analogue_GnBrgTmp1", "label_zh": "發電機軸承溫度",
      "label_en": "Generator Bearing Temp", "unit": "°C", "role": "primary",
@@ -255,12 +255,12 @@ DELETE /api/auth/api-keys/{id}
 | `data_cutoff` | 資料截止點（風場時鐘）＝工單建立之後第一批寫進歷史的讀值的時間，所以最多比建單晚一個取樣週期（10 秒）；建單當下歷史已經涵蓋到現在時就是建單當下。卡上的每一項都只用這個時間以前（含）的資料。`generated_late` 為 `true` 表示卡片是事後補的，截止點是補的那一刻 |
 | `event` | 開單依據的那筆事件（同 `/events` 的內容）。`turbine_state` 是截止點前最後一筆讀值的運轉狀態，`turbine_state_ts` 是那筆讀值的時間——讀值每 10 秒一筆，跳機當下產生的卡，這個狀態可能還是跳機前的 |
 | `recent_events` | 截止點前 7 天：這台機組同一個碼出現幾次（`same_code`）、其他警報 / 跳機碼各幾次（`other_codes`，最多 10 種）、事件前後 10 分鐘同場還有哪些機組送出同一個碼（`farm_same_code`——整場一起跳通常是外部原因） |
-| `signals` | 相關訊號的對照。`window`＝截止點前 1 小時、`recent_window`＝最後 10 分鐘、`baseline_window`＝再往前 6 小時。`peers`＝拿來比的機組數：同場其他機組裡，那 1 小時有一半以上時間在發電的 |
+| `signals` | 相關訊號的對照。`window`＝截止點前 1 小時、`recent_window`＝最後 10 分鐘、`baseline_window`＝再往前 6 小時。`peers`＝拿來比的機組數：同場其他機組裡，那 1 小時有一半以上時間在發電的。`data_resolution_s`（卡片 1.4 起）＝讀值的取樣間隔（秒）：這台機組視窗內相鄰兩筆的時間差的中位數（缺測、重複不影響），不到兩筆時看基準那段，都不到兩筆為 `null`；即時風場是 10，只有 10 分鐘統計時是 600 |
 | `signals.items[]` | `role`：`primary`（PLC 判定這個碼時看的量測）、`related`（同一條判定邏輯的其他量測；`primary` 加 `related` 最多 8 個）、`context`（機艙風速、功率、轉速）。`turbine_mean` / `recent_mean`＝這台機組 1 小時 / 最後 10 分鐘的平均；`last_value`（卡片 1.1 起）＝截止點前最後一筆讀值，斷線、卡住這類突然的變化在平均裡看不出來；`farm_median`、`farm_min`、`farm_max`、`recent_farm_median`＝同場的對照；`baseline_mean`＝自己前 6 小時的平均；`deviation`＝`high` / `low` / `normal` / `unknown` |
 | `past_work_orders` | 這張工單之前開的、同一台機組的工單（最多 10 張，新的在前；只有結構化欄位：`business_key`、`type`、`status`、`source_alarm_code`、`created_at`、`finished_at`） |
 | `manual` | 警報目錄（Z72 手冊 Appendix C）對這個碼列的原因與處置，照引、不加判斷。`status`：`ok` / `no_alarm_code` / `not_in_catalog` |
 | `inventory` | 目前固定是 `{"status": "no_mapping"}`：還沒有「警報碼 → 料件」的對應表，卡上不列料件 |
-| `data_quality` | `flags` 不是空的時候 `degraded` 為 `true`，表示證據不完整，要保守判讀 |
+| `data_quality` | `flags` 不是空的時候 `degraded` 為 `true`，表示證據不完整，要保守判讀；`coarse_data` 除外（卡片 1.4 起：只有統計值是資料來源的限制，卡上標明，不算降級） |
 
 `deviation` 的算法：這台機組的平均減同場中位數，除以同場的離散程度（1.4826 × 絕對中位差；至少取中位數的 2 % 與量測範圍的 0.5 %），絕對值 ≥ 3 算偏高或偏低。1 小時與最後 10 分鐘各算一次，任一個偏離就算偏離——最後才飆高的訊號在 1 小時平均裡會被稀釋。可比較的機組少於 3 台時給 `unknown`。
 
@@ -273,18 +273,19 @@ DELETE /api/auth/api-keys/{id}
 | `events_truncated` | 7 天內的事件太多，沒有掃完：次數可能少算 |
 | `signals_unmapped` | 這個碼沒有對應的量測：只列背景量測 |
 | `signal_data_missing` | 截止點前 1 小時這台機組沒有讀值 |
-| `stale_data` | 最後一筆讀值比截止點早 5 分鐘以上 |
+| `stale_data` | 最後一筆讀值比截止點早超過一個取樣間隔＋5 分鐘（卡片 1.4 起；10 秒資料約 5 分鐘、10 分鐘統計 15 分鐘——統計值標在每段的結束，最後一筆本來就可能比截止點早將近一段；不知道取樣間隔時 5 分鐘。1.3 以前一律 5 分鐘） |
 | `too_few_peers` | 可比較的機組少於 3 台：不做同場對照 |
 | `no_baseline` | 前 6 小時沒有讀值：沒有自己的基準 |
+| `coarse_data` | 卡片 1.4 起：讀值是 1 分鐘以上一筆的統計值（`data_resolution_s` ≥ 60；例：真實風場常只匯得出的 10 分鐘統計）。平均、最後 10 分鐘與 `last_value` 都來自統計值，看不到跳機前短時間的變化；`notes` 多一句說明。不算降級 |
 
-`card_version` 管卡片的欄位：加欄位升次版本，改名或刪除升主版本。1.1（2026-11-26）：每個訊號加 `last_value`；資料截止點改為建單之後第一批讀值的時間，訊號的視窗含截止點那一筆。1.2（2026-11-27）：加例行巡檢卡；故障出勤卡的欄位沒有變。1.3（2026-11-27）：例行巡檢卡的比法改了、加欄位（見下面例行巡檢卡的「卡片 1.3」）；故障出勤卡的欄位與比法都沒有變。
+`card_version` 管卡片的欄位：加欄位升次版本，改名或刪除升主版本。1.1（2026-11-26）：每個訊號加 `last_value`；資料截止點改為建單之後第一批讀值的時間，訊號的視窗含截止點那一筆。1.2（2026-11-27）：加例行巡檢卡；故障出勤卡的欄位沒有變。1.3（2026-11-27）：例行巡檢卡的比法改了、加欄位（見下面例行巡檢卡的「卡片 1.3」）；故障出勤卡的欄位與比法都沒有變。1.4（2026-11-29，WMOM-20261127-09，[DEC-20261129-01](../product/decision_log.md)）：兩種卡的 `signals` 加 `data_resolution_s`；`stale_data` 的門檻照取樣間隔放寬；加 `coarse_data`（不算降級）。即時風場的讀值是 10 秒一筆，這裡給出去的卡只多了欄位，過期的界線晚 10 秒。
 
 #### 例行巡檢卡（`kind`＝`routine_inspection`，卡片 1.2 起）
 
 定檢 / 預防保養工單的卡：一份固定的檢查清單（技師上塔的路線：塔底的變頻器與冷卻水、變壓器、電網 → 偏航 → 機艙的通風、發電機、主軸承、轉速量測 → 機艙頂的氣象感測器 → 輪轂與變槳 → 葉片），**依證據排順序**：有證據的項目往前（分數高的先），沒有證據的維持原訂順序；整張都沒有證據時順序完全不動。不刪項目，排在後面的照樣要檢查。
 
 ```json
-{"card_version": "1.3", "kind": "routine_inspection",
+{"card_version": "1.4", "kind": "routine_inspection",
  "work_order": {"business_key": "WO-LEGAC-202611-020", "turbine_id": "WT003", "type": "inspection",
                 "priority": "normal", "source_alarm_code": null},
  "data_cutoff": "2026-11-27T10:00:10.000000Z", "generated_late": false,
@@ -321,7 +322,7 @@ DELETE /api/auth/api-keys/{id}
 | `signals` | 同故障出勤卡的訊號對照，但視窗是 6 小時（最後 1 小時另算），`baseline_window` 是 7 天前同樣長的一段；每個訊號多一個 `checklist_item`。這台機組在視窗裡發電的時間不到一半（`own_producing_fraction` < 0.5，停機或維修中）時，量測不當證據（停著的機組轉速、溫度本來就和發電中的不一樣） |
 | 證據的來源 | 未結案的故障維修工單取這台機組**所有**未結案的（`past_work_orders` 只列最近 10 張）。卡片在工單建立時做好就不再更新：建單之後才發生的事件不會改變順序 |
 
-例行巡檢卡的 `data_quality.flags`：`events_truncated`、`signal_data_missing`、`stale_data`、`too_few_peers` 的意思同上表；`own_not_producing`＝這台機組大半時間沒有發電，量測不當證據；`signals_truncated`＝讀值多到超過一次讀取的上限，平均與最後一筆可能不準；`no_evidence`＝沒有任何算分的證據（1.3 起；1.2 是「順序沒變」，有證據的項目剛好排第一時也會標）；`no_baseline`＝7 天前沒有讀值。最後兩個不算降級（`degraded` 不會因此變成 `true`）。
+例行巡檢卡的 `data_quality.flags`：`events_truncated`、`signal_data_missing`、`stale_data`、`too_few_peers`、`coarse_data`（1.4 起，不算降級）的意思同上表；`own_not_producing`＝這台機組大半時間沒有發電，量測不當證據；`signals_truncated`＝讀值多到超過一次讀取的上限，平均與最後一筆可能不準；`no_evidence`＝沒有任何算分的證據（1.3 起；1.2 是「順序沒變」，有證據的項目剛好排第一時也會標）；`no_baseline`＝7 天前沒有讀值。最後兩個不算降級（`degraded` 不會因此變成 `true`）。
 
 **卡片 1.3**（WMOM-20261127-04，[DEC-20261127-06](../product/decision_log.md)）——減少沒有故障的機組被標注意：
 
@@ -412,3 +413,4 @@ while True:
 | 1.2 | 2026-11-26 | 加 `GET /work-orders`（工單的結構化欄位、字串游標）與 `GET /work-orders/{business_key}/briefing`（故障維修工單的出發前準備卡，`card_version` 1.0）。既有端點沒有變（WMOM-20261125-05） |
 | 1.2（修訂） | 2026-11-27 | 定檢 / 預防保養工單也有出發前準備卡（例行巡檢卡，`card_version` 1.2，§3.10）；端點、參數與故障出勤卡的欄位沒有變（WMOM-20261126-05） |
 | 1.2（修訂） | 2026-11-27 | 例行巡檢卡 `card_version` 1.3：量測扣掉運轉點再比、偏航死區、已處理的事件不算分、`no_evidence` 的意思（§3.10）；端點、參數與故障出勤卡沒有變；清單的 `met_sensors` 加 3P 振動、改名「…與對風」（WMOM-20261127-04 / -05） |
+| 1.2（修訂） | 2026-11-29 | 準備卡 `card_version` 1.4：`signals.data_resolution_s`、`stale_data` 的門檻照取樣間隔、新旗標 `coarse_data`（§3.10）；端點與參數沒有變（WMOM-20261127-09） |

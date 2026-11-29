@@ -102,6 +102,8 @@ export interface BriefingCard {
     samples: number;
     /** 拿來比的同場機組數（只算發電中的） */
     peers: number;
+    /** 卡片 1.4：讀值的取樣間隔（秒）；即時風場 10，只有 10 分鐘統計時 600；舊卡沒有 */
+    data_resolution_s?: number | null;
     items: BriefingSignal[];
   };
   past_work_orders: BriefingPastOrder[];

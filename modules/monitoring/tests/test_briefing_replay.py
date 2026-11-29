@@ -3,6 +3,7 @@
 1. 資料包換成卡片讀資料的兩個介面：事件與讀值和資料包逐筆相同；讀值晚到時看不到。
 2. 出勤：每次停機一張；答案從標準答案取（故障、干擾、電網事件）。
 3. 護欄：學生 starter kit 的 7 個範例資料包，用標準答案評分要過門檻；資料有問題時卡片要標出來。
+4. 只有 10 分鐘資料（WMOM-20261127-09）：卡片知道取樣間隔，過期的門檻照它放寬、標明只有統計值。
 """
 
 from __future__ import annotations
@@ -195,12 +196,69 @@ def test_bad_data_is_flagged_on_the_card(replayed: dict) -> None:
     assert stale["summary"]["degraded"] == 1.0
     ten = replayed["modes"]["ten_minute"]["summary"]
     assert ten["dispatches"] == replayed["modes"]["raw"]["summary"]["dispatches"], "只有 10 分鐘資料也做得出卡"
+    ten_rows = replayed["modes"]["ten_minute"]["rows"]
+    assert all("coarse_data" in row["flags"] and "stale_data" not in row["flags"] for row in ten_rows), \
+        "只有 10 分鐘統計：每張卡都標明，但不算過期（WMOM-20261127-09）"
+    assert {row["data_resolution_s"] for row in ten_rows} == {600.0}
+    assert ten["degraded"] < stale["summary"]["degraded"], "只有統計值本身不算資料有問題"
+    for mode in ("raw", "gaps", "duplicates", "stale"):
+        rows = replayed["modes"][mode]["rows"]
+        assert {row["data_resolution_s"] for row in rows} == {10.0}, f"{mode}：缺測、重複不改變取樣間隔"
+        assert not any("coarse_data" in row["flags"] for row in rows)
     raw = replayed["modes"]["raw"]["summary"]
     for mode in ("gaps", "duplicates", "stale"):
         assert replayed["modes"][mode]["summary"]["dispatches"] == raw["dispatches"], "資料條件不改變出勤"
     duplicates = replayed["modes"]["duplicates"]["summary"]
     assert abs(duplicates["key_signal_flagged"] - raw["key_signal_flagged"]) <= 1 / raw["with_fault"] + 1e-9, \
         "重複的讀值最多改變一張卡"
+
+
+# ── 4. 只有 10 分鐘資料（WMOM-20261127-09）───────────────────────────────
+
+
+def test_sampling_interval_ignores_gaps_and_duplicates() -> None:
+    stamps = [iso_utc(parse_iso("2026-03-02T01:00:00Z") + timedelta(seconds=10 * i)) for i in range(20)]
+    assert briefing._sampling_interval(stamps) == 10.0
+    holes = [ts for i, ts in enumerate(stamps) if i % 5 != 2]
+    assert briefing._sampling_interval(holes + holes[:4]) == 10.0, "缺測、重複都不改變中位數"
+    assert briefing._sampling_interval(stamps[:1]) is None and briefing._sampling_interval([]) is None
+
+
+def test_staleness_follows_the_sampling_interval() -> None:
+    """過期＝最後一筆離截止點超過一個取樣間隔＋5 分鐘：10 秒資料約 5 分鐘，10 分鐘統計 15 分鐘。"""
+    cutoff = parse_iso("2026-03-02T02:00:00Z")
+
+    def flags(age: timedelta, resolution: float | None) -> list:
+        info = {"samples": 6, "peers": 5, "last_reading_ts": sp.iso_z(iso_utc(cutoff - age)),
+                "data_resolution_s": resolution}
+        return briefing._reading_flags(info, cutoff)
+
+    assert briefing.stale_after(600.0) == timedelta(minutes=15)
+    assert briefing.stale_after(None) == briefing.STALE_AFTER
+    assert flags(timedelta(minutes=10), 600.0) == ["coarse_data"], "10 分鐘統計：最後一筆早 10 分鐘是正常的"
+    assert flags(timedelta(minutes=16), 600.0) == ["stale_data", "coarse_data"]
+    assert flags(timedelta(minutes=6), 10.0) == ["stale_data"]
+    assert flags(timedelta(minutes=5), 10.0) == []
+    assert flags(timedelta(minutes=6), None) == ["stale_data"], "不知道取樣間隔時照原本的 5 分鐘"
+
+
+def test_a_ten_minute_card_says_so_without_being_degraded() -> None:
+    """只有 10 分鐘統計的卡：``data_resolution_s``＝600、``coarse_data``、多一句說明；這個旗標本身不算降級。"""
+    pack = _pack("z72-starter-06")
+    results = br.replay_pack(pack, _truth("z72-starter-06"), "ten_minute")
+    for result in results:
+        card = result.card
+        assert card["card_version"] == briefing.CARD_VERSION == "1.4"
+        assert card["signals"]["data_resolution_s"] == 600.0
+        quality = card["data_quality"]
+        assert "coarse_data" in quality["flags"]
+        assert quality["degraded"] is bool(set(quality["flags"]) - {"coarse_data"})
+        assert any("10 分鐘一筆" in note for note in card["notes"])
+    assert any(not r.card["data_quality"]["degraded"] for r in results), "資料完整時只標明、不降級"
+    raw = br.replay_pack(pack, _truth("z72-starter-06"), "raw")[0].card
+    assert raw["signals"]["data_resolution_s"] == 10.0
+    assert "coarse_data" not in raw["data_quality"]["flags"]
+    assert not any("分鐘一筆" in note for note in raw["notes"])
 
 
 def test_the_cli_writes_a_report(tmp_path, monkeypatch) -> None:

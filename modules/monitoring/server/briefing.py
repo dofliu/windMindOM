@@ -55,7 +55,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # 1.2：加例行巡檢卡（kind=routine_inspection，WMOM-20261126-05）；故障出勤卡的欄位不變
-CARD_VERSION = "1.3"
+# 1.4：兩種卡的 ``signals`` 加 ``data_resolution_s``（讀值的取樣間隔）、過期的門檻照它放寬、只有粗的統計值時標
+# ``coarse_data``（WMOM-20261127-09）
+CARD_VERSION = "1.4"
 KIND_FAULT_DISPATCH = "fault_dispatch"
 KIND_ROUTINE_INSPECTION = "routine_inspection"
 # 例行巡檢卡：事件看最近 30 天；訊號看最近 6 小時（最後 1 小時另算），和 7 天前同樣長的一段比
@@ -74,7 +76,13 @@ SIGNAL_WINDOW = timedelta(hours=1)
 RECENT_WINDOW = timedelta(minutes=10)
 BASELINE_WINDOW = timedelta(hours=6)
 FARM_SAME_CODE_WINDOW = timedelta(minutes=10)
+# 最後一筆讀值離截止點超過「一個取樣間隔＋這麼久」算過期（10 秒資料約 5 分鐘；10 分鐘統計約 15 分鐘——統計值標在
+# 每段的結束，最後一筆本來就可能比截止點早將近一段）
 STALE_AFTER = timedelta(minutes=5)
+# 取樣間隔到這麼長就算粗的統計值（例：真實風場常只匯得出的 10 分鐘統計）：看不到跳機前短時間的變化
+COARSE_RESOLUTION_S = 60.0
+# 這些旗標只是說明，不算降級（``data_quality.degraded``）：只有粗的統計值是資料來源的限制，不是資料缺了
+_NOT_DEGRADING = frozenset({"coarse_data"})
 # 和同場其他機組比：至少要有幾台有資料才比；偏離幾個「穩健標準差」算偏高 / 偏低
 MIN_PEERS = 3
 DEVIATION_SIGMAS = 3.0
@@ -255,6 +263,7 @@ class _Window:
         # 讀滿上限：後面的讀值沒讀到（平均、最後一筆、資料是否過時都可能不對）
         self.truncated = len(rows) >= _WINDOW_LIMIT
         self.last_ts: Optional[str] = rows[-1].timestamp if rows else None
+        self.timestamps: List[str] = [row.timestamp for row in rows]
         self.means = np.full(len(tags), np.nan)
         self.recent = np.full(len(tags), np.nan)
         self.last = np.full(len(tags), np.nan)
@@ -297,6 +306,52 @@ def _deviation(value: Optional[float], peers: Sequence[float], floor: float) -> 
 
 def _number(value: float) -> Optional[float]:
     return None if np.isnan(value) else float(value)
+
+
+def _sampling_interval(timestamps: Sequence[str]) -> Optional[float]:
+    """讀值的取樣間隔（秒）：相鄰兩筆的時間差的中位數；重複的時間只算一次，不到兩筆給 None。
+
+    用中位數：缺測讓個別間隔變長、重複的讀值時間相同，都不影響。
+    """
+    times = sorted({parse_iso(ts) for ts in timestamps})
+    gaps = [(later - earlier).total_seconds() for earlier, later in zip(times, times[1:])]
+    return float(statistics.median(gaps)) if gaps else None
+
+
+def stale_after(resolution_s: Optional[float]) -> timedelta:
+    """最後一筆讀值離截止點超過多久算過期：一個取樣間隔＋``STALE_AFTER``（不知道間隔時只用 ``STALE_AFTER``）。"""
+    return STALE_AFTER + timedelta(seconds=resolution_s or 0.0)
+
+
+def _reading_flags(info: Dict[str, object], cutoff: datetime) -> List[str]:
+    """讀值的資料品質旗標（兩種卡共用）：沒有讀值、最後一筆太舊、同場可比的機組太少、只有粗的統計值。"""
+    flags: List[str] = []
+    resolution = _resolution_of(info)
+    if int(str(info["samples"])) == 0:
+        flags.append("signal_data_missing")
+    else:
+        last = info["last_reading_ts"]
+        if last is not None and cutoff - parse_iso(str(last)) > stale_after(resolution):
+            flags.append("stale_data")
+        if int(str(info["peers"])) < MIN_PEERS:
+            flags.append("too_few_peers")
+    if resolution is not None and resolution >= COARSE_RESOLUTION_S:
+        flags.append("coarse_data")
+    return flags
+
+
+def _resolution_of(info: Dict[str, object]) -> Optional[float]:
+    value = info.get("data_resolution_s")
+    return float(str(value)) if value is not None else None
+
+
+def _coarse_note(info: Dict[str, object]) -> List[str]:
+    """只有粗的統計值時，卡上多一句說明。"""
+    resolution = _resolution_of(info)
+    if resolution is None or resolution < COARSE_RESOLUTION_S:
+        return []
+    return [f"讀值約每 {resolution / 60.0:g} 分鐘一筆（統計值）：平均、最近一段與最後一筆都來自統計，"
+            "看不到短時間的變化（例如跳機前幾秒）。"]
 
 
 def _peer_fit(xs: Sequence[float], ys: Sequence[float], min_dx: float) -> Tuple[float, float]:
@@ -486,9 +541,16 @@ def _signal_items(history: LiveHistory, turbine_id: str, turbines: Sequence[str]
         "truncated": bool(mine.truncated or baseline.truncated),
         "peers": len(peers),
         "last_reading_ts": sp.iso_z(mine.last_ts) if mine.last_ts else None,
+        # 卡片 1.4：讀值的取樣間隔（秒；自己這段讀值的，不到兩筆時看基準那段；都不到兩筆為 None）
+        "data_resolution_s": _round_interval(_sampling_interval(mine.timestamps)
+                                             or _sampling_interval(baseline.timestamps)),
         "source": "live readings（與對外 API 的 /readings 相同）",
     }
     return items, info
+
+
+def _round_interval(seconds: Optional[float]) -> Optional[float]:
+    return None if seconds is None else round(seconds, 3)
 
 
 def _manual(code: Optional[int]) -> Dict[str, object]:
@@ -572,17 +634,8 @@ def build_fault_card(*, storage: Storage, history: LiveHistory, work_order: Work
     if code is not None and not primary:
         flags.append("signals_unmapped")
     items, info = _signal_items(history, turbine_id, turbines, tags, primary[:1], cutoff)
-    samples, baseline_samples, peer_count = int(str(info["samples"])), int(str(info["baseline_samples"])), int(
-        str(info["peers"]))
-    if samples == 0:
-        flags.append("signal_data_missing")
-    else:
-        last = info["last_reading_ts"]
-        if last is not None and cutoff - parse_iso(str(last)) > STALE_AFTER:
-            flags.append("stale_data")
-        if peer_count < MIN_PEERS:
-            flags.append("too_few_peers")
-    if baseline_samples == 0:
+    flags += _reading_flags(info, cutoff)
+    if int(str(info["baseline_samples"])) == 0:
         flags.append("no_baseline")
 
     state_tag = _pack_tags().get("WTUR_TurSt")
@@ -638,12 +691,13 @@ def build_fault_card(*, storage: Storage, history: LiveHistory, work_order: Work
         } for order in list(past_work_orders)[:_MAX_LISTED]],
         "manual": _manual(code),
         "inventory": {"status": "no_mapping", "note": "目前沒有「警報碼 → 料件」的對應表，卡上不列料件"},
-        "data_quality": {"flags": flags, "degraded": bool(flags)},
+        "data_quality": {"flags": flags, "degraded": bool(set(flags) - _NOT_DEGRADING)},
         "notes": [
             "本卡只整理看得到的資料（讀值、PLC 事件、工單、手冊），不判定根因。",
             "「相關訊號」依 PLC 的判定邏輯挑選；偏高 / 偏低是和同場其他發電中的機組同一時段的平均比"
             "（事件前 1 小時，或最後 10 分鐘）。",
             "工單的時間是實際時間；卡上的資料截止點、事件與讀值的時間是風場時鐘。",
+            *_coarse_note(info),
         ],
     }
 
@@ -912,15 +966,7 @@ def build_inspection_card(*, storage: Storage, history: LiveHistory, work_order:
                                       "recent_expected_mean": signal.get("recent_expected_mean"),
                                       "normalized_by": signal.get("normalized_by"),
                                       "normalized_transform": signal.get("normalized_transform")})
-    samples, peer_count = int(str(info["samples"])), int(str(info["peers"]))
-    if samples == 0:
-        flags.append("signal_data_missing")
-    else:
-        last = info["last_reading_ts"]
-        if last is not None and cutoff - parse_iso(str(last)) > STALE_AFTER:
-            flags.append("stale_data")
-        if peer_count < MIN_PEERS:
-            flags.append("too_few_peers")
+    flags += _reading_flags(info, cutoff)
     if int(str(info["baseline_samples"])) == 0:
         flags.append("no_baseline")
 
@@ -989,7 +1035,8 @@ def build_inspection_card(*, storage: Storage, history: LiveHistory, work_order:
             "finished_at": iso_utc(order.finished_at) if order.finished_at else None,
         } for order in list(past_work_orders)[:_MAX_LISTED]],
         # 沒有證據、沒有 7 天前的基準（風場剛開始跑）都不算降級：排序不靠基準
-        "data_quality": {"flags": flags, "degraded": bool(set(flags) - {"no_evidence", "no_baseline"})},
+        "data_quality": {"flags": flags,
+                         "degraded": bool(set(flags) - {"no_evidence", "no_baseline"} - _NOT_DEGRADING)},
         "notes": [
             "本卡只整理看得到的資料（讀值、PLC 事件、工單），不判定根因；排在後面的項目照樣要檢查。",
             "有證據的項目往前：最近 30 天的警報 / 跳機、量測和同場其他發電中的機組比偏高 / 偏低、未結案的故障維修"
@@ -1003,6 +1050,7 @@ def build_inspection_card(*, storage: Storage, history: LiveHistory, work_order:
             "卡片在工單建立時產生，之後不再更新：建單之後才發生的事件不會改變順序。",
             "這台機組大半時間沒有發電時，量測不和同場比、不當證據。",
             "工單的時間是實際時間；卡上的資料截止點、事件與讀值的時間是風場時鐘。",
+            *_coarse_note(info),
         ],
     }
 
