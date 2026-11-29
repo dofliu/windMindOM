@@ -273,7 +273,7 @@ def test_a_ten_minute_card_says_so_without_being_degraded() -> None:
     results = br.replay_pack(pack, _truth("z72-starter-06"), "ten_minute")
     for result in results:
         card = result.card
-        assert card["card_version"] == briefing.CARD_VERSION == "1.4"
+        assert card["card_version"] == briefing.CARD_VERSION == "1.5"
         assert card["signals"]["data_resolution_s"] == 600.0
         quality = card["data_quality"]
         assert "coarse_data" in quality["flags"]

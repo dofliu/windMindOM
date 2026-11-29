@@ -375,6 +375,39 @@ describe('InspectionCardView', () => {
     expect(screen.getByText('有證據的項目原本就排在前面，維持原訂順序。')).toBeInTheDocument();
   });
 
+  it('describes 1P vibration compared with the turbine itself (card 1.5)', () => {
+    const base = inspectionCard();
+    render(
+      <ThemeProvider>
+        <InspectionCardView
+          card={inspectionCard({
+            checklist: {
+              order_changed: true,
+              items: [
+                {
+                  ...base.checklist.items[0],
+                  id: 'blades',
+                  label_zh: '葉片（目視、1P 振動）',
+                  label_en: 'Blades (visual, 1P vibration)',
+                  evidence: [
+                    {
+                      type: 'signal', name: 'Band1pY', label_zh: '1P 振動 Y', label_en: '1P vibration Y', unit: 'mm/s',
+                      deviation: 'high', turbine_mean: 0.48, recent_mean: 0.5, farm_median: 0.4,
+                      normalized_by: 'RotSpd', normalized_transform: 'speed_squared', compare: 'own_baseline',
+                      own_ratio: 1.62, recent_own_ratio: 1.7,
+                    },
+                  ],
+                },
+              ],
+            },
+          })}
+          lang="zh"
+        />
+      </ThemeProvider>,
+    );
+    expect(screen.getByTestId('inspection-item-blades')).toHaveTextContent('1P 振動 Y 偏高：比自己 7 天前高 62%（已除以轉速²）');
+  });
+
   it('says when the readings are only 10-minute statistics', () => {
     const base = inspectionCard();
     render(

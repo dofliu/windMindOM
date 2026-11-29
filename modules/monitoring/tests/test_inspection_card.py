@@ -163,7 +163,7 @@ def test_the_card_carries_only_observable_data(farm: Farm) -> None:
     blob = json.dumps(stored["card"], ensure_ascii=False)
     for leak in ("transformer_overheat", "答案", "在這台", "scenario", "severity", "component"):
         assert leak not in blob, leak
-    assert stored["card"]["card_version"] == briefing.CARD_VERSION == "1.4"
+    assert stored["card"]["card_version"] == briefing.CARD_VERSION == "1.5"
     names = {column.name for column in sp.pack_columns()}
     assert {item["name"] for item in stored["card"]["signals"]["items"]} <= names
 

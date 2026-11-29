@@ -144,8 +144,14 @@ export type InspectionEvidence =
       recent_expected_mean?: number | null;
       /** 拿來當運轉點的量測（功率或風速） */
       normalized_by?: string | null;
-      /** 'cube_root'＝用功率的立方根 */
+      /** 'cube_root'＝用功率的立方根；'speed_squared'＝除以轉速²（卡片 1.5，1P 振動） */
       normalized_transform?: string | null;
+      /** 卡片 1.5：'own_baseline'＝不和同場比，和這台機組自己 7 天前比（1P 振動） */
+      compare?: 'own_baseline';
+      /** 卡片 1.5：最近 6 小時 ÷ 7 天前同樣長的一段（都除以轉速²） */
+      own_ratio?: number | null;
+      /** 卡片 1.5：最後 1 小時 ÷ 7 天前那段 */
+      recent_own_ratio?: number | null;
     }
   | { type: 'open_work_order'; business_key: string; source_alarm_code: number | null; status: string };
 
