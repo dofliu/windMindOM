@@ -405,7 +405,29 @@ describe('InspectionCardView', () => {
         />
       </ThemeProvider>,
     );
-    expect(screen.getByTestId('inspection-item-blades')).toHaveTextContent('1P 振動 Y 偏高：比自己 7 天前高 62%（已除以轉速²）');
+    expect(screen.getByTestId('inspection-item-blades')).toHaveTextContent(
+      '1P 振動 Y 偏高：和自己 7 天前比 +62%，最後 1 小時 +70%（已除以轉速²）',
+    );
+  });
+
+  it('falls back to the farm wording when the own-baseline ratio is missing', () => {
+    const base = inspectionCard();
+    const evidence = {
+      type: 'signal' as const, name: 'Band1pY', label_zh: '1P 振動 Y', label_en: '1P vibration Y', unit: 'mm/s',
+      deviation: 'high' as const, turbine_mean: 0.48, recent_mean: 0.5, farm_median: 0.4, compare: 'own_baseline' as const,
+      own_ratio: null,
+    };
+    render(
+      <ThemeProvider>
+        <InspectionCardView
+          card={inspectionCard({
+            checklist: { order_changed: true, items: [{ ...base.checklist.items[0], id: 'blades', evidence: [evidence] }] },
+          })}
+          lang="zh"
+        />
+      </ThemeProvider>,
+    );
+    expect(screen.getByTestId('inspection-item-blades')).toHaveTextContent('1P 振動 Y 偏高：0.5 mm/s（同場 0.4）');
   });
 
   it('says when the readings are only 10-minute statistics', () => {

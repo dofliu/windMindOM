@@ -34,6 +34,12 @@ export interface BriefingSignal {
   recent_farm_median: number | null;
   baseline_mean: number | null;
   change_from_baseline: number | null;
+  /** 卡片 1.5（例行巡檢卡的 1P 振動）：'own_baseline'＝和自己 7 天前比，不和同場比 */
+  compare?: 'own_baseline';
+  /** 卡片 1.5：最近 6 小時 ÷ 7 天前同樣長的一段（都除以轉速²） */
+  own_ratio?: number | null;
+  /** 卡片 1.5：最後 1 小時 ÷ 7 天前那段 */
+  recent_own_ratio?: number | null;
 }
 
 export interface BriefingEvent {

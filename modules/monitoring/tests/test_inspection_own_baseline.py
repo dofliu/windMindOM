@@ -14,7 +14,7 @@ from __future__ import annotations
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
@@ -71,10 +71,10 @@ def _frame(extra_now: Dict[str, float], extra_before: Optional[Dict[str, float]]
     return pd.DataFrame(rows)
 
 
-def _signals(frame: pd.DataFrame, turbine: str) -> Dict[str, Dict[str, object]]:
-    tags = ["WVIB_Band1pX", "WVIB_Band1pY", "WROT_RotSpd"]
+def _signals(frame: pd.DataFrame, turbine: str,
+             tags: Sequence[str] = ("WVIB_Band1pX", "WVIB_Band1pY", "WROT_RotSpd")) -> Dict[str, Dict[str, object]]:
     items, _ = briefing._signal_items(
-        PackReadings(frame), turbine, list(IMBALANCE), tags, (), CUTOFF, window=briefing.INSPECTION_SIGNAL_WINDOW,
+        PackReadings(frame), turbine, list(IMBALANCE), list(tags), (), CUTOFF, window=briefing.INSPECTION_SIGNAL_WINDOW,
         recent=briefing.INSPECTION_RECENT_WINDOW, baseline_lag=briefing.INSPECTION_BASELINE_LAG, normalize=True)
     return {str(item["name"]): item for item in items}
 
@@ -108,6 +108,36 @@ def test_cannot_compare_without_enough_usable_readings(case: str) -> None:
     frame = _frame({"WT002": 0.3}, before=False) if case == "no_baseline" else _frame({"WT002": 0.3}, rpm=4.0)
     signal = _signals(frame, "WT002")[_name("WVIB_Band1pY")]
     assert signal["deviation"] == "unknown" and signal["own_ratio"] is None
+
+
+def test_both_windows_must_be_comparable() -> None:
+    """最後一小時停機（能用的讀值不夠）：門檻是在「6 小時與最後 1 小時都要過」下定的，只有 6 小時不下判斷。"""
+    frame = _frame({"WT002": 0.3})
+    last_hour = (frame["timestamp"] >= pd.Timestamp(CUTOFF - timedelta(hours=1))) & (frame["turbine_id"] == "WT002")
+    frame.loc[last_hour, _name("WTUR_TurSt")] = 1.0
+    signal = _signals(frame, "WT002")[_name("WVIB_Band1pY")]
+    assert float(str(signal["own_ratio"])) > briefing.OWN_BASELINE_HIGH_RATIO
+    assert signal["recent_own_ratio"] is None and signal["deviation"] == "unknown"
+
+
+def test_without_rotor_speed_it_does_not_fall_back_to_the_farm() -> None:
+    """沒有轉速可除：無法比較，不退回和同場比（固有不平衡最大的健康機組在同場比會偏高）。"""
+    frame = _frame({})
+    signal = _signals(frame, "WT001", tags=("WVIB_Band1pX", "WVIB_Band1pY"))[_name("WVIB_Band1pY")]
+    assert signal["compare"] == "own_baseline" and signal["deviation"] == "unknown"
+    assert signal["own_ratio"] is None and signal["normalized_transform"] is None
+
+
+def test_one_direction_is_enough() -> None:
+    """X 或 Y 任一個偏高就算（變槳不平衡有時只有一個方向兩段都過門檻）。"""
+    frame = _frame({"WT002": 0.3})
+    frame.loc[frame["turbine_id"] == "WT002", _name("WVIB_Band1pX")] = frame.loc[
+        frame["turbine_id"] == "WT001", _name("WVIB_Band1pX")].to_numpy()[: int((frame["turbine_id"] == "WT002").sum())]
+    signals = _signals(frame, "WT002")
+    assert signals[_name("WVIB_Band1pY")]["deviation"] == "high"
+    card = _card(frame, "WT002")
+    blades = next(item for item in card["checklist"]["items"] if item["id"] == "blades")  # type: ignore[index]
+    assert blades["attention"] is True
 
 
 # ── 2. 例行巡檢卡 ─────────────────────────────────────────────────────────

@@ -120,7 +120,7 @@ _FIT_MIN_DX: Dict[Tuple[str, Optional[str]], float] = {
 # 只看偏高（7 天前那段若有結冰，現在反而偏低，那不是要檢查的東西）
 OWN_BASELINE_TAGS: Tuple[str, ...] = ("WVIB_Band1pX", "WVIB_Band1pY")
 SPEED_TAG = "WROT_RotSpd"
-ROTOR_SPEED_REF_RPM = TurbineSpec().max_rotor_rpm   # 只用來把量級拉回原本的單位；比的是比值，抵掉了
+ROTOR_SPEED_REF_RPM = TurbineSpec().max_rotor_rpm   # Z72 的最高轉速：只把量級拉回原本的單位，比的是比值，抵掉了
 # 由 8.5 天回填（8 台，第 7.5 天注入結冰 0.3 / 0.15、變槳不平衡 0.25，都沒有警報）定：轉速 14 rpm 以上、門檻 1.15 時
 # 健康機組 0/160 個機組小時被標、有故障的 57/57；8 rpm 時健康機組被標 1/160，1.18 以上開始漏（DEC-20261129-03）
 OWN_BASELINE_MIN_RPM = 14.0       # 轉速太低時除以轉速² 會放大雜訊
@@ -266,12 +266,13 @@ class _Window:
     """一台機組在一段時間的讀值：各量測的平均、最近一段的平均、發電中的時間比例。"""
 
     def __init__(self, history: LiveHistory, turbine_id: str, tags: Sequence[str], start: datetime, end: datetime,
-                 recent_from: Optional[datetime] = None, producing_only: bool = False) -> None:
+                 recent_from: Optional[datetime] = None, producing_only: bool = False, keep_rows: bool = False) -> None:
         """讀一段時間的讀值。
 
         Args:
             producing_only: 平均只算發電中的讀值（例行巡檢卡：比的是運轉中的表現，停機維修那段的轉速、溫度、
                 葉片角度本來就不一樣）。發電時間的比例照樣算全部的讀值。
+            keep_rows: 留著讀值給 ``speed_normalized`` 用（例行巡檢卡自己這台機組的兩段；同場的機組不必留）。
         """
         columns = list(tags) + [_STATE_TAG]
         rows = history.readings(turbine_id, columns, start=iso_utc(start), end=iso_utc(end), limit=_WINDOW_LIMIT)
@@ -298,14 +299,15 @@ class _Window:
         used = (state == _PRODUCTION_STATE) if producing_only else np.ones(len(rows), dtype=bool)
         if used.any():
             self.means = self._mean(matrix[used, :-1])
-        self._matrix, self._used = matrix[:, :-1], state == _PRODUCTION_STATE
-        self._recent_rows = np.ones(len(rows), dtype=bool)
+        recent_rows = np.ones(len(rows), dtype=bool)
         if recent_from is not None:
             key = iso_utc(recent_from)
-            self._recent_rows = np.array([row.timestamp >= key for row in rows])
-            picked = self._recent_rows & used
+            recent_rows = np.array([row.timestamp >= key for row in rows])
+            picked = recent_rows & used
             if picked.any():
                 self.recent = self._mean(matrix[picked, :-1])
+        if keep_rows:
+            self._matrix, self._used, self._recent_rows = matrix[:, :-1], state == _PRODUCTION_STATE, recent_rows
 
     def speed_normalized(self, index: int, speed_index: int, recent: bool = False) -> Optional[float]:
         """發電中、轉速夠高的讀值：量測 ÷（轉速 / 最高轉速）² 的平均（卡片 1.5，WMOM-20261127-06）。
@@ -499,8 +501,9 @@ def _signal_items(history: LiveHistory, turbine_id: str, turbines: Sequence[str]
     pack = _pack_tags()
     # 截止點那一筆讀值要算進來（讀值的查詢是左閉右開）：它就是建單之後第一批寫進歷史的那一筆
     upto = cutoff + timedelta(microseconds=1)
-    mine = _Window(history, turbine_id, tags, start, upto, recent_from, producing_only=normalize)
-    baseline = _Window(history, turbine_id, tags, baseline_start, baseline_end, producing_only=normalize)
+    mine = _Window(history, turbine_id, tags, start, upto, recent_from, producing_only=normalize, keep_rows=normalize)
+    baseline = _Window(history, turbine_id, tags, baseline_start, baseline_end, producing_only=normalize,
+                       keep_rows=normalize)
     peers: List[_Window] = []
     for other in turbines:
         if other == turbine_id:
@@ -522,8 +525,10 @@ def _signal_items(history: LiveHistory, turbine_id: str, turbines: Sequence[str]
         recent_deviation, recent_median = (_deviation(recent, latest, floor) if column.is_analog
                                            else ("unknown", None))
         extra: Dict[str, object] = {}
-        if normalize and column.is_analog and tag in OWN_BASELINE_TAGS and speed_index is not None:
-            deviation, extra = _own_baseline(mine, baseline, index, speed_index, pack[SPEED_TAG].name)
+        if normalize and column.is_analog and tag in OWN_BASELINE_TAGS:
+            # 沒有轉速可除時無法比較——不要退回和同場比（固有不平衡 ±25%，健康機組彼此就差很多）
+            deviation, extra = (_own_baseline(mine, baseline, index, speed_index, pack[SPEED_TAG].name)
+                                if speed_index is not None and SPEED_TAG in pack else ("unknown", _own_extra(None, None)))
             recent_deviation = deviation
         elif normalize and column.is_analog:
             band = _NORMAL_BANDS.get(tag)
@@ -614,6 +619,9 @@ def _own_baseline(mine: _Window, baseline: _Window, index: int, speed_index: int
                   speed_name: str) -> Tuple[str, Dict[str, object]]:
     """和自己的基準比（卡片 1.5）：量測 ÷ 轉速²，整段與最近一段都比基準高 ``OWN_BASELINE_HIGH_RATIO`` 倍才算偏高。
 
+    兩段都要比得了才下判斷（門檻是在兩段都要過的規則下定的）：最近一段能用的讀值不夠（最後一小時停機、轉速低、
+    只有 10 分鐘統計）時無法比較。
+
     Returns:
         （偏高 / 相近 / 無法比較, 卡片上多給的欄位：``compare``＝``own_baseline``、``own_ratio``、``recent_own_ratio``、
         ``normalized_by``、``normalized_transform``＝``speed_squared``）。
@@ -623,18 +631,24 @@ def _own_baseline(mine: _Window, baseline: _Window, index: int, speed_index: int
     base = baseline.speed_normalized(index, speed_index)
     ratio = now / base if now is not None and base else None
     recent_ratio = recent / base if recent is not None and base else None
-    if ratio is None:
+    if ratio is None or recent_ratio is None:
         deviation = "unknown"
-    elif ratio >= OWN_BASELINE_HIGH_RATIO and (recent_ratio is None or recent_ratio >= OWN_BASELINE_HIGH_RATIO):
+    elif ratio >= OWN_BASELINE_HIGH_RATIO and recent_ratio >= OWN_BASELINE_HIGH_RATIO:
         deviation = "high"
     else:
         deviation = "normal"
-    return deviation, {
+    return deviation, _own_extra(ratio, recent_ratio, speed_name)
+
+
+def _own_extra(ratio: Optional[float], recent_ratio: Optional[float],
+               speed_name: Optional[str] = None) -> Dict[str, object]:
+    """和自己的基準比的訊號在卡片上多給的欄位。"""
+    return {
         "compare": "own_baseline",
         "own_ratio": round(ratio, 3) if ratio is not None else None,
         "recent_own_ratio": round(recent_ratio, 3) if recent_ratio is not None else None,
         "normalized_by": speed_name,
-        "normalized_transform": "speed_squared",
+        "normalized_transform": "speed_squared" if speed_name is not None else None,
     }
 
 
@@ -1142,6 +1156,9 @@ def build_inspection_card(*, storage: Storage, history: LiveHistory, work_order:
             "事件屬於清單的哪一項，依 PLC 的判定邏輯（事件碼看哪個量測）。",
             "卡片在工單建立時產生，之後不再更新：建單之後才發生的事件不會改變順序。",
             "這台機組大半時間沒有發電時，量測不和同場比、不當證據。",
+            "葉片項的 1P 振動不和同場比（每台機組的葉輪本來就有不同的固有不平衡）：除以轉速²、和這台機組自己 7 天前比，"
+            "最近 6 小時與最後 1 小時都高 15% 以上才算偏高。偏高＝葉輪不平衡，看葉片（結冰、損傷）也看三支葉片的變槳角度；"
+            "7 天前就已經有的不平衡比不出來。",
             "工單的時間是實際時間；卡上的資料截止點、事件與讀值的時間是風場時鐘。",
             *_coarse_note(info),
         ],

@@ -335,7 +335,8 @@ DELETE /api/auth/api-keys/{id}
 
 - 清單的 `blades` 改名「葉片（目視、1P 振動）」，看 1P 振動頻帶（`WVIB_Band1pX`、`WVIB_Band1pY`）。1P 是葉輪的質量 / 氣動不平衡（結冰、損傷、三支葉片的變槳角度不一致）。
 - **不和同場比、和自己的基準比**：每台機組的葉輪本來就有不同的固有不平衡，健康機組彼此的 1P 就差很多。所以每筆讀值先除以（轉速 ÷ 最高轉速）²（不平衡的離心力和轉速平方成正比，風大風小的兩段才比得起來；只算發電中、轉速 14 rpm 以上的讀值），最近 6 小時與最後 1 小時都比**這台機組自己 7 天前同樣長的一段**高 15 % 以上（`OWN_BASELINE_HIGH_RATIO`＝1.15）才算偏高——X、Y 任一個。門檻由 8.5 天的回填資料定：健康機組 0/160 個機組小時被標，沒有警報的結冰 / 變槳不平衡 57/57。只看偏高：7 天前那段有結冰、現在好了，比值變小，那不是要檢查的東西。
-- 這種訊號在 `signals.items[]` 與證據裡多三個欄位：`compare`＝`own_baseline`、`own_ratio`（最近 6 小時 ÷ 7 天前那段）、`recent_own_ratio`（最後 1 小時 ÷ 7 天前那段）；`normalized_by` 是轉速、`normalized_transform`＝`speed_squared`。沒有 7 天前的讀值、能用的讀值少於 30 筆時 `deviation`＝`unknown`、比值為 `null`。
+- 這種訊號在 `signals.items[]` 與證據裡多三個欄位：`compare`＝`own_baseline`、`own_ratio`（最近 6 小時 ÷ 7 天前那段）、`recent_own_ratio`（最後 1 小時 ÷ 7 天前那段）；`normalized_by` 是轉速、`normalized_transform`＝`speed_squared`。兩段都要比得了才下判斷：沒有 7 天前的讀值、任一段能用的讀值少於 30 筆（例：最後一小時停機、轉速低、只有 10 分鐘統計）時 `deviation`＝`unknown`；沒有轉速時也是 `unknown`（不退回和同場比）。`farm_median` 等同場欄位照樣給，只是參考，判斷不看它們。
+- **7 天前就已經有的不平衡比不出來**（基準那段也有）：`normal` 不等於葉片沒問題，只表示這一週沒有變。
 - 故障出勤卡的欄位與比法都沒有變。
 
 兩種卡的 `signals` 從 1.2 起都多兩個欄位：`own_producing_fraction`（這台機組在視窗裡發電的時間比例）、`truncated`（讀值有沒有讀滿一次讀取的上限）。
