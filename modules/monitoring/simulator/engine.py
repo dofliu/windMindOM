@@ -341,7 +341,7 @@ class WindFarmSimulator:
                                self.fault_generator.step(time_step, self.turbines, self.fault_engine))
         retrip = self.retrip_after_restart and not self._bulk_running
         self.fault_engine.keep_tripped_active = retrip
-        self.fault_engine.step(dt=time_step)
+        self.fault_engine.step(dt=time_step, at=sim_time)
 
         readings = []
         for tid, model in self.turbines.items():
@@ -688,6 +688,7 @@ class WindFarmSimulator:
                         severity_rate=fstep.severity_rate,
                         initial_severity=fstep.initial_severity,
                         max_severity=fstep.max_severity,
+                        started_at=sim_time,
                     )
                     # 僅在真的注入成功時回呼（inject 對未知 scenario 回 False 且不注入）。
                     if injected and on_fault_injected is not None:

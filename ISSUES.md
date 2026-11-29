@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 11 |
+| open | 10 |
 | in_progress | 1 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 175 |
+| done | 176 |
 | **total** | **189** |
 
-最後更新：2026-11-29（**WMOM-20261127-09 done**：準備卡認得只有 10 分鐘資料——卡片從讀值量取樣間隔（`signals.data_resolution_s`），過期的門檻＝一個取樣間隔＋5 分鐘，取樣間隔 ≥ 60 秒時標 `coarse_data`（不算降級）、卡上多一句說明；卡片 1.4，兩種卡共用；重播只有 10 分鐘統計時過期 10 → 0、標示資料有問題 76% → 59%（剩下是資料包太短沒有基準、同場機組太少），DEC-20261129-01。統計表原本停在 13 / 171 / 187，逐條核實後改正。open 11 / in_progress 1 / deferred 2 / done 175 = 189。詳見 `work-logs/2026-11/2026-11-29-ten-minute-cards.md`）。
+最後更新：2026-11-29（**WMOM-20261126-04 done**：電網 recovery profile 的起點改用模擬時間——設定時只標記待定、下一次取值用那一步的模擬時間定；故障的注入時間也是模擬時間；電網模型與故障引擎不再讀實際時間。修正前模擬時間比實際時間早 1 小時，第一步算出 29 Hz / −7338 V；帶 recovery 的批次實際時間差 30 秒資料就不同。open 10 / in_progress 1 / deferred 2 / done 176 = 189。詳見 `work-logs/2026-11/2026-11-29-grid-sim-time.md`）。
+
+前次：2026-11-29（**WMOM-20261127-09 done**：準備卡認得只有 10 分鐘資料——卡片從讀值量取樣間隔（`signals.data_resolution_s`），過期的門檻＝一個取樣間隔＋5 分鐘，取樣間隔 ≥ 60 秒時標 `coarse_data`（不算降級）、卡上多一句說明；卡片 1.4，兩種卡共用；重播只有 10 分鐘統計時過期 10 → 0、標示資料有問題 76% → 59%（剩下是資料包太短沒有基準、同場機組太少），DEC-20261129-01。統計表原本停在 13 / 171 / 187，逐條核實後改正。open 11 / in_progress 1 / deferred 2 / done 175 = 189。詳見 `work-logs/2026-11/2026-11-29-ten-minute-cards.md`）。
 
 前次：2026-11-27（**WMOM-20261127-08 done**：故障出勤卡 階段 A——盲測版資料包離線重播、用標準答案自動評分（同一個 `build_fault_card`）；7 個範例資料包 29 次出勤：有故障的重點訊號被標出 65%（5 台以上的資料包 8/11）、沒有故障時誤判 0/12（干擾自己的訊號不算誤判）、電網事件 100% 列出同場同碼、手冊 100%；缺測 / 讀值晚到 / 重複 / 只有 10 分鐘統計四種資料條件；護欄測試，DEC-20261127-11。新開 WMOM-20261127-09（卡片認得只有 10 分鐘資料）。open 12 / in_progress 1 / deferred 2 / done 174 = 189。詳見 `work-logs/2026-11/2026-11-27-fault-card-stage-a.md`）。
 
@@ -2235,7 +2237,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261126-04 — 電網 recovery profile 的起點讀實際時間
 
-- **Status**: open
+- **Status**: done（2026-11-29：電網模型不讀實際時間——profile / 手動覆寫的起點標記待定〔`_profile_start_pending`〕，下一次 `get_frequency` / `get_voltage` 用那一步的模擬時間定；故障引擎的 `started_at` 也改成模擬時間〔批次排程給排程時刻，其他由下一步的 `FaultEngine.step(at=)` 補上〕，電網模型與故障引擎都不再匯入 `utc_now`；`test_wind_setting_sim_time.py` 加電網設定〔recovery、手動覆寫、low_freq、設了又清掉〕的守門、斜坡從模擬時間起算〔實際時間差 ±1 小時 / 300 天〕、存檔還原、注入時間；`test_nuisance_events.py` 固定 `utc_now` 的那一行拿掉。詳見 `work-logs/2026-11/2026-11-29-grid-sim-time.md`）
 - **Milestone**: EPIC-SF
 - **Priority**: medium
 - **Estimate**: 0.5 天
