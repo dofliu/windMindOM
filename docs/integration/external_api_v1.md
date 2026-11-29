@@ -210,7 +210,7 @@ DELETE /api/auth/api-keys/{id}
 ```json
 {"business_key": "WO-LEGAC-202611-001", "turbine_id": "WT005", "data_cutoff": "2026-11-25T22:30:17.000000Z",
  "card": {
-  "card_version": "1.4", "kind": "fault_dispatch",
+  "card_version": "1.5", "kind": "fault_dispatch",
   "work_order": {"business_key": "WO-LEGAC-202611-001", "turbine_id": "WT005", "type": "corrective",
                  "priority": "normal", "source_alarm_code": 240},
   "data_cutoff": "2026-11-25T22:30:17.000000Z", "generated_late": false,
@@ -278,14 +278,14 @@ DELETE /api/auth/api-keys/{id}
 | `no_baseline` | 前 6 小時沒有讀值：沒有自己的基準 |
 | `coarse_data` | 卡片 1.4 起：讀值是 1 分鐘以上一筆的統計值（`data_resolution_s` ≥ 60；例：真實風場常只匯得出的 10 分鐘統計）。平均、最後 10 分鐘與 `last_value` 都來自統計值，看不到跳機前短時間的變化；`notes` 多一句說明。不算降級 |
 
-`card_version` 管卡片的欄位：加欄位升次版本，改名或刪除升主版本。1.1（2026-11-26）：每個訊號加 `last_value`；資料截止點改為建單之後第一批讀值的時間，訊號的視窗含截止點那一筆。1.2（2026-11-27）：加例行巡檢卡；故障出勤卡的欄位沒有變。1.3（2026-11-27）：例行巡檢卡的比法改了、加欄位（見下面例行巡檢卡的「卡片 1.3」）；故障出勤卡的欄位與比法都沒有變。1.4（2026-11-29，WMOM-20261127-09，[DEC-20261129-01](../product/decision_log.md)）：兩種卡的 `signals` 加 `data_resolution_s`；`stale_data` 的門檻照取樣間隔放寬；加 `coarse_data`（不算降級）。即時風場的讀值是 10 秒一筆，這裡給出去的卡只多了欄位，過期的界線晚 10 秒。
+`card_version` 管卡片的欄位：加欄位升次版本，改名或刪除升主版本。1.1（2026-11-26）：每個訊號加 `last_value`；資料截止點改為建單之後第一批讀值的時間，訊號的視窗含截止點那一筆。1.2（2026-11-27）：加例行巡檢卡；故障出勤卡的欄位沒有變。1.3（2026-11-27）：例行巡檢卡的比法改了、加欄位（見下面例行巡檢卡的「卡片 1.3」）；故障出勤卡的欄位與比法都沒有變。1.4（2026-11-29，WMOM-20261127-09，[DEC-20261129-01](../product/decision_log.md)）：兩種卡的 `signals` 加 `data_resolution_s`；`stale_data` 的門檻照取樣間隔放寬；加 `coarse_data`（不算降級）。即時風場的讀值是 10 秒一筆，這裡給出去的卡只多了欄位，過期的界線晚 10 秒。1.5（2026-11-29）：例行巡檢卡的葉片項加 1P 振動（見下面例行巡檢卡的「卡片 1.5」）；故障出勤卡的欄位與比法都沒有變。
 
 #### 例行巡檢卡（`kind`＝`routine_inspection`，卡片 1.2 起）
 
 定檢 / 預防保養工單的卡：一份固定的檢查清單（技師上塔的路線：塔底的變頻器與冷卻水、變壓器、電網 → 偏航 → 機艙的通風、發電機、主軸承、轉速量測 → 機艙頂的氣象感測器 → 輪轂與變槳 → 葉片），**依證據排順序**：有證據的項目往前（分數高的先），沒有證據的維持原訂順序；整張都沒有證據時順序完全不動。不刪項目，排在後面的照樣要檢查。
 
 ```json
-{"card_version": "1.4", "kind": "routine_inspection",
+{"card_version": "1.5", "kind": "routine_inspection",
  "work_order": {"business_key": "WO-LEGAC-202611-020", "turbine_id": "WT003", "type": "inspection",
                 "priority": "normal", "source_alarm_code": null},
  "data_cutoff": "2026-11-27T10:00:10.000000Z", "generated_late": false,
@@ -330,6 +330,13 @@ DELETE /api/auth/api-keys/{id}
 - **已經處理過的事件不算分**：事件之後有同一項目的故障維修工單完工、或定檢 / 預防保養工單完工，那個事件照樣列出來（`handled_by`），但不算分。完工時刻用風場時鐘。
 - **`no_evidence`** 的意思改成上面那樣；有證據但順序沒變時看 `checklist.order_changed`。
 - 清單的 `met_sensors` 改名「機艙頂氣象感測器與對風」，多看 3P 振動頻帶（`WVIB_Band3pX`、`WVIB_Band3pY`，看風速扣運轉點）：兩支風向標一起偏時沒有警報，徵兆是 3P 振動升高（WMOM-20261127-05，[DEC-20261127-07](../product/decision_log.md)；卡片欄位沒有變）。
+
+**卡片 1.5**（WMOM-20261127-06，[DEC-20261129-03](../product/decision_log.md)）——葉片項有量測了：
+
+- 清單的 `blades` 改名「葉片（目視、1P 振動）」，看 1P 振動頻帶（`WVIB_Band1pX`、`WVIB_Band1pY`）。1P 是葉輪的質量 / 氣動不平衡（結冰、損傷、三支葉片的變槳角度不一致）。
+- **不和同場比、和自己的基準比**：每台機組的葉輪本來就有不同的固有不平衡，健康機組彼此的 1P 就差很多。所以每筆讀值先除以（轉速 ÷ 最高轉速）²（不平衡的離心力和轉速平方成正比，風大風小的兩段才比得起來；只算發電中、轉速 8 rpm 以上的讀值），最近 6 小時與最後 1 小時都比**這台機組自己 7 天前同樣長的一段**高 `OWN_BASELINE_HIGH_RATIO` 倍（目前 1.30）以上才算偏高。只看偏高：7 天前那段有結冰、現在好了，比值變小，那不是要檢查的東西。
+- 這種訊號在 `signals.items[]` 與證據裡多三個欄位：`compare`＝`own_baseline`、`own_ratio`（最近 6 小時 ÷ 7 天前那段）、`recent_own_ratio`（最後 1 小時 ÷ 7 天前那段）；`normalized_by` 是轉速、`normalized_transform`＝`speed_squared`。沒有 7 天前的讀值、能用的讀值少於 30 筆時 `deviation`＝`unknown`、比值為 `null`。
+- 故障出勤卡的欄位與比法都沒有變。
 
 兩種卡的 `signals` 從 1.2 起都多兩個欄位：`own_producing_fraction`（這台機組在視窗裡發電的時間比例）、`truncated`（讀值有沒有讀滿一次讀取的上限）。
 
@@ -414,3 +421,4 @@ while True:
 | 1.2（修訂） | 2026-11-27 | 定檢 / 預防保養工單也有出發前準備卡（例行巡檢卡，`card_version` 1.2，§3.10）；端點、參數與故障出勤卡的欄位沒有變（WMOM-20261126-05） |
 | 1.2（修訂） | 2026-11-27 | 例行巡檢卡 `card_version` 1.3：量測扣掉運轉點再比、偏航死區、已處理的事件不算分、`no_evidence` 的意思（§3.10）；端點、參數與故障出勤卡沒有變；清單的 `met_sensors` 加 3P 振動、改名「…與對風」（WMOM-20261127-04 / -05） |
 | 1.2（修訂） | 2026-11-29 | 準備卡 `card_version` 1.4：`signals.data_resolution_s`、`stale_data` 的門檻照取樣間隔、新旗標 `coarse_data`（§3.10）；端點與參數沒有變（WMOM-20261127-09） |
+| 1.2（修訂） | 2026-11-29 | 例行巡檢卡 `card_version` 1.5：葉片項看 1P 振動，除以轉速²、和自己 7 天前比（`compare`、`own_ratio`、`recent_own_ratio`，§3.10）；端點、參數與故障出勤卡沒有變（WMOM-20261127-06） |
