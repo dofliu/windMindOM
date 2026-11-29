@@ -179,8 +179,7 @@ def test_frequency_event_keeps_the_voltage_recovery_ramp(monkeypatch: pytest.Mon
     """recovery profile 進行中來了頻率事件：電壓照樣沿恢復斜坡，不跳回自動（Codex review）。"""
     sim = _farm(monkeypatch, turbines=1)
     grid = sim.grid_model
-    monkeypatch.setattr("simulator.grid_model.utc_now", lambda: T0)
-    grid.set_profile("recovery")
+    grid.set_profile("recovery")   # 起點由下一次取值的模擬時間（T0）定，不讀實際時間（WMOM-20261126-04）
     sim._apply_farm_events([FarmEvent("grid_frequency_excursion", 0.0, 60.0, 1.0)], 0.0, 5.0, T0, set(), False, None)
     assert grid.get_status()["profile"] == "recovery"
     assert grid.get_voltage(T0) == pytest.approx(grid.base_voltage_v * 0.90, rel=0.01)   # 斜坡起點 0.90 p.u.

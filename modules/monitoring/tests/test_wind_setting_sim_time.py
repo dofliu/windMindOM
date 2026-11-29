@@ -1,4 +1,5 @@
-"""風況覆寫 / 風況 profile 的漸變只用模擬時間，不讀實際時間（WMOM-20261126-03）。
+"""風況覆寫 / 風況 profile 的漸變只用模擬時間，不讀實際時間（WMOM-20261126-03）；電網的 profile / 覆寫與故障的
+注入時間也一樣（WMOM-20261126-04）。
 
 風況模型沒有自己的時鐘：``set_override`` / ``set_profile`` 把「漸變起點的自動風況」與 ramp profile 的起點標記為
 待定，由下一步的 ``get_wind_speed`` 用那一步的模擬時間定下來。修正前這兩個量在設定的當下用 ``utc_now()`` 取，
@@ -9,6 +10,8 @@
    下一步之前又改設定的各種順序；另一條執行緒的設定落在一步的中間時不會讀到還沒定的起點
 3. ramp profile 的起點是模擬時間：模擬時間與實際時間差很遠時，漸變完成後風速停在目標值
 4. 待定的狀態跟著存檔 / 還原（重啟續跑）
+5. 電網：recovery profile 的斜坡從下一步的模擬時間起算（修正前模擬時間比實際時間早 1 小時時第一步算出
+   29 Hz / −7338 V）；批次不隨實際時間變；故障的注入時間是模擬時間
 
 「實際時間」以替換 ``simulator.time_utils`` 裡的 ``datetime`` 來設定：所有經 ``utc_now()`` 讀時鐘的地方都讀到
 測試給的時刻（monitoring 一律經 ``time_utils`` 讀時鐘——時間戳守則），不只風況模型。批次的起點另外釘住
@@ -33,8 +36,11 @@ import pytest
 
 import simulator.engine as engine_mod
 import simulator.grid_model as grid_model_mod
+import simulator.physics.fault_engine as fault_engine_mod
 import simulator.time_utils as time_utils
 from simulator.engine import WindFarmSimulator
+from simulator.grid_model import GridEnvironmentModel
+from simulator.time_utils import utc_now as imported_utc_now
 from wind_model import WindEnvironmentModel
 
 UTC = timezone.utc
@@ -55,7 +61,7 @@ def _set_real_time(monkeypatch: pytest.MonkeyPatch, moment: datetime) -> None:
     monkeypatch.setattr(time_utils, "datetime", _RealClock)
     monkeypatch.setattr(_RealClock, "fake_now", moment)
     # 前提：以名稱匯入 utc_now 的模組也讀到這個時刻（否則下面的比對沒有比到東西）
-    assert time_utils.utc_now() == grid_model_mod.utc_now() == moment
+    assert time_utils.utc_now() == imported_utc_now() == moment
 
 
 # 會用到漸變的每一種設定方式（風速覆寫、固定 profile、ramp profile、設了又清掉）
@@ -120,12 +126,20 @@ REAL_TIMES = (
 
 def _bulk(monkeypatch: pytest.MonkeyPatch, real_now: datetime, apply: Callable[[WindEnvironmentModel], None],
           hours: float, start: datetime = T0) -> List[dict]:
+    return _bulk_with(monkeypatch, real_now, lambda sim: apply(sim.wind_model), hours, start)
+
+
+def _bulk_with(monkeypatch: pytest.MonkeyPatch, real_now: datetime, configure: Callable[[WindFarmSimulator], None],
+               hours: float, start: datetime = T0, schedule: Optional[List["fault_engine_mod.TestPlanStep"]] = None,
+               keep: Optional[List[WindFarmSimulator]] = None) -> List[dict]:
     monkeypatch.setattr(engine_mod, "utc_now", lambda: start)
     _set_real_time(monkeypatch, real_now)
     sim = WindFarmSimulator(turbine_count=2)
-    apply(sim.wind_model)
+    configure(sim)
     rows: List[dict] = []
-    sim.generate_bulk(hours, time_step=10.0, callback=rows.extend)
+    sim.generate_bulk(hours, time_step=10.0, callback=rows.extend, fault_schedule=schedule)
+    if keep is not None:
+        keep.append(sim)
     return rows
 
 
@@ -315,3 +329,101 @@ def test_a_setting_made_just_before_a_checkpoint_resumes_bit_identically(setting
         a = original._run_one_step(T0 + timedelta(seconds=i), 1.0)
         b = restored._run_one_step(T0 + timedelta(seconds=i), 1.0)
         assert [r["scada"] for r in a] == [r["scada"] for r in b], f"第 {i} 步開始不同"
+
+
+# ── 5. 電網設定與故障的注入時間（WMOM-20261126-04）──────────────────────────
+
+
+def test_the_grid_and_fault_models_do_not_read_the_real_clock() -> None:
+    """電網模型與故障引擎不匯入 ``utc_now``：它們知道的時間只有引擎傳進來的模擬時間。"""
+    assert not hasattr(grid_model_mod, "utc_now")
+    assert not hasattr(fault_engine_mod, "utc_now")
+
+
+def _grid_recovery_then_auto(grid: GridEnvironmentModel) -> None:
+    grid.set_profile("recovery")
+    grid.set_profile("auto")
+
+
+GRID_SETTINGS: Dict[str, Callable[[GridEnvironmentModel], None]] = {
+    "recovery": lambda grid: grid.set_profile("recovery"),
+    "override": lambda grid: grid.set_override(frequency_hz=59.4, voltage_v=3400.0),
+    "low_freq": lambda grid: grid.set_profile("low_freq"),
+    "recovery_then_auto": _grid_recovery_then_auto,
+}
+
+
+@pytest.mark.parametrize("setting", sorted(GRID_SETTINGS))
+def test_batch_with_a_grid_setting_is_bit_identical_whatever_the_real_time(
+        setting: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """recovery 的斜坡 120 秒，0.2 小時的批次涵蓋斜坡與之後；修正前實際時間差 30 秒資料就不同。"""
+    runs = [_bulk_with(monkeypatch, real_now, lambda sim: GRID_SETTINGS[setting](sim.grid_model), hours=0.2)
+            for real_now in REAL_TIMES]
+    for real_now, rows in zip(REAL_TIMES[1:], runs[1:]):
+        assert rows == runs[0], f"實際時間 {real_now.isoformat()} 產生的資料與 {REAL_TIMES[0].isoformat()} 不同"
+    if setting == "recovery":
+        frequencies = [row["scada"]["WCNV_CnvGnFrq"] for row in runs[0][::2]]
+        assert 58.8 < frequencies[0] < 59.2, "斜坡從批次的第一步（59 Hz）起算"
+        assert all(59.8 < f < 60.2 for f in frequencies[13:]), "120 秒之後回到 60 Hz"
+
+
+@pytest.mark.parametrize("real_offset", [timedelta(hours=1), timedelta(hours=-1), timedelta(days=300)])
+def test_recovery_ramp_counts_from_the_simulation_time(real_offset: timedelta,
+                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    """模擬時間與實際時間差很遠（批次起點釘在過去、Live 補跑或加速運轉過）時，斜坡照樣從 0.90 p.u. / 59 Hz 起。
+
+    修正前：模擬時間比實際時間早 1 小時，第一步算出 29.09 Hz / −7338 V；比實際時間晚則斜坡直接被跳過。
+    """
+    _set_real_time(monkeypatch, T0 + real_offset)
+    grid = GridEnvironmentModel(seed=7)
+    grid.set_profile("recovery")
+    assert grid._profile_start_pending and grid._profile_start_time is None, "設定的當下不定起點"
+    first_f, first_v = grid.get_frequency(T0), grid.get_voltage(T0)
+    assert grid._profile_start_time == T0
+    assert first_f == pytest.approx(59.0, abs=0.15) and first_v == pytest.approx(3150.0, abs=15.0)
+    halfway = grid.get_frequency(T0 + timedelta(seconds=60))
+    assert halfway == pytest.approx(59.5, abs=0.15)
+    done_f, done_v = grid.get_frequency(T0 + timedelta(seconds=180)), grid.get_voltage(T0 + timedelta(seconds=180))
+    assert done_f == pytest.approx(60.0, abs=0.15) and done_v == pytest.approx(3500.0, abs=15.0)
+
+
+def test_the_voltage_alone_resolves_the_start_too() -> None:
+    """只取電壓（不先取頻率）時也用那一步的模擬時間定起點。"""
+    grid = GridEnvironmentModel(seed=7)
+    grid.set_profile("recovery")
+    assert grid.get_voltage(T0) == pytest.approx(3150.0, abs=15.0)
+    assert grid._profile_start_time == T0 and not grid._profile_start_pending
+
+
+def test_a_grid_setting_made_just_before_a_checkpoint_resumes_bit_identically() -> None:
+    """設定 recovery 之後、下一步之前存檔：還原後接著跑，與沒有中斷的那一份逐位元相同（待定的旗標跟著存檔）。"""
+    original = WindFarmSimulator(turbine_count=2)
+    for i in range(1, 11):
+        original._run_one_step(T0 + timedelta(seconds=i), 1.0)
+    original.grid_model.set_profile("recovery")
+    restored = WindFarmSimulator(turbine_count=2)
+    restored.restore_state(original.checkpoint_state())
+    assert restored.grid_model._profile_start_pending
+    for i in range(11, 151):
+        a = original._run_one_step(T0 + timedelta(seconds=i), 1.0)
+        b = restored._run_one_step(T0 + timedelta(seconds=i), 1.0)
+        assert [r["scada"] for r in a] == [r["scada"] for r in b], f"第 {i} 步開始不同"
+    assert restored.grid_model._profile_start_time == T0 + timedelta(seconds=11)
+
+
+def test_fault_injection_time_is_the_simulation_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """故障的注入時間（管理端故障清單的 ``started_at``）是模擬時間：批次裡排程注入的就是排程的時刻；
+    沒給時間的注入（Live 的 API、故障產生器）由下一步的模擬時間補上。"""
+    kept: List[WindFarmSimulator] = []
+    schedule = [fault_engine_mod.TestPlanStep(60.0, "bearing_wear", "WT001", 0.0001)]
+    _bulk_with(monkeypatch, REAL_TIMES[0], lambda sim: None, hours=0.05, schedule=schedule, keep=kept)
+    (status,) = kept[0].fault_engine.get_fault_status()
+    assert status["started_at"] == "2026-03-01T00:01:00.000000+00:00", "排程的時刻（批次起點＋60 秒），不是實際時間"
+
+    sim = WindFarmSimulator(turbine_count=2)
+    assert sim.fault_engine.inject("bearing_wear", "WT002")
+    assert sim.fault_engine.get_fault_status()[0]["started_at"] is None, "還沒有一步：沒有時間"
+    sim._run_one_step(T0 + timedelta(seconds=5), 1.0)
+    assert sim.fault_engine.get_fault_status()[0]["started_at"] == "2026-03-01T00:00:05.000000+00:00"
+    sim._run_one_step(T0 + timedelta(seconds=6), 1.0)
+    assert sim.fault_engine.get_fault_status()[0]["started_at"] == "2026-03-01T00:00:05.000000+00:00", "定了就不變"

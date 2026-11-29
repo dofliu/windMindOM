@@ -42,7 +42,7 @@ from enum import Enum
 from typing import Dict, Iterator, List, Optional, Tuple
 from datetime import datetime
 
-from ..time_utils import iso_utc, utc_now
+from ..time_utils import iso_utc
 
 
 class FaultPhase(str, Enum):
@@ -1191,7 +1191,8 @@ class FaultEngine:
     def inject(self, scenario_id: str, turbine_id: str,
                severity_rate: float = 0.0002,
                initial_severity: float = 0.0,
-               max_severity: float = 1.0) -> bool:
+               max_severity: float = 1.0,
+               started_at: Optional[datetime] = None) -> bool:
         """
         Inject a fault into a specific turbine.
 
@@ -1205,6 +1206,8 @@ class FaultEngine:
             initial_severity: Start severity (0.0 = beginning, 0.5 = mid-fault)
             max_severity: Severity ceiling in (0, 1]; below 1.0 the fault stops
                           developing there (early-sign cases, WMOM-20261021-08-d)
+            started_at: 注入的模擬時間；None＝由下一次 ``step(at=...)`` 用那一步的模擬時間補上
+                        （WMOM-20261126-04：故障引擎不讀實際時間，只給管理端的故障清單看）
 
         Raises:
             ValueError: ``max_severity`` outside (0, 1] or below ``initial_severity``
@@ -1229,7 +1232,7 @@ class FaultEngine:
             severity=initial_severity,
             severity_rate=severity_rate,
             max_severity=max_severity,
-            started_at=utc_now(),
+            started_at=started_at,
         ))
         return True
 
@@ -1246,9 +1249,13 @@ class FaultEngine:
                     (scenario_id is None or f.scenario_id == scenario_id))
         ]
 
-    def step(self, dt: float = 1.0) -> Dict[str, Dict[str, float]]:
+    def step(self, dt: float = 1.0, at: Optional[datetime] = None) -> Dict[str, Dict[str, float]]:
         """
         Advance all active faults by dt seconds.
+
+        Args:
+            dt: 這一步多長（秒）。
+            at: 這一步的模擬時間；注入時沒給時間的故障用它當注入時間。
 
         Returns:
             {turbine_id: {tag_id: offset_value}} for all affected turbines.
@@ -1256,6 +1263,8 @@ class FaultEngine:
         result: Dict[str, Dict[str, float]] = {}
 
         for fault in self._active_faults:
+            if fault.started_at is None and at is not None:
+                fault.started_at = at
             if fault.tripped and not self.keep_tripped_active:
                 continue
 
