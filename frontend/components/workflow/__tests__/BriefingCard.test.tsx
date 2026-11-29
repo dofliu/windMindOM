@@ -209,6 +209,14 @@ describe('BriefingCardView', () => {
     view(card());
     expect(screen.queryByTestId('briefing-coarse-data')).not.toBeInTheDocument();
   });
+
+  it('follows the backend flag, not its own threshold', () => {
+    view(card({ signals: { ...card().signals, data_resolution_s: 600 } }));
+    expect(screen.queryByTestId('briefing-coarse-data')).not.toBeInTheDocument();
+    cleanup();
+    view(card({ data_quality: { flags: ['coarse_data'], degraded: false } }));
+    expect(screen.getByTestId('briefing-coarse-data')).toHaveTextContent('讀值是統計值：');
+  });
   it('states that it does not determine the root cause, in both languages', () => {
     view(card());
     expect(screen.getByText(/不判定根因/)).toBeInTheDocument();

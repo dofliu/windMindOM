@@ -17,7 +17,7 @@ WMOM-20261127-08（DEC-20261127-11）的重播：只有 10 分鐘統計時，重
 ## 2. 改了什麼
 
 - `server/briefing.py`（卡片 1.4）：
-  - `_Window` 記下讀值的時間；`_sampling_interval`＝相鄰兩筆時間差的中位數（重複的時間只算一次）；`signals.data_resolution_s` 取這台機組視窗內的，不到兩筆時看基準那段。
+  - `_Window` 記下讀值的時間；`_sampling_interval`＝相鄰兩筆時間差的中位數（重複的時間只算一次），不到 3 個間隔不量；`signals.data_resolution_s` 用這台機組視窗與基準那段的讀值一起量（審查後改的，見 §5）。
   - `stale_after(resolution)`＝一個取樣間隔＋5 分鐘（不知道間隔時 5 分鐘）。
   - `_reading_flags`：兩種卡共用的讀值旗標（`signal_data_missing`、`stale_data`、`too_few_peers`、新的 `coarse_data`）。取樣間隔 ≥ 60 秒（`COARSE_RESOLUTION_S`）標 `coarse_data`，不算降級（`_NOT_DEGRADING`）；`notes` 多一句說明（`_coarse_note`）。
 - `server/briefing_replay.py`：逐筆結果多 `data_resolution_s`。
@@ -34,22 +34,30 @@ WMOM-20261127-08（DEC-20261127-11）的重播：只有 10 分鐘統計時，重
 | 缺測兩成 | 59% | 0% | 100% | 45% | 不變 |
 | 讀值晚 15 分鐘 | 47% | 0% | 100% | 100% | stale_data 29 |
 | 一成讀值重複 | 65% | 0% | 100% | 41% | 不變 |
-| 只有 10 分鐘統計 | 71% | 0% | 100% | **59%**（原 76%） | **stale_data 0**（原 10）、coarse_data 29、no_baseline 10、too_few_peers 8 |
+| 只有 10 分鐘統計 | 71% | 0% | 100% | **59%**（原 76%） | **stale_data 0**（原 10）、coarse_data 27、no_baseline 10、too_few_peers 8 |
 
 - 只有 10 分鐘統計時剩下的「資料有問題」：資料包本身太短——跳機離資料包開始只有 1–2 小時（例：01 的 02:02:50 跳機、資料包 01:00:10 開始），基準窗（截止點前 7–1 小時）裡沒有完整的 10 分鐘一段（`no_baseline`）；以及同場機組太少（`too_few_peers`，原始資料也有）。不是卡片的問題。
+- `coarse_data` 27/29：另 2 張（02 的 WT001 228、03 的 WT003 233）在資料包開始 30–40 分鐘就跳機，完整的 10 分鐘統計不到 4 筆，量不出取樣間隔（`null`）、不標；也沒有誤標過期。
 - 其他四種資料條件的結果完全不變（取樣間隔都是 10 秒）。
 
 ## 4. 驗證
 
-- `test_briefing_replay.py`：加 3 項（取樣間隔不受缺測 / 重複影響；過期門檻跟著取樣間隔：10 分鐘統計早 10 分鐘不算、16 分鐘算，10 秒資料 5 分鐘不算、6 分鐘算，不知道間隔時照 5 分鐘；10 分鐘的卡 `data_resolution_s`＝600、`coarse_data`、有說明、只有這個旗標時不降級，原始資料的卡沒有）；護欄加「只有 10 分鐘統計時每張卡都標 `coarse_data`、沒有一張過期」「其他資料條件取樣間隔都是 10 秒」。
+- `test_briefing_replay.py`：加 3 項（取樣間隔不受缺測 / 重複影響；過期門檻跟著取樣間隔：10 分鐘統計早 10 分鐘不算、16 分鐘算，10 秒資料 5 分鐘不算、6 分鐘算，不知道間隔時照 5 分鐘；10 分鐘的卡 `data_resolution_s`＝600、`coarse_data`、有說明、只有這個旗標時不降級，原始資料的卡沒有）；護欄加「只有 10 分鐘統計時沒有一張過期、量得出取樣間隔的每張都標 `coarse_data`（量不出的最多 3 張）」「其他資料條件取樣間隔都是 10 秒」；審查後再加 3 項（見 §5），共 20 項。
 - `test_briefing.py`：過期的界線改用 `stale_after(10.0)`，Live 的卡 `data_resolution_s`＝10、沒有 `coarse_data`。
 - `test_inspection_card.py`：卡片版本 1.4。
-- 前端 `BriefingCard.test.tsx` 加 4 項（故障出勤卡只有統計值時說明、不算資料不完整；降級時其他旗標照列、不列 `coarse_data`；10 秒資料與舊卡沒有說明；巡檢卡也說明）；14 → 18 項；`tsc` 無錯。
+- 前端 `BriefingCard.test.tsx` 加 5 項（故障出勤卡只有統計值時說明、不算資料不完整；降級時其他旗標照列、不列 `coarse_data`；10 秒資料與舊卡沒有說明；看後端的旗標、不自己判斷；巡檢卡也說明）；14 → 19 項；`tsc` 無錯。
 - briefing / replay / inspection 三個測試檔 63 passed。
 
-## 5. Code review
+## 5. Code review（code-reviewer subagent）與處理
 
-（待補）
+- **沒有必修的**；Live 10 秒、五種資料條件的取樣間隔、兩種卡的旗標一致、`score_card` 的 `missing` 不受影響、沒有洩漏都核對過；3000 筆時間的解析約 3.5 ms，不影響建卡。
+- **該修**：
+  - 視窗裡只剩兩三筆（中間斷過線）時，中位數就是斷線的那一段：看起來像粗的統計值、過期的門檻跟著放寬，斷線反而被藏起來 → 不到 3 個間隔不量；而且自己這段與基準那段的讀值一起量（7 小時的 10 秒讀值裡，最後一小時斷線不改變中位數），加測試（斷線前後只剩 3 筆、相隔 25 分鐘：取樣間隔仍是 10 秒、照樣過期）。
+  - `coarse_data` 不算降級是設計取捨 → 保留（DEC 的理由），對外文件寫明 `degraded` 只說資料缺了、讀值的解析度看 `flags` / `data_resolution_s`。
+  - 測試缺口 → 加 `_sampling_interval` 的邊界（0–3 筆不量、4 筆量、順序不拘、600 秒）與例行巡檢卡在 10 分鐘資料上的後端測試（`coarse_data`、不降級、有說明；原始資料沒有）。
+  - 兩個新函式沒有 docstring → 補；`_resolution_of` 移到用它的地方前面。
+- **小地方**：對外文件巡檢卡的「最後兩個不算降級」改成點名三個、巡檢卡範例加 `data_resolution_s`；前端改成看後端的 `coarse_data` 旗標顯示說明（不再自己用 60 秒判斷，兩邊不會不一致；不知道間隔時說「讀值是統計值」），加 1 項前端測試。沒改的：重播報告的 Markdown 不加取樣間隔欄（JSON 逐筆有）。
+- 修完：`test_briefing_replay.py` 20 項、前端卡片 19 項、`tsc` 無錯；修之前 briefing / inspection / om_loop / external / live_farm / crew 相關測試 220 passed / 6 skipped。
 
 ## 6. 下次接手
 

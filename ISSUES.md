@@ -2065,7 +2065,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261127-09 — 故障出勤卡認得只有 10 分鐘資料的情況
 
-- **Status**: done（2026-11-29，DEC-20261129-01：卡片的 `signals` 加 `data_resolution_s`〔視窗內相鄰兩筆讀值時間差的中位數〕；`stale_data`＝最後一筆比截止點早超過一個取樣間隔＋5 分鐘〔`briefing.stale_after`〕；取樣間隔 ≥ 60 秒標 `coarse_data`、`notes` 多一句說明、不算降級；兩種卡共用〔`_reading_flags`〕，卡片 1.4；`external_api_v1.md` §3.10、前端跟著改；重播只有 10 分鐘統計時 `stale_data` 10 → 0、`coarse_data` 29/29、標示資料有問題 76% → 59%，其他資料條件不變。詳見 `work-logs/2026-11/2026-11-29-ten-minute-cards.md`）
+- **Status**: done（2026-11-29，DEC-20261129-01：卡片的 `signals` 加 `data_resolution_s`〔視窗與基準那段的讀值一起量、相鄰兩筆時間差的中位數，不到 3 個間隔為 null〕；`stale_data`＝最後一筆比截止點早超過一個取樣間隔＋5 分鐘〔`briefing.stale_after`〕；取樣間隔 ≥ 60 秒標 `coarse_data`、`notes` 多一句說明、不算降級；兩種卡共用〔`_reading_flags`〕，卡片 1.4；`external_api_v1.md` §3.10、前端跟著改；重播只有 10 分鐘統計時 `stale_data` 10 → 0、`coarse_data` 27/29〔另 2 張在資料包開始不久就跳機、統計不到 4 筆，量不出取樣間隔〕、標示資料有問題 76% → 59%，其他資料條件不變。詳見 `work-logs/2026-11/2026-11-29-ten-minute-cards.md`）
 - **Milestone**: EPIC-SF（出發前準備卡）
 - **Priority**: low
 - **Estimate**: 半天

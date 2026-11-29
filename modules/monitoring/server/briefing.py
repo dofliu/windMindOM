@@ -81,6 +81,9 @@ FARM_SAME_CODE_WINDOW = timedelta(minutes=10)
 STALE_AFTER = timedelta(minutes=5)
 # 取樣間隔到這麼長就算粗的統計值（例：真實風場常只匯得出的 10 分鐘統計）：看不到跳機前短時間的變化
 COARSE_RESOLUTION_S = 60.0
+# 至少要有幾個間隔才量取樣間隔：只有兩三筆時，中間斷線的那一段會被當成取樣間隔（看起來像粗的統計值、過期的
+# 門檻跟著放寬）
+_MIN_INTERVAL_GAPS = 3
 # 這些旗標只是說明，不算降級（``data_quality.degraded``）：只有粗的統計值是資料來源的限制，不是資料缺了
 _NOT_DEGRADING = frozenset({"coarse_data"})
 # 和同場其他機組比：至少要有幾台有資料才比；偏離幾個「穩健標準差」算偏高 / 偏低
@@ -309,18 +312,30 @@ def _number(value: float) -> Optional[float]:
 
 
 def _sampling_interval(timestamps: Sequence[str]) -> Optional[float]:
-    """讀值的取樣間隔（秒）：相鄰兩筆的時間差的中位數；重複的時間只算一次，不到兩筆給 None。
+    """讀值的取樣間隔：相鄰兩筆的時間差的中位數。
 
-    用中位數：缺測讓個別間隔變長、重複的讀值時間相同，都不影響。
+    用中位數：缺測讓個別間隔變長、重複的讀值時間相同（只算一次），都不影響。
+
+    Args:
+        timestamps: 讀值的時間（ISO 字串，順序不拘、可重複）。
+
+    Returns:
+        秒；間隔不到 ``_MIN_INTERVAL_GAPS`` 個時為 None（太少筆時斷線的那一段會被當成取樣間隔）。
     """
     times = sorted({parse_iso(ts) for ts in timestamps})
     gaps = [(later - earlier).total_seconds() for earlier, later in zip(times, times[1:])]
-    return float(statistics.median(gaps)) if gaps else None
+    return float(statistics.median(gaps)) if len(gaps) >= _MIN_INTERVAL_GAPS else None
 
 
 def stale_after(resolution_s: Optional[float]) -> timedelta:
     """最後一筆讀值離截止點超過多久算過期：一個取樣間隔＋``STALE_AFTER``（不知道間隔時只用 ``STALE_AFTER``）。"""
     return STALE_AFTER + timedelta(seconds=resolution_s or 0.0)
+
+
+def _resolution_of(info: Dict[str, object]) -> Optional[float]:
+    """``_signal_items`` 的 ``info`` 裡的取樣間隔（秒；沒有為 None）。"""
+    value = info.get("data_resolution_s")
+    return float(str(value)) if value is not None else None
 
 
 def _reading_flags(info: Dict[str, object], cutoff: datetime) -> List[str]:
@@ -338,11 +353,6 @@ def _reading_flags(info: Dict[str, object], cutoff: datetime) -> List[str]:
     if resolution is not None and resolution >= COARSE_RESOLUTION_S:
         flags.append("coarse_data")
     return flags
-
-
-def _resolution_of(info: Dict[str, object]) -> Optional[float]:
-    value = info.get("data_resolution_s")
-    return float(str(value)) if value is not None else None
 
 
 def _coarse_note(info: Dict[str, object]) -> List[str]:
@@ -541,15 +551,16 @@ def _signal_items(history: LiveHistory, turbine_id: str, turbines: Sequence[str]
         "truncated": bool(mine.truncated or baseline.truncated),
         "peers": len(peers),
         "last_reading_ts": sp.iso_z(mine.last_ts) if mine.last_ts else None,
-        # 卡片 1.4：讀值的取樣間隔（秒；自己這段讀值的，不到兩筆時看基準那段；都不到兩筆為 None）
-        "data_resolution_s": _round_interval(_sampling_interval(mine.timestamps)
-                                             or _sampling_interval(baseline.timestamps)),
+        # 卡片 1.4：讀值的取樣間隔（秒）。自己這段與基準那段的讀值一起量：只看最近一段時，那段裡斷過線就會把
+        # 斷線的那一段當成取樣間隔；兩段合起來的間隔太少時為 None
+        "data_resolution_s": _round_interval(_sampling_interval([*mine.timestamps, *baseline.timestamps])),
         "source": "live readings（與對外 API 的 /readings 相同）",
     }
     return items, info
 
 
 def _round_interval(seconds: Optional[float]) -> Optional[float]:
+    """取樣間隔給出去前取到毫秒（None 照舊）。"""
     return None if seconds is None else round(seconds, 3)
 
 

@@ -24,9 +24,6 @@ import {
 
 type Lang = 'en' | 'zh';
 
-/** 取樣間隔到這麼長就算粗的統計值（卡片 1.4 的 `coarse_data`，和後端 `COARSE_RESOLUTION_S` 一致） */
-const COARSE_RESOLUTION_S = 60;
-
 const FLAG_TEXT: Record<string, [string, string]> = {
   no_alarm_code: ['Work order has no alarm code', '工單沒有帶警報碼'],
   no_event_found: ['The alarm event was not found in the last 7 days', '近 7 天找不到這筆警報事件'],
@@ -69,16 +66,24 @@ function fmtTime(iso: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 }
 
-/** 只有粗的統計值時的說明（卡片 1.4）：不是資料有問題，所以不放在「資料不完整」的框裡。 */
-const CoarseDataNote: React.FC<{ resolution: number | null | undefined; lang: Lang }> = ({ resolution, lang }) => {
+/**
+ * 只有粗的統計值時的說明（卡片 1.4 的 `coarse_data`，由後端判定）：不是資料有問題，所以不放在「資料不完整」的框裡。
+ */
+const CoarseDataNote: React.FC<{ flags: string[]; resolution: number | null | undefined; lang: Lang }> = ({
+  flags,
+  resolution,
+  lang,
+}) => {
   const { C } = useTheme();
-  if (resolution === null || resolution === undefined || resolution < COARSE_RESOLUTION_S) return null;
-  const minutes = Math.round((resolution / 60) * 10) / 10;
+  if (!flags.includes('coarse_data')) return null;
+  const minutes = resolution ? Math.round((resolution / 60) * 10) / 10 : null;
+  const zhEvery = minutes !== null ? `讀值約每 ${minutes} 分鐘一筆（統計值）` : '讀值是統計值';
+  const enEvery = minutes !== null ? `Readings are statistics, about one every ${minutes} min` : 'Readings are statistics';
   return (
     <div data-testid="briefing-coarse-data" style={{ fontSize: 11, color: C.sub, marginTop: 6 }}>
       {lang === 'zh'
-        ? `讀值約每 ${minutes} 分鐘一筆（統計值）：平均、最近一段與最後一筆都來自統計，看不到短時間的變化（例如跳機前幾秒）。`
-        : `Readings are statistics, about one every ${minutes} min: averages, the latest period and the last reading all come from them, so short changes (such as the seconds before a trip) are not visible.`}
+        ? `${zhEvery}：平均、最近一段與最後一筆都來自統計，看不到短時間的變化（例如跳機前幾秒）。`
+        : `${enEvery}: averages, the latest period and the last reading all come from them, so short changes (such as the seconds before a trip) are not visible.`}
     </div>
   );
 };
@@ -195,7 +200,11 @@ export const BriefingCardView: React.FC<ViewProps> = ({ card, lang }) => {
             `Compared with ${card.signals.peers} producing turbine(s) on the farm`,
             `和同場 ${card.signals.peers} 台發電中的機組比`,
           )}
-          <CoarseDataNote resolution={card.signals.data_resolution_s} lang={lang} />
+          <CoarseDataNote
+            flags={card.data_quality.flags}
+            resolution={card.signals.data_resolution_s}
+            lang={lang}
+          />
         </div>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ borderCollapse: 'collapse', width: '100%' }}>
@@ -337,7 +346,7 @@ export const InspectionCardView: React.FC<{ card: InspectionBriefingCard; lang: 
                 )
               : ui('No evidence found: the planned order is kept.', '沒有找到證據，維持原訂順序。')}
         </div>
-        <CoarseDataNote resolution={card.signals.data_resolution_s} lang={lang} />
+        <CoarseDataNote flags={quality.flags} resolution={card.signals.data_resolution_s} lang={lang} />
 
         {quality.degraded && shownFlags.length > 0 && (
           <div style={{ marginTop: 8 }}>

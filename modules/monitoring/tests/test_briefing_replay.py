@@ -197,9 +197,11 @@ def test_bad_data_is_flagged_on_the_card(replayed: dict) -> None:
     ten = replayed["modes"]["ten_minute"]["summary"]
     assert ten["dispatches"] == replayed["modes"]["raw"]["summary"]["dispatches"], "只有 10 分鐘資料也做得出卡"
     ten_rows = replayed["modes"]["ten_minute"]["rows"]
-    assert all("coarse_data" in row["flags"] and "stale_data" not in row["flags"] for row in ten_rows), \
-        "只有 10 分鐘統計：每張卡都標明，但不算過期（WMOM-20261127-09）"
-    assert {row["data_resolution_s"] for row in ten_rows} == {600.0}
+    assert not any("stale_data" in row["flags"] for row in ten_rows), "只有 10 分鐘統計不算過期（WMOM-20261127-09）"
+    measured = [row for row in ten_rows if row["data_resolution_s"] is not None]
+    assert len(measured) >= len(ten_rows) - 3, "資料包開始不久就跳機的（不到 4 筆統計）才量不出取樣間隔"
+    assert all(row["data_resolution_s"] == 600.0 and "coarse_data" in row["flags"] for row in measured), \
+        "量得出取樣間隔的每張卡都標明只有統計值"
     assert ten["degraded"] < stale["summary"]["degraded"], "只有統計值本身不算資料有問題"
     for mode in ("raw", "gaps", "duplicates", "stale"):
         rows = replayed["modes"][mode]["rows"]
@@ -216,12 +218,35 @@ def test_bad_data_is_flagged_on_the_card(replayed: dict) -> None:
 # ── 4. 只有 10 分鐘資料（WMOM-20261127-09）───────────────────────────────
 
 
+def _stamps(start: str, step_s: float, count: int) -> list:
+    return [iso_utc(parse_iso(start) + timedelta(seconds=step_s * i)) for i in range(count)]
+
+
 def test_sampling_interval_ignores_gaps_and_duplicates() -> None:
-    stamps = [iso_utc(parse_iso("2026-03-02T01:00:00Z") + timedelta(seconds=10 * i)) for i in range(20)]
+    stamps = _stamps("2026-03-02T01:00:00Z", 10, 20)
     assert briefing._sampling_interval(stamps) == 10.0
     holes = [ts for i, ts in enumerate(stamps) if i % 5 != 2]
     assert briefing._sampling_interval(holes + holes[:4]) == 10.0, "缺測、重複都不改變中位數"
-    assert briefing._sampling_interval(stamps[:1]) is None and briefing._sampling_interval([]) is None
+    assert briefing._sampling_interval(list(reversed(stamps))) == 10.0, "順序不拘"
+    assert briefing._sampling_interval(_stamps("2026-03-02T01:00:00Z", 600, 6)) == 600.0
+
+
+@pytest.mark.parametrize("count", [0, 1, 2, 3])
+def test_sampling_interval_needs_a_few_gaps(count: int) -> None:
+    """只有兩三筆時不量：中間斷線的那一段會被當成取樣間隔（看起來像粗的統計值、過期的門檻跟著放寬）。"""
+    assert briefing._sampling_interval(_stamps("2026-03-02T01:00:00Z", 1500, count)) is None
+    assert briefing._sampling_interval(_stamps("2026-03-02T01:00:00Z", 1500, 4)) == 1500.0
+
+
+def test_an_outage_before_the_cutoff_is_not_mistaken_for_coarse_data() -> None:
+    """自己這段只剩斷線前後的幾筆時，和基準那段的 10 秒讀值一起量：取樣間隔仍是 10 秒、斷線照樣算過期。"""
+    baseline = _stamps("2026-03-02T00:00:00Z", 10, 360)                 # 前一小時 10 秒一筆
+    sparse = _stamps("2026-03-02T01:00:00Z", 1500, 3)                   # 這一小時只剩 3 筆、相隔 25 分鐘
+    interval = briefing._sampling_interval([*sparse, *baseline])
+    assert interval == 10.0
+    cutoff = parse_iso(sparse[-1]) + timedelta(minutes=20)
+    info = {"samples": 3, "peers": 5, "last_reading_ts": sp.iso_z(sparse[-1]), "data_resolution_s": interval}
+    assert briefing._reading_flags(info, cutoff) == ["stale_data"]
 
 
 def test_staleness_follows_the_sampling_interval() -> None:
@@ -259,6 +284,30 @@ def test_a_ten_minute_card_says_so_without_being_degraded() -> None:
     assert raw["signals"]["data_resolution_s"] == 10.0
     assert "coarse_data" not in raw["data_quality"]["flags"]
     assert not any("分鐘一筆" in note for note in raw["notes"])
+
+
+def test_an_inspection_card_on_ten_minute_data_says_so() -> None:
+    """例行巡檢卡也一樣：``data_resolution_s``＝600、``coarse_data``、多一句說明、不算降級（兩種卡共用）。"""
+
+    class Events(br.PackEvents):
+        def query_events(self, **_kwargs: object) -> list:   # 資料包裡沒有工單完工的紀錄
+            return []
+
+    pack = _pack("z72-starter-06")
+    cutoff = pack.sim_start + timedelta(hours=4)
+    cards = {}
+    for mode, frame in (("ten_minute", br.ten_minute_frame(pack.stats)), ("raw", pack.raw)):
+        order = br.WorkOrder(farm_id=pack.pack_id, turbine_id="WT005", type=br.WorkOrderType.INSPECTION, title="x",
+                             description="", business_key=f"REPLAY-INSP-{mode}")
+        cards[mode] = briefing.build_inspection_card(
+            storage=Events(pack.events), history=br.PackReadings(frame),  # type: ignore[arg-type]
+            work_order=order, turbine_id="WT005", turbines=pack.turbines, cutoff=cutoff)
+    ten, raw = cards["ten_minute"], cards["raw"]
+    assert ten["signals"]["data_resolution_s"] == 600.0 and "coarse_data" in ten["data_quality"]["flags"]
+    assert "stale_data" not in ten["data_quality"]["flags"]
+    assert ten["data_quality"]["degraded"] is False, "WT005 在發電：只有統計值、沒有 7 天前的基準都不算降級"
+    assert any("10 分鐘一筆" in note for note in ten["notes"])
+    assert raw["signals"]["data_resolution_s"] == 10.0 and "coarse_data" not in raw["data_quality"]["flags"]
 
 
 def test_the_cli_writes_a_report(tmp_path, monkeypatch) -> None:
