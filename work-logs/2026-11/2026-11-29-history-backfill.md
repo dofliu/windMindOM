@@ -69,7 +69,7 @@
 
 ## 8. 完整測試
 
-（待補）
+- 完整 backend（審查修正後）：2725 passed / 7 skipped / 1 xfailed / 1 failed——`test_live_clock.py` 的 spy 包住 `_start_simulator` 時寫死參數，不接受新的 `backfill_days` 等選項；spy 改成照傳其他參數（檢查的事不變），該檔 14 passed。
 
 ## 9. 下次接手
 
