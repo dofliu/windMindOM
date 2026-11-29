@@ -312,6 +312,21 @@ export const InspectionCardView: React.FC<{ card: InspectionBriefingCard; lang: 
     }
     if (e.type === 'signal') {
       const dir = e.deviation === 'high' ? ui('high', '偏高') : ui('low', '偏低');
+      if (e.compare === 'own_baseline' && e.own_ratio !== undefined && e.own_ratio !== null) {
+        // 卡片 1.5：1P 振動除以轉速²、和自己 7 天前比
+        const signed = (ratio: number): string => {
+          const pct = Math.round((ratio - 1) * 100);
+          return `${pct >= 0 ? '+' : ''}${pct}%`;
+        };
+        const recent =
+          e.recent_own_ratio !== undefined && e.recent_own_ratio !== null
+            ? ui(`, last hour ${signed(e.recent_own_ratio)}`, `，最後 1 小時 ${signed(e.recent_own_ratio)}`)
+            : '';
+        return ui(
+          `${e.label_en} ${dir}: ${signed(e.own_ratio)} vs. its own reading 7 days earlier${recent} (divided by rotor speed²)`,
+          `${e.label_zh} ${dir}：和自己 7 天前比 ${signed(e.own_ratio)}${recent}（已除以轉速²）`,
+        );
+      }
       const expected =
         e.expected_mean !== undefined && e.expected_mean !== null
           ? ui(`, expected at its operating point ${fmt(e.expected_mean)}`, `，同場在同樣運轉點約 ${fmt(e.expected_mean)}`)

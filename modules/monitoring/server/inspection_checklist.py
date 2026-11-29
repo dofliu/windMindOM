@@ -70,7 +70,10 @@ CHECKLIST: Tuple[InspectionItem, ...] = (
                    ("WROT_PtAngValBl1", "WROT_PtAngValBl2", "WROT_PtAngValBl3",
                     "WROT_PtMotCurBl1", "WROT_PtMotCurBl2", "WROT_PtMotCurBl3"),
                    ("pitch_control_system", "pitch_system_blade_1")),
-    InspectionItem("blades", "葉片（目視）", "Blades (visual)", (), ("blades",)),
+    # 葉片（WMOM-20261127-06，卡片 1.5）：1P 振動＝葉輪的質量 / 氣動不平衡（結冰、損傷、變槳角度不一致）。每台機組的
+    # 葉輪本來就有不同的固有不平衡，所以不和同場比——除以轉速²、和自己 7 天前比（``briefing.OWN_BASELINE_TAGS``）
+    InspectionItem("blades", "葉片（目視、1P 振動）", "Blades (visual, 1P vibration)",
+                   ("WVIB_Band1pX", "WVIB_Band1pY"), ("blades",)),
 )
 
 
