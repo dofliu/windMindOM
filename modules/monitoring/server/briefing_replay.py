@@ -314,6 +314,7 @@ class ReplayResult:
         quality = self.card.get("data_quality")
         recent = self.card.get("recent_events")
         farm_same = recent.get("farm_same_code", {}).get("turbines", []) if isinstance(recent, dict) else []
+        signals = self.card.get("signals")
         return {"pack_id": self.pack_id, "mode": self.mode, "turbine_id": self.dispatch.turbine_id,
                 "code": self.dispatch.code, "trip_ts": iso_utc(self.dispatch.trip_ts),
                 "cases": self.answer.get("cases", []),
@@ -321,6 +322,7 @@ class ReplayResult:
                 "farm_event": bool(self.answer.get("farm_events")),
                 "farm_same_code": [t["turbine_id"] for t in farm_same],
                 "flags": quality.get("flags", []) if isinstance(quality, dict) else [],
+                "data_resolution_s": (signals.get("data_resolution_s") if isinstance(signals, dict) else None),
                 **self.score}
 
 

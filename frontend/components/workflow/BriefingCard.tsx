@@ -29,7 +29,10 @@ const FLAG_TEXT: Record<string, [string, string]> = {
   no_event_found: ['The alarm event was not found in the last 7 days', '近 7 天找不到這筆警報事件'],
   signals_unmapped: ['No related signal is known for this code', '這個警報碼沒有對應的量測'],
   signal_data_missing: ['No readings in the hour before the cut-off', '截止點前 1 小時沒有讀值'],
-  stale_data: ['The latest reading is older than 5 minutes', '最新讀值已經超過 5 分鐘'],
+  stale_data: [
+    'The latest reading is older than one sampling interval + 5 minutes',
+    '最新讀值比截止點早超過一個取樣間隔＋5 分鐘',
+  ],
   too_few_peers: ['Too few other turbines to compare with', '同場可比較的機組太少'],
   no_baseline: ['No earlier readings to compare with', '沒有更早的讀值可以比'],
   events_truncated: ['Too many events to scan them all', '事件太多，沒有全部看完'],
@@ -62,6 +65,28 @@ function fmtTime(iso: string | null | undefined): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 }
+
+/**
+ * 只有粗的統計值時的說明（卡片 1.4 的 `coarse_data`，由後端判定）：不是資料有問題，所以不放在「資料不完整」的框裡。
+ */
+const CoarseDataNote: React.FC<{ flags: string[]; resolution: number | null | undefined; lang: Lang }> = ({
+  flags,
+  resolution,
+  lang,
+}) => {
+  const { C } = useTheme();
+  if (!flags.includes('coarse_data')) return null;
+  const minutes = resolution ? Math.round((resolution / 60) * 10) / 10 : null;
+  const zhEvery = minutes !== null ? `讀值約每 ${minutes} 分鐘一筆（統計值）` : '讀值是統計值';
+  const enEvery = minutes !== null ? `Readings are statistics, about one every ${minutes} min` : 'Readings are statistics';
+  return (
+    <div data-testid="briefing-coarse-data" style={{ fontSize: 11, color: C.sub, marginTop: 6 }}>
+      {lang === 'zh'
+        ? `${zhEvery}：平均、最近一段與最後一筆都來自統計，看不到短時間的變化（例如跳機前幾秒）。`
+        : `${enEvery}: averages, the latest period and the last reading all come from them, so short changes (such as the seconds before a trip) are not visible.`}
+    </div>
+  );
+};
 
 interface ViewProps {
   card: BriefingCardData;
@@ -106,9 +131,11 @@ export const BriefingCardView: React.FC<ViewProps> = ({ card, lang }) => {
                 {ui('Incomplete data — read with care', '資料不完整，請保守判讀')}
               </div>
               <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 12, color: C.text }}>
-                {card.data_quality.flags.map(flag => (
-                  <li key={flag}>{FLAG_TEXT[flag] ? ui(FLAG_TEXT[flag][0], FLAG_TEXT[flag][1]) : flag}</li>
-                ))}
+                {card.data_quality.flags
+                  .filter(flag => flag !== 'coarse_data')
+                  .map(flag => (
+                    <li key={flag}>{FLAG_TEXT[flag] ? ui(FLAG_TEXT[flag][0], FLAG_TEXT[flag][1]) : flag}</li>
+                  ))}
               </ul>
             </Card>
           </div>
@@ -173,6 +200,11 @@ export const BriefingCardView: React.FC<ViewProps> = ({ card, lang }) => {
             `Compared with ${card.signals.peers} producing turbine(s) on the farm`,
             `和同場 ${card.signals.peers} 台發電中的機組比`,
           )}
+          <CoarseDataNote
+            flags={card.data_quality.flags}
+            resolution={card.signals.data_resolution_s}
+            lang={lang}
+          />
         </div>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ borderCollapse: 'collapse', width: '100%' }}>
@@ -263,7 +295,9 @@ export const InspectionCardView: React.FC<{ card: InspectionBriefingCard; lang: 
   const { C } = useTheme();
   const ui = (en: string, zh: string): string => (lang === 'zh' ? zh : en);
   const quality = card.data_quality;
-  const shownFlags = quality.flags.filter(flag => flag !== 'no_evidence' && flag !== 'no_baseline');
+  const shownFlags = quality.flags.filter(
+    flag => flag !== 'no_evidence' && flag !== 'no_baseline' && flag !== 'coarse_data',
+  );
 
   const describe = (e: InspectionEvidence): string => {
     if (e.type === 'events') {
@@ -312,6 +346,7 @@ export const InspectionCardView: React.FC<{ card: InspectionBriefingCard; lang: 
                 )
               : ui('No evidence found: the planned order is kept.', '沒有找到證據，維持原訂順序。')}
         </div>
+        <CoarseDataNote flags={quality.flags} resolution={card.signals.data_resolution_s} lang={lang} />
 
         {quality.degraded && shownFlags.length > 0 && (
           <div style={{ marginTop: 8 }}>

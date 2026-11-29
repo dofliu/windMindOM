@@ -6,6 +6,7 @@
  *   - 偏高 / 偏低 / 相近 / 無法比較的標示
  *   - 同場其他機組同碼時特別標出（外部原因的線索）
  *   - 資料不完整時顯示警示與原因；事後補產生的卡片有標示
+ *   - 只有 10 分鐘統計（卡片 1.4）：另外說明，不放進「資料不完整」
  *   - 卡上寫明不判定根因
  *   - 讀取：載入中 → 卡片；沒有卡片不顯示任何東西；讀取失敗顯示訊息；換工單會重讀
  */
@@ -166,7 +167,7 @@ describe('BriefingCardView', () => {
     );
     expect(screen.getByText('資料不完整，請保守判讀')).toBeInTheDocument();
     expect(screen.getByText('近 7 天找不到這筆警報事件')).toBeInTheDocument();
-    expect(screen.getByText('最新讀值已經超過 5 分鐘')).toBeInTheDocument();
+    expect(screen.getByText('最新讀值比截止點早超過一個取樣間隔＋5 分鐘')).toBeInTheDocument();
     expect(screen.getByText('事件太多，沒有全部看完')).toBeInTheDocument();
     expect(screen.getByText('something_new')).toBeInTheDocument();
     expect(screen.getByText(/事後補產生/)).toBeInTheDocument();
@@ -175,6 +176,47 @@ describe('BriefingCardView', () => {
     expect(screen.getByText('沒有')).toBeInTheDocument();
   });
 
+  it('says when the readings are only 10-minute statistics without calling the data incomplete', () => {
+    view(
+      card({
+        signals: { ...card().signals, data_resolution_s: 600 },
+        data_quality: { flags: ['coarse_data'], degraded: false },
+      }),
+    );
+    expect(screen.getByTestId('briefing-coarse-data')).toHaveTextContent('讀值約每 10 分鐘一筆（統計值）');
+    expect(screen.queryByText('資料不完整，請保守判讀')).not.toBeInTheDocument();
+    expect(screen.queryByText('coarse_data')).not.toBeInTheDocument();
+  });
+
+  it('lists the other problems but not the coarse-data flag when a 10-minute card is degraded', () => {
+    view(
+      card({
+        signals: { ...card().signals, data_resolution_s: 600 },
+        data_quality: { flags: ['too_few_peers', 'coarse_data'], degraded: true },
+      }),
+      'en',
+    );
+    expect(screen.getByText('Incomplete data — read with care')).toBeInTheDocument();
+    expect(screen.getByText('Too few other turbines to compare with')).toBeInTheDocument();
+    expect(screen.queryByText('coarse_data')).not.toBeInTheDocument();
+    expect(screen.getByTestId('briefing-coarse-data')).toHaveTextContent('about one every 10 min');
+  });
+
+  it('shows no coarse-data note for 10-second readings or old cards', () => {
+    view(card({ signals: { ...card().signals, data_resolution_s: 10 } }));
+    expect(screen.queryByTestId('briefing-coarse-data')).not.toBeInTheDocument();
+    cleanup();
+    view(card());
+    expect(screen.queryByTestId('briefing-coarse-data')).not.toBeInTheDocument();
+  });
+
+  it('follows the backend flag, not its own threshold', () => {
+    view(card({ signals: { ...card().signals, data_resolution_s: 600 } }));
+    expect(screen.queryByTestId('briefing-coarse-data')).not.toBeInTheDocument();
+    cleanup();
+    view(card({ data_quality: { flags: ['coarse_data'], degraded: false } }));
+    expect(screen.getByTestId('briefing-coarse-data')).toHaveTextContent('讀值是統計值：');
+  });
   it('states that it does not determine the root cause, in both languages', () => {
     view(card());
     expect(screen.getByText(/不判定根因/)).toBeInTheDocument();
@@ -331,6 +373,23 @@ describe('InspectionCardView', () => {
       </ThemeProvider>,
     );
     expect(screen.getByText('有證據的項目原本就排在前面，維持原訂順序。')).toBeInTheDocument();
+  });
+
+  it('says when the readings are only 10-minute statistics', () => {
+    const base = inspectionCard();
+    render(
+      <ThemeProvider>
+        <InspectionCardView
+          card={inspectionCard({
+            signals: { ...base.signals, data_resolution_s: 600 },
+            data_quality: { flags: ['coarse_data'], degraded: false },
+          })}
+          lang="zh"
+        />
+      </ThemeProvider>,
+    );
+    expect(screen.getByTestId('briefing-coarse-data')).toHaveTextContent('讀值約每 10 分鐘一筆（統計值）');
+    expect(screen.queryByText('資料不完整，請保守判讀')).not.toBeInTheDocument();
   });
 
   it('says when there is no evidence and does not treat it as missing data', () => {

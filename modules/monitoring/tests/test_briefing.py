@@ -328,13 +328,15 @@ def test_too_few_peers_and_stale_readings_degrade_the_card(farm: Farm) -> None:
     clock = farm.broker.live_clock()
     assert clock is not None
     turbines = ["WT001", "WT002", "WT003", "WT004", "WT005"]
+    # 過期＝最後一筆離截止點超過一個取樣間隔（Live 是 10 秒）＋5 分鐘（卡片 1.4，WMOM-20261127-09）
+    assert card["signals"]["data_resolution_s"] == 10.0 and "coarse_data" not in flags
     fresh = briefing.build_fault_card(
         storage=farm.broker.storage, history=farm.broker.live_history, work_order=order, turbine_id="WT001",
-        turbines=turbines, cutoff=clock + briefing.STALE_AFTER)
+        turbines=turbines, cutoff=clock + briefing.stale_after(10.0))
     assert "stale_data" not in fresh["data_quality"]["flags"], "剛好在界線上不算太舊"
     stale = briefing.build_fault_card(
         storage=farm.broker.storage, history=farm.broker.live_history, work_order=order, turbine_id="WT001",
-        turbines=turbines, cutoff=clock + briefing.STALE_AFTER + timedelta(seconds=30))
+        turbines=turbines, cutoff=clock + briefing.stale_after(10.0) + timedelta(seconds=1))
     assert "stale_data" in stale["data_quality"]["flags"] and stale["data_quality"]["degraded"] is True
     assert briefing.score_card(stale, {"faults": [], "has_fault": False})["degraded_when_missing"] is True
 
