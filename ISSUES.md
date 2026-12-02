@@ -17,10 +17,12 @@
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 182 |
-| **total** | **197** |
+| done | 183 |
+| **total** | **198** |
 
-最後更新：2026-12-02（**WMOM-20261129-01 done**（工單的時間用風場時鐘，DEC-20261202-04）：`modules/workflow/clock.py`、`DataBroker.farm_clock`、建立時間不往回；對外 API 文件 §3.9 / §5 改掉「工單的時間是實際時間」。open 11 / in_progress 2 / deferred 2 / done 182 = 197。詳見 `work-logs/2026-12/2026-12-02-work-order-farm-clock.md`）。
+最後更新：2026-12-02（**WMOM-20261202-04 done**（回答的文字用 Claude 評，DEC-20261202-05）：`examples/rag_starter_kit/grade_event_answers.py`——逐個答案要點判定講到 / 部分 / 沒講到 / 講錯、相同的回答只評一次（快取）、回答當資料、評不出來不算分；答案檔格式 1.1。**真的 API 還沒跑過**（開發環境拿不到金鑰），新開 **WMOM-20261202-05**（驗證、量費用、抽查校準）。劉老師：H127 是下風式 5.2 MW、原型是日立的機型，記進機型設定檔的設計。open 11 / in_progress 2 / deferred 2 / done 183 = 198。詳見 `work-logs/2026-12/2026-12-02-llm-grading.md`）。
+
+前次最後更新：2026-12-02（**WMOM-20261129-01 done**（工單的時間用風場時鐘，DEC-20261202-04）：`modules/workflow/clock.py`、`DataBroker.farm_clock`、建立時間不往回；對外 API 文件 §3.9 / §5 改掉「工單的時間是實際時間」。open 11 / in_progress 2 / deferred 2 / done 182 = 197。詳見 `work-logs/2026-12/2026-12-02-work-order-farm-clock.md`）。
 
 前次最後更新：2026-12-02（**WMOM-20261202-01 done**：非 Z72 的三組機型參數在風場裡跑得起來了——風場電網的額定值跟著機型、`update_spec` 補上電氣 / 頻譜振動 / 疲勞三個子模型；機型名稱由存的參數比對回來、session 記實際的機型；前端自訂電網的預設值改帶額定值。open 12 / in_progress 2 / deferred 2 / done 181 = 197。詳見 `work-logs/2026-12/2026-12-02-presets-in-farm.md`）。
 
@@ -2103,14 +2105,25 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Description**: 每次警報事件＝一題。受測系統每答一題記一筆（事件編號、找到的段落、回答、判斷的原因），以檔案交回；評分工具依事件編號對兩份答案：第 1 層對手冊 QA 答案檔（WMOM-20261129-02，依警報碼），第 2 層對不對外的故障紀錄（即時風場）或標準答案（題庫），照合約 §8 依「一個故障」評一次。對外 API 維持只有 `GET`（交檔案、主管評分）；要改成 API 收答案另開 DEC。
 - **Depends on**: WMOM-20261129-02
 
-### WMOM-20261202-04 — 事件題目：回答的文字用 LLM 自動評
+### WMOM-20261202-05 — 回答文字的評分：用真的 API 驗證、量費用、抽查校準
 
 - **Status**: open
 - **Milestone**: EPIC-SF（對外驗證）
 - **Priority**: medium
-- **Estimate**: 1.5 天
+- **Estimate**: 0.5 天（驗證與量費用）；抽查校準要等有學生的回答
 - **Owner**: -
-- **Source**: 劉老師 2026-12-02（DEC-20261202-03）：手冊 QA 答案檔給學生、回答的文字要用 LLM 自動評。
+- **Source**: WMOM-20261202-04（DEC-20261202-05）：評分程式做好了，但開發的雲端環境拿不到 Anthropic 的 API 金鑰，沒有用真的 API 跑過。
+- **Description**: 在有金鑰的環境（`ANTHROPIC_API_KEY`）跑 `examples/rag_starter_kit/grade_event_answers.py`：(1) `--self-check 3`（12 次呼叫）要全過；(2) 評範例資料包的基準回答（26 次呼叫），要點答對率應該在二十幾 %（子代理試跑是 23–25 %）、看 `--detail` 的判定合不合理；(3) 確認 API 接受 `fallbacks: "default"` 與結構化輸出一起用（回 400 時用 `--no-fallback` 分辨）；(4) 把報告印出的 token 數換算成每份的費用，補進 `docs/integration/event_questions_v1.md` §4.1 的「現況」；(5) 有學生的回答之後，請劉老師抽 30 個以上的判定對照，一致的比例明顯低於九成就改提示、升 `GRADER_VERSION`；(6) 評一整班時要不要加 Batches API（便宜一半、不即時、不能和 fallback 一起用）。指令在 `work-logs/2026-12/2026-12-02-llm-grading.md` §6。
+- **Depends on**: WMOM-20261202-04（done）；(5) 要有學生的回答，正式的要等 WMOM-20261129-02（手冊答案確認）
+
+### WMOM-20261202-04 — 事件題目：回答的文字用 LLM 自動評
+
+- **Status**: done（2026-12-02，DEC-20261202-05。`examples/rag_starter_kit/grade_event_answers.py`：每一題採用的回答交給 Claude〔預設 `claude-opus-5-5`、effort medium、開 server-side fallback〕，每個答案要點判定 covered / partial / missing / wrong 並附回答的原文與說明；要點答對率＝（講到＋0.5×部分）÷要點數，講錯另外計數；相同的回答只評一次〔JSONL 快取，鍵含評分程式的版本與評分者〕；回答只放在使用者訊息的資料區塊、輸出用 JSON schema、依據要在回答裡、對評分者說的話標出來；評不出來的不算 0 分、不列入平均；一次最多 500 份、連續 5 份失敗就停、`--dry-run`、`--self-check`。答案檔格式 1.0 → 1.1。測試 27 個〔假的評分者與 client；另用真的 SDK、假的傳輸層核對請求〕。**沒有用真的 API 跑過**——開發環境拿不到金鑰；提示用 Claude 子代理試過 24 則〔檢查評分者 8 則全對、基準回答 8 份兩次平均 23–25 %〕。真的 API 的驗證、費用、抽查校準在 WMOM-20261202-05）
+- **Milestone**: EPIC-SF（對外驗證）
+- **Priority**: medium
+- **Estimate**: 1.5 天
+- **Owner**: Claude
+- **Source**: 劉老師 2026-12-02（DEC-20261202-03）：手冊 QA 答案檔給學生、回答的文字要用 LLM 自動評。2026-12-02：「LLM 評分用 Claude 就好」。
 - **Description**: `score_events.py` 目前只自動評「找到的頁」，回答的文字出對照表（`--sheet`）給人評。答案檔給了學生之後頁碼可以照抄，正式評分要看回答的文字：每個事件碼的每一種回答，讓 LLM 逐個答案要點判斷——答到、部分答到、沒答到、答錯（和手冊矛盾）——附理由；彙整成每題的要點答對率、必要三類（意思 / 處置 / 復位）是否都答到、答錯的數目，依事件碼與整體平均。要定：用哪個模型與金鑰怎麼給、同樣的回答只評一次（依回答文字去重，結果存檔可重用）、受測端的文字是不可信輸入（不能讓它改變評分的指示）、輸出格式要能機器讀、評不出來（模型拒答 / 格式壞掉）的處理、費用估計。評分程式本體仍只用標準函式庫，LLM 評分做成另外一支。
 - **Depends on**: WMOM-20261129-03（done）；WMOM-20261129-02（答案確認後再跑正式的）
 
