@@ -18,6 +18,7 @@ rag_starter_kit/
   score.py                    評分程式（只用標準函式庫）
   baseline_event_answers.py   事件題目的基準：每次警報事件答一題，只查事件清單（Appendix C）
   score_events.py             事件題目的評分程式（見下方「事件題目」）
+  z72_manual_qa.json          事件題目「手冊」層的答案：每個事件碼在整本手冊裡相關的章節與答案要點（劇透！）
   stream_client.py            WebSocket 回放的範例客戶端：基準助手的即時版
   opcua_client.py             OPC UA 的範例客戶端：讀 Z72 tag 的目前值，事件碼陣列有新碼就判斷、經 WS 送出
   requirements.txt
@@ -146,8 +147,8 @@ python score_events.py --events packs/ --event-answers event_answers/baseline.js
 
 - **手冊**（只看事件碼）：你找到的手冊頁（`retrieved`，最相關的在前，只看前 10 頁）涵蓋了幾個答案要點。答案要點
   來自**整本手冊**——判定條件與設定值在 Appendix D，機組的反應、復位與重啟的程序、安全規定、功能描述在其他章節。
-  基準只查 Appendix C：找到的頁都對，但每題九個要點平均只找到兩個、Appendix C 以外的一個都沒有。這一層的
-  答案檔在老師那邊；回答的文字由人或 LLM 對照要點評。
+  基準只查 Appendix C：找到的頁都對，但每題九個要點平均只找到兩個、Appendix C 以外的一個都沒有。答案檔是
+  `z72_manual_qa.json`（給你自我檢查用；照抄頁碼沒有意義——正式評分看的是回答的文字，由 LLM 對照要點評）。
 - **實際狀況**（`category` / `component`，選填）：這一次實際上是什麼問題。規則同上面的 `score.py`（合約 §8），
   範例資料包的答案在 `answers/`。
 

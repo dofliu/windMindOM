@@ -12,13 +12,13 @@
 
 用法::
 
-    python score_events.py --events packs/ --event-answers my.jsonl --answers answers/          # 只評第 2 層
-    python score_events.py --events packs/ --event-answers my.jsonl --manual-qa z72_manual_qa.json --sheet sheet.md
-    python score_events.py --events live.json --event-answers my.jsonl --manual-qa z72_manual_qa.json
+    python score_events.py --events packs/ --event-answers my.jsonl --answers answers/
+    python score_events.py --events packs/ --event-answers my.jsonl --answers answers/ --sheet sheet.md
+    python score_events.py --events live.json --event-answers my.jsonl
 
 ``--events`` 是題目的來源：資料包目錄（或裝著資料包的目錄）、或即時風場的匯出檔（評分端從伺服器取得，內含
 事件與標準答案）。``--answers`` 是第 2 層的標準答案（同 ``score.py``）；``--manual-qa`` 是第 1 層的答案檔
-（評分端持有；沒給就不評第 1 層）。
+（沒給時用這個目錄裡的 ``z72_manual_qa.json``；找不到就不評第 1 層）。
 """
 
 from __future__ import annotations

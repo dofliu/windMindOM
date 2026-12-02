@@ -64,3 +64,11 @@
 
 - 劉老師確認手冊 QA 之後：讀回確認頁的 `decisions` / `missing` → 改 `shared/data/z72_manual_qa.json`（`review` 改 confirmed / revised）→ `python tools/build_z72_manual_qa.py refresh` → `check`。基準的數字會變，`event_questions_v1.md` §7 與這份 work-log 的表跟著改（測試只守不會變的性質）。
 - 接著：WMOM-20261129-04（機型設定檔設計）、WMOM-20261129-01（工單時間用風場時鐘）、-08 / -10 / -11。
+
+---
+
+## 7. 補記：劉老師的決定（2026-12-02 稍晚，DEC-20261202-03）
+
+- **手冊 QA 答案檔給學生**：放進 kit（`examples/rag_starter_kit/z72_manual_qa.json`）。`tools/build_z72_manual_qa.py` 的 `merge` / `refresh` 會同步副本、`check` 與 `test_manual_qa.py` 擋過期；`tools/build_rag_starter_kit.py` 重建 kit 時也會複製。評分程式沒給 `--manual-qa` 時用 kit 的那一份。文件（`event_questions_v1.md` §6、kit 的 README）改成：「找到的頁」那幾項是開發用的，正式評分看回答的文字。
+- **回答的文字用 LLM 自動評**：新開 WMOM-20261202-04（還沒做）。
+- 第 5 節「留給劉老師決定的」兩件事都有答案了。
