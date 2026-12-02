@@ -343,7 +343,7 @@ DELETE /api/auth/api-keys/{id}
 
 ### 3.11 用事件驗證警報手冊 RAG
 
-每一筆 `alarm_raised` / `trip` / `info` 事件都可以當成一題：受測系統看到事件就查手冊作答，把事件的 `turbine_id`、`ts`、`alarm_code` 抄回來，`pack_id` 填 `live`，每答一題記一行（`event_answers.jsonl`）。格式與評分方式見 [事件題目 1.0](event_questions_v1.md)。答案以檔案交給評分的人；這個 API 仍然只有 `GET`，不收答案。
+每一筆 `alarm_raised` / `trip` / `info` 事件都可以當成一題：受測系統看到事件就查手冊作答，把事件的 `turbine_id`、`ts`、`alarm_code` 抄回來，`pack_id` 填 `live`，每答一題記一行（`event_answers.jsonl`）。格式與評分方式見 [事件題目 1.1](event_questions_v1.md)。答案以檔案交給評分的人；這個 API 仍然只有 `GET`，不收答案。
 
 ## 4. 翻頁與輪詢
 

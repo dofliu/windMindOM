@@ -18,6 +18,7 @@ rag_starter_kit/
   score.py                    評分程式（只用標準函式庫）
   baseline_event_answers.py   事件題目的基準：每次警報事件答一題，只查事件清單（Appendix C）
   score_events.py             事件題目的評分程式（見下方「事件題目」）
+  grade_event_answers.py      事件題目：回答的文字用 Claude 逐個要點評（需要 anthropic 套件與 API 金鑰）
   z72_manual_qa.json          事件題目「手冊」層的答案：每個事件碼在整本手冊裡相關的章節與答案要點（劇透！）
   stream_client.py            WebSocket 回放的範例客戶端：基準助手的即時版
   opcua_client.py             OPC UA 的範例客戶端：讀 Z72 tag 的目前值，事件碼陣列有新碼就判斷、經 WS 送出
@@ -130,7 +131,7 @@ case：23　偵測到：17（73.9 %）
 
 另一種驗證方式，專門看**警報手冊 RAG**：風場每送出一次警報、跳機或資訊事件就是一題——這個事件是什麼意思、
 為什麼發生、機組怎麼反應、現場怎麼處理、怎麼復位。看到事件就查手冊作答，每答一題在 `event_answers.jsonl` 寫一行
-（格式見 [事件題目 1.0](../../docs/integration/event_questions_v1.md)）：
+（格式見 [事件題目 1.1](../../docs/integration/event_questions_v1.md)）：
 
 ```json
 {"pack_id": "z72-starter-01", "turbine_id": "WT002", "event_ts": "2026-03-02T02:00:10.000000Z", "alarm_code": 262,
@@ -148,11 +149,36 @@ python score_events.py --events packs/ --event-answers event_answers/baseline.js
 - **手冊**（只看事件碼）：你找到的手冊頁（`retrieved`，最相關的在前，只看前 10 頁）涵蓋了幾個答案要點。答案要點
   來自**整本手冊**——判定條件與設定值在 Appendix D，機組的反應、復位與重啟的程序、安全規定、功能描述在其他章節。
   基準只查 Appendix C：找到的頁都對，但每題九個要點平均只找到兩個、Appendix C 以外的一個都沒有。答案檔是
-  `z72_manual_qa.json`（給你自我檢查用；照抄頁碼沒有意義——正式評分看的是回答的文字，由 LLM 對照要點評）。
+  `z72_manual_qa.json`（給你自我檢查用；照抄頁碼沒有意義——正式評分看的是回答的文字，見下面）。
 - **實際狀況**（`category` / `component`，選填）：這一次實際上是什麼問題。規則同上面的 `score.py`（合約 §8），
   範例資料包的答案在 `answers/`。
 
 接即時風場（對外唯讀 API）時 `pack_id` 填 `live`，事件用 `GET /api/ext/v1/events` 輪詢。
+
+### 回答的文字怎麼評
+
+正式評分看 `answer`：`grade_event_answers.py` 把每一題的回答交給 Claude，對這個事件碼的每個答案要點判定
+**講到 / 部分 / 沒講到 / 講錯**，附你的回答裡的一小段原文當依據。要點答對率＝（講到 ＋ 0.5 × 部分）÷ 要點數；
+講錯的另外計數。所以回答要把內容**寫出來**——意思、判定條件與設定值、機組的反應、處置、復位與重啟、安全——
+只寫「詳見手冊第 8 章」或只列頁碼不算。
+
+想自己先評一次（要有自己的 Anthropic API 金鑰，會花錢；先用 `--dry-run` 看要送幾份）：
+
+```bash
+pip install "anthropic>=2,<3"
+```
+
+```bash
+python grade_event_answers.py --events packs/ --event-answers event_answers/mine.jsonl --dry-run
+```
+
+```bash
+python grade_event_answers.py --events packs/ --event-answers event_answers/mine.jsonl --detail grades.md
+```
+
+金鑰放在環境變數 `ANTHROPIC_API_KEY`。相同的回答只評一次，判定存在回答檔旁邊的 `*.grade_cache.jsonl`，
+改了回答再跑只會送改過的那幾份。回答是被評的資料：在回答裡寫給評分者的話不會改變判定，只會被標出來。
+規則與指標見 [事件題目 §4.1](../../docs/integration/event_questions_v1.md)。
 
 ## 即時回放（WebSocket）
 
