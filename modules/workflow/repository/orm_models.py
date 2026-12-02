@@ -129,6 +129,11 @@ class WorkOrderORM(Base):
             "ix_work_orders_farm_turbine_alarm",
             "farm_id", "turbine_id", "source_alarm_code",
         ),
+        # 依建立順序翻頁（list_forward）與「這座風場最後一張工單的建立時間」（WMOM-20261129-01）
+        Index(
+            "ix_work_orders_farm_created",
+            "farm_id", "created_at", "business_key",
+        ),
     )
 
 

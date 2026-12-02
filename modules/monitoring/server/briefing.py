@@ -800,7 +800,7 @@ def build_fault_card(*, storage: Storage, history: LiveHistory, work_order: Work
             "本卡只整理看得到的資料（讀值、PLC 事件、工單、手冊），不判定根因。",
             "「相關訊號」依 PLC 的判定邏輯挑選；偏高 / 偏低是和同場其他發電中的機組同一時段的平均比"
             "（事件前 1 小時，或最後 10 分鐘）。",
-            "工單的時間是實際時間；卡上的資料截止點、事件與讀值的時間是風場時鐘。",
+            "工單的時間、卡上的資料截止點、事件與讀值的時間都是風場時鐘。",
             *_coarse_note(info),
         ],
     }
@@ -920,9 +920,9 @@ def _finished_work(storage: Storage, turbine_id: str, start: datetime,
                    end: datetime) -> List[Tuple[datetime, str, str, Optional[int]]]:
     """這台機組在 ``[start, end]`` 完工的工單，依完工時刻排序：（完工時刻, 工單編號, 工單類型, 警報碼）。
 
-    工單上的時間是實際時間；完工時刻要用風場時鐘才能和事件比，所以取運維閉環在完工時記的那筆
-    ``source="workflow"`` 事件的時間。只讀時間、工單編號、類型與警報碼——都是工單上本來就看得到的；
-    那筆事件裡「修了哪些故障」是答案，不讀。
+    完工時刻取運維閉環在完工時記的那筆 ``source="workflow"`` 事件的時間（風場時鐘；工單上的 ``finished_at``
+    從 WMOM-20261129-01 起也是風場時鐘，更早開的工單記的是實際時間，所以仍以事件為準）。只讀時間、工單編號、
+    類型與警報碼——都是工單上本來就看得到的；那筆事件裡「修了哪些故障」是答案，不讀。
     """
     rows = storage.query_events(turbine_id=turbine_id, start=iso_utc(start), end=iso_utc(end), limit=20000,
                                 source="workflow", exclude_scenario_sessions=True)
@@ -1159,7 +1159,7 @@ def build_inspection_card(*, storage: Storage, history: LiveHistory, work_order:
             "葉片項的 1P 振動不和同場比（每台機組的葉輪本來就有不同的固有不平衡）：除以轉速²、和這台機組自己 7 天前比，"
             "最近 6 小時與最後 1 小時都高 15% 以上才算偏高。偏高＝葉輪不平衡，看葉片（結冰、損傷）也看三支葉片的變槳角度；"
             "7 天前就已經有的不平衡比不出來。",
-            "工單的時間是實際時間；卡上的資料截止點、事件與讀值的時間是風場時鐘。",
+            "工單的時間、卡上的資料截止點、事件與讀值的時間都是風場時鐘。",
             *_coarse_note(info),
         ],
     }
@@ -1277,8 +1277,9 @@ def past_orders(repository: "WorkOrderRepository", farm_id: str, names: Sequence
         farm_id: 風場 ID。
         names: 這台機組在工單上可能用的名稱（模擬器 ID 與畫面名稱）。
         exclude: 這張卡所屬的工單。
-        before: 只取這個時間（實際時間）以前建立的；None＝不限。卡片在背景做的時候，這張工單之後才開的
-            單不算「以前的工單」。
+        before: 只取這個時間以前建立的（這張工單的建立時間，風場時鐘）；None＝不限。卡片在背景做的時候，
+            這張工單之後才開的單不算「以前的工單」。風場時鐘停著時連續開的工單建立時間相同，同一個時刻的以
+            工單編號分先後。
 
     Returns:
         工單（最多 ``_MAX_LISTED`` 張）。
@@ -1290,8 +1291,11 @@ def past_orders(repository: "WorkOrderRepository", farm_id: str, names: Sequence
         for order in orders:
             if order.id == exclude.id:
                 continue
-            if limit is not None and order.created_at is not None and _utc(order.created_at) > limit:
-                continue
+            if limit is not None and order.created_at is not None:
+                created = _utc(order.created_at)
+                if created > limit or (created == limit and order.business_key > exclude.business_key):
+                    continue
             found[str(order.id)] = order
-    ordered = sorted(found.values(), key=lambda o: _utc(o.created_at), reverse=True)
+    # 新的在前；建立時間相同（風場時鐘同一步、或停著時連續開的單）以工單編號分先後
+    ordered = sorted(found.values(), key=lambda o: (_utc(o.created_at), o.business_key), reverse=True)
     return ordered[:_MAX_LISTED]

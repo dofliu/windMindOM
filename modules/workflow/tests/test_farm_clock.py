@@ -4,8 +4,8 @@
 時間要和事件、讀值、準備卡、收支用同一個時鐘。workflow 不 import monitoring：伺服器登記時鐘的來源。
 
 1. 沒有登記、別的風場、來源出錯：實際時間
-2. 有風場時鐘：建立與每次狀態轉換的時間戳、事件紀錄、進度備註、業務編號的年月、當日工作表的日期都用它；
-   一次操作裡的時間戳是同一個時刻
+2. 有風場時鐘：建立與每次狀態轉換的時間戳、事件紀錄、進度備註、業務編號的年月都用它；一次操作裡的時間戳
+   是同一個時刻。當日工作表是人的工作日誌，照實際的日期
 3. 時間不往回：新工單的建立時間不早於這座風場最後一張工單（對外 API 的游標靠它）；各階段的時間不早於上一階段
 """
 
@@ -145,12 +145,12 @@ def test_every_timestamp_of_a_work_order_is_on_the_farm_clock(repo: WorkOrderRep
     assert notes[0].timestamp.replace(tzinfo=UTC) == noted_at
     assert not any(_is_now(stamp) for stamp in stamps)
 
-    # 完工那天的當日工作表：風場時鐘的日期（台北時間 2025-12-01），不是實際的今天
+    # 當日工作表是人的工作日誌，前端開的是實際「今天」的那一張：完工記在實際的今天，不是風場時鐘的那一天
     day_forms = DayWorkFormRepository(repo._engine)
-    form = day_forms.get_by_date(farm_id=FARM, employee_id=tech, work_date=date(2025, 12, 1))
-    assert form is not None and [a.note for a in form.activities] == [order.business_key]
     today = datetime.now(tz=UTC).astimezone(ZoneInfo("Asia/Taipei")).date()
-    assert day_forms.get_by_date(farm_id=FARM, employee_id=tech, work_date=today) is None
+    form = day_forms.get_by_date(farm_id=FARM, employee_id=tech, work_date=today)
+    assert form is not None and [a.note for a in form.activities] == [order.business_key]
+    assert day_forms.get_by_date(farm_id=FARM, employee_id=tech, work_date=date(2025, 12, 1)) is None
 
 
 def test_each_operation_reads_the_clock_once(repo: WorkOrderRepository, farm: FakeFarm) -> None:
@@ -189,6 +189,15 @@ def test_a_new_work_order_is_never_created_before_the_latest_one(repo: WorkOrder
     assert [o.business_key for o in page] == [first.business_key, second.business_key]
     assert legacy.business_key < first.business_key < second.business_key, "同一個時刻以業務編號分先後"
 
+    # 業務編號的年月跟著實際記下的建立時間（被往後推的那個時刻），不是風場時鐘的 2025-11：
+    # 同一個建立時間一定同一個年月，游標在同一個時刻裡靠編號的流水號分先後
+    assert first.business_key.split("-")[2] == legacy.business_key.split("-")[2] != "202511"
+    # 一張一張翻也不漏、不重複
+    one = repo.list_forward(farm_id=FARM, after=cursor, limit=1)
+    two = repo.list_forward(farm_id=FARM, after=(one[0].created_at, one[0].business_key), limit=1)
+    assert [o.business_key for o in one + two] == [first.business_key, second.business_key]
+    assert repo.list_forward(farm_id=FARM, after=(two[0].created_at, two[0].business_key)) == []
+
     # 風場時鐘追過去之後照常
     farm.moment = legacy.created_at + timedelta(hours=1)
     later = _make(repo, turbine_id="WT004")
@@ -205,3 +214,19 @@ def test_stage_times_never_go_backwards(repo: WorkOrderRepository, farm: FakeFar
     assert started.started_at == dispatched.dispatched_at == FARM_T0 + timedelta(hours=1)
     repo.set_signoff_chain_id(order.id, uuid4())
     assert repo.get(order.id).updated_at == started.updated_at
+
+
+def test_existing_farm_databases_get_the_created_index(tmp_path: Path) -> None:
+    """既有的 farm DB（表已經在）也補上依建立時間的索引：``create_all`` 不會替既有的表加索引。"""
+    clear_engine_cache_for_test()
+    try:
+        repository = get_repository(str(tmp_path / "old.db"))
+        with repository._engine.begin() as conn:
+            conn.exec_driver_sql("DROP INDEX ix_work_orders_farm_created")
+        clear_engine_cache_for_test()
+        repository = get_repository(str(tmp_path / "old.db"))
+        with repository._engine.connect() as conn:
+            names = {row[1] for row in conn.exec_driver_sql("PRAGMA index_list(wmom_work_orders)").fetchall()}
+        assert "ix_work_orders_farm_created" in names
+    finally:
+        clear_engine_cache_for_test()

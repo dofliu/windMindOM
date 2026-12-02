@@ -171,6 +171,32 @@ def test_the_server_gives_the_farm_clock_to_the_active_farm_only(farm: Farm, mon
     assert not _far_from_real_time(other.created_at) and mine.created_at == _farm_time(farm)
 
 
+def test_past_orders_at_the_same_moment_are_split_by_their_key(farm: Farm) -> None:
+    """風場時鐘停著時連續開的工單建立時間相同：準備卡的「以前的工單」只列編號在前面的，後開的不算以前。"""
+    farm.drive_slow(6)
+    sim = farm.broker.simulator
+    assert sim is not None
+    sim._bulk_running = True
+    try:
+        orders = [farm.repo.create(farm_id=FARM, turbine_id="WT001", type=WorkOrderType.CORRECTIVE, title="x",
+                                   description="", source_alarm_code=code) for code in ("240", "262", "228")]
+    finally:
+        sim._bulk_running = False
+    first, second, third = orders
+    assert first.created_at == second.created_at == third.created_at
+
+    def past(order) -> list:
+        return [o.business_key for o in briefing.past_orders(farm.repo, FARM, ["WT001"], order,
+                                                             before=order.created_at)]
+
+    assert past(first) == []
+    assert past(second) == [first.business_key]
+    assert past(third) == [second.business_key, first.business_key], "新的在前"
+
+
 def test_the_farm_clock_registration_does_not_leak_between_tests() -> None:
-    """``conftest.py`` 在每個測試後取消登記：上一個測試的風場收掉了，這裡的工單不該拿到它的時間。"""
+    """``conftest.py`` 在每個測試後取消登記：上一個測試的風場收掉了，這裡的工單不該拿到它的時間。
+
+    要和這個檔案前面的測試一起跑才有意義（它們的 ``Farm`` 都登記了時鐘）；單獨跑時預設就是沒有登記。
+    """
     assert clock.get_farm_clock() is None

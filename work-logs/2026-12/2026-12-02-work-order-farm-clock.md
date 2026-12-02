@@ -20,7 +20,7 @@
 ## 3. 做法
 
 - `modules/workflow/clock.py`（新）：伺服器登記「這座風場現在幾點」（`set_farm_clock`）；`farm_now(farm_id)`、`now()`、`pinned(moment)`。workflow 不 import monitoring。時鐘取不到時只記 log、退回實際時間。
-- `domain/work_order._utc_now` 改讀 `clock.now()`；repository 在建立（`_creation_moment`）與狀態轉換（`_transition_moment`）時把時間釘住——狀態機裡蓋的 `dispatched_at` / `started_at` / `finished_at` / `closed_at` / `updated_at`、事件紀錄、進度備註都是同一個時刻。業務編號的年月、完工那天的當日工作表日期跟著用。
+- `domain/work_order._utc_now` 改讀 `clock.now()`；repository 在建立（`_creation_moment`）與狀態轉換（`_transition_moment`）時把時間釘住——狀態機裡蓋的 `dispatched_at` / `started_at` / `finished_at` / `closed_at` / `updated_at`、事件紀錄、進度備註都是同一個時刻。業務編號的年月跟著用。
 - `DataBroker.farm_clock()`（新）；`app.py` 啟動時登記 `_farm_clock_for_workflow`（只給啟用中的風場）、關閉時取消。
 - 測試用的風場（`test_om_loop.Farm`）照伺服器的接線登記；`modules/monitoring/tests/conftest.py`（新）每個測試後取消登記。
 - `crew.py`、`inspection_plan.py`、準備卡的「以前的工單」沒有改：它們本來就用風場時鐘，現在工單的時間對得上了。
@@ -28,10 +28,19 @@
 
 ## 4. 驗證
 
-- `modules/workflow/tests/test_farm_clock.py`（6）：沒有登記 / 別的風場 / 來源出錯＝實際時間；每個時間戳、事件紀錄、進度備註、業務編號年月、當日工作表日期都在風場時鐘上；一次操作只讀一次時鐘；新工單不早於最後一張（游標看得到）；各階段不往回。
-- `modules/monitoring/tests/test_work_order_farm_clock.py`（6）：跳機自動開的單建立時間＝跳機事件的時間（差 ≤ 1 秒）、人的派工 / 開工 / 完工、模擬維修班（反應 10 分鐘、工期 20 分鐘都是風場時鐘上的）、批次中時鐘停在最後一筆讀值、真實 SCADA 與沒有資料＝實際時間、伺服器只給啟用中的風場、登記不會漏到下一個測試。
+- `modules/workflow/tests/test_farm_clock.py`（7）：沒有登記 / 別的風場 / 來源出錯＝實際時間；每個時間戳、事件紀錄、進度備註、業務編號年月都在風場時鐘上，當日工作表在實際的今天；一次操作只讀一次時鐘；新工單不早於最後一張（游標看得到、一張一張翻不漏）；各階段不往回；既有 DB 補索引。
+- `modules/monitoring/tests/test_work_order_farm_clock.py`（7）：跳機自動開的單建立時間＝跳機事件的時間（差 ≤ 1 秒）、人的派工 / 開工 / 完工、模擬維修班（反應 10 分鐘、工期 20 分鐘都是風場時鐘上的）、批次中時鐘停在最後一筆讀值、真實 SCADA 與沒有資料＝實際時間、伺服器只給啟用中的風場、登記不會漏到下一個測試。
 - 既有的運維閉環與維修班測試（61 個）接上風場時鐘後照樣通過。
 - 完整 backend 測試：見 PR 的 CI。
+
+### Code review 之後補的（code-reviewer subagent：沒有必修、核心機制沒問題，7 個應修）
+
+- **還留著「工單的時間是實際時間」的文字**：準備卡的 `notes`（故障出勤卡與例行巡檢卡各一句，會給到外部）、對外 API `/work-orders` 的端點說明、`crew.py` 與 `briefing.py` 的註解。都改了。已存的卡不換（當時那句話是對的）。
+- **當日工作表的日期改回實際的日期**：我原本讓它跟著風場時鐘，審查指出它是人的工作日誌、前端開的是實際「今天」的那一張——風場時鐘在過去或未來時，做的人今天看不到自己完工的那一筆。
+- **準備卡的「以前的工單」**：建立時間相同（風場時鐘停著時連續開的單）時，原本會把後開的也算成「以前」；改成以工單編號分先後。
+- **索引**：`_creation_moment` 每次建單都取這座風場最後一張的建立時間，原本沒有索引可用；加 `(farm_id, created_at, business_key)`，既有的 farm DB 開啟時補建。
+- 簽核步驟的時間仍是實際時間（和同一張工單的完工 / 結案時間不同時鐘）——寫進 DEC 的限制。
+- 測試補：業務編號的年月跟著被往後推的建立時間、一張一張翻頁不漏不重複、「以前的工單」同一個時刻的情況、既有 DB 補索引。
 
 ## 5. 已知的限制
 

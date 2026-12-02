@@ -173,6 +173,7 @@ def get_repository(db_path: str) -> "WorkOrderRepository":
         if abs_path not in _SCHEMA_INITIALIZED:
             Base.metadata.create_all(engine)
             _migrate_completion_columns(engine)
+            _ensure_created_index(engine)
             _SCHEMA_INITIALIZED.add(abs_path)
     return WorkOrderRepository(engine)
 
@@ -200,6 +201,23 @@ def _migrate_completion_columns(engine: Engine) -> None:
                     # multi-worker 啟動競態：另一 worker 已搶先加同欄（duplicate column）
                     # 或瞬時 lock。欄最終會存在 → 安全吞掉，不讓 worker 啟動失敗。
                     pass
+
+
+def _ensure_created_index(engine: Engine) -> None:
+    """既有 farm DB 補上依建立時間的索引（WMOM-20261129-01）：``create_all`` 不會替既有的表加索引。
+
+    ``list_forward`` 依 ``(created_at, business_key)`` 翻頁、建單時取這座風場最後一張工單的建立時間
+    （``_creation_moment``）都用它；沒有的話每次都掃這座風場全部的工單。
+    """
+    try:
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_work_orders_farm_created "
+                "ON wmom_work_orders (farm_id, created_at, business_key)"
+            )
+    except OperationalError:
+        # multi-worker 啟動競態或瞬時 lock：索引只是加速，建不成不該讓 worker 起不來
+        pass
 
 
 def _load_completion_photos(raw: str | None) -> list[str]:
@@ -599,8 +617,9 @@ class WorkOrderRepository:
             # _begin_immediate 的 BEGIN IMMEDIATE 寫鎖 round trip，且是完全不必要的
             # 重複操作（code review 發現）。
             day_work_repo = DayWorkFormRepository(self._engine)
-            # 完工的那一天：這次轉換的時間（風場時鐘），不是實際時間
-            work_date = (ensure_utc(wo.updated_at) or datetime.now(tz=timezone.utc)).astimezone(_TAIPEI_TZ).date()
+            # 當日工作表是人的工作日誌，前端開的是實際「今天」的那一張：照實際的日期，不用風場時鐘
+            # （風場時鐘可能在過去或未來，寫進那一天的表，做的人今天看不到）
+            work_date = datetime.now(tz=_TAIPEI_TZ).date()
             form = day_work_repo.get_or_create_for_date(
                 farm_id=wo.farm_id,
                 employee_id=wo.assignee_id,
