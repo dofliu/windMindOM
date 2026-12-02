@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 10 |
+| open | 12 |
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 179 |
-| **total** | **193** |
+| done | 180 |
+| **total** | **196** |
 
-最後更新：2026-12-02（**WMOM-20261129-03 done**（事件題目與評分工具，DEC-20261202-01）：答案檔格式 `event_answers.jsonl` 1.0〔`docs/integration/event_questions_v1.md`〕、評分程式 `examples/rag_starter_kit/score_events.py`〔第 1 層對手冊 QA 答案檔、第 2 層沿用 `score.py`〕、只查 Appendix C 的基準、即時風場的標準答案匯出 `GET /api/operations/live-ground-truth`。open 10 / in_progress 2 / deferred 2 / done 179 = 193。詳見 `work-logs/2026-12/2026-12-02-event-questions.md`）。
+最後更新：2026-12-02（**WMOM-20261129-04 done**（機型設定檔的設計，DEC-20261202-02）：`docs/architecture/turbine-type-profile.md`——風場分三層、機型知識層整層換、以保護規則表為中心、三個等級、分階段；盤點時發現非 Z72 的機型參數組在風場裡跑不起來，新開 **WMOM-20261202-01**（電網跟著機型＋存下機型名稱）、**-02**（直驅的 Z72 輸出齒輪箱的 tag）、**-03**（階段 1：Z72 整理成第一個設定檔，等確定第二個機型）。open 12 / in_progress 2 / deferred 2 / done 180 = 196。詳見 `work-logs/2026-12/2026-12-02-turbine-type-profile.md`）。
+
+前次最後更新：2026-12-02（**WMOM-20261129-03 done**（事件題目與評分工具，DEC-20261202-01）：答案檔格式 `event_answers.jsonl` 1.0〔`docs/integration/event_questions_v1.md`〕、評分程式 `examples/rag_starter_kit/score_events.py`〔第 1 層對手冊 QA 答案檔、第 2 層沿用 `score.py`〕、只查 Appendix C 的基準、即時風場的標準答案匯出 `GET /api/operations/live-ground-truth`。open 10 / in_progress 2 / deferred 2 / done 179 = 193。詳見 `work-logs/2026-12/2026-12-02-event-questions.md`）。
 
 前次最後更新：2026-11-29（外部 RAG 驗證的三層用途討論，DEC-20261129-04：新開 WMOM-20261129-02〔手冊 QA 答案檔，in_progress〕、-03〔事件題目與評分工具〕、-04〔機型設定檔〕。open 11 / in_progress 2 / deferred 2 / done 178 = 193）。
 
@@ -2095,13 +2097,46 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Description**: 每次警報事件＝一題。受測系統每答一題記一筆（事件編號、找到的段落、回答、判斷的原因），以檔案交回；評分工具依事件編號對兩份答案：第 1 層對手冊 QA 答案檔（WMOM-20261129-02，依警報碼），第 2 層對不對外的故障紀錄（即時風場）或標準答案（題庫），照合約 §8 依「一個故障」評一次。對外 API 維持只有 `GET`（交檔案、主管評分）；要改成 API 收答案另開 DEC。
 - **Depends on**: WMOM-20261129-02
 
-### WMOM-20261129-04 — 機型設定檔：換手冊 / 機型時要整層換的東西
+### WMOM-20261202-01 — 非 Z72 的機型參數組在風場裡跑不起來：電網跟著機型的額定電壓與頻率；存下機型名稱
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: medium
+- **Estimate**: 1 天
+- **Owner**: -
+- **Source**: WMOM-20261129-04 的盤點（DEC-20261202-02，機型設定檔的階段 0）。
+- **Description**: (1) `GridEnvironmentModel` 固定 60 Hz / 3500 V（`simulator/grid_model.py`，`engine.py` 建立時只給種子），每一步把這個電壓 / 頻率當成每台機組的電網參考；額定 690 V 的三組機型參數（`vestas_v90_3mw`、`sg_8mw`、`goldwind_2.5mw`）一併網就被判成過電壓，跳 475＋021——實際跑一小時 12 m/s：Z72 三台發電，其他三組全部停在停機狀態、鎖著 21 與 475。前端的建立風場畫面（`FarmSelector.tsx`）有這幾個選項。`test_plc_integration.py` 的機型測試只呼叫單台的 `model.step`、不經過風場的電網，所以沒抓到。做法：風場的電網以機型的額定電壓 / 頻率為基準（或以標么值傳給機組）；風場事件的電壓驟降 / 頻率偏移也要跟著。**Z72 的輸出要逐位元不變**（電網模型的亂數抽樣次數不可變）。補一個經過風場引擎的機型測試。`FarmConfig.grid_profile` 有存、沒有套用，一併決定留不留。(2) 建風場時機型參數組的名稱沒有存下來（只存展開的參數）；即時模擬的 session 一律記成「Z72-2000-MV、2000 kW」（`data_broker.py`）；`PUT /api/config/turbine-spec` 的說明列了不存在的 `z72_5mw`。存下機型名稱（之後的 `turbine_type`）、session 記實際的機型。
+- **Depends on**: -
+
+### WMOM-20261202-02 — 直驅的 Z72 輸出齒輪箱的 tag（資料包、OPC UA、前端）
 
 - **Status**: open
 - **Milestone**: EPIC-SF
 - **Priority**: low
-- **Estimate**: 設計 1 天；每個機型約 1.5–2 週（有手冊、警報表、tag 表時）
+- **Estimate**: 0.5 天（決定之後）
 - **Owner**: -
+- **Source**: WMOM-20261129-04 的盤點。
+- **Description**: Z72 沒有齒輪箱，但 `WDRV_GbxOilTmp`（讀值等於氣溫）、`WVIB_BandGearX/Y`、`WVIB_AlarmGear`（讀值 0）在資料包的欄位與 OPC UA 裡，標成合成 tag；`WDRV_GbxToothWear` 已在 `MODEL_INTERNAL_TAGS`。前端的「齒輪箱」健康分數讀的是發電機定子溫度，還有齒輪診斷的區塊；`storage` / `models` 有 `gearbox_temp` 欄位（填機艙溫度）。要決定：從資料包與 OPC UA 拿掉這幾個 tag（刪欄位＝合約升主版本、範例資料包重建），或留著並在 tag 字典註明「這個機型沒有齒輪箱」；前端的齒輪箱分數與區塊在直驅機型隱藏。
+- **Depends on**: -
+
+### WMOM-20261202-03 — 機型設定檔 階段 1：Z72 整理成第一個設定檔（行為不變）
+
+- **Status**: open（等確定要做第二個機型才開始，DEC-20261202-02 第 7 點）
+- **Milestone**: EPIC-SF
+- **Priority**: low
+- **Estimate**: 1.5–2 週
+- **Owner**: -
+- **Source**: DEC-20261202-02，設計見 `docs/architecture/turbine-type-profile.md` §4、§6。
+- **Description**: 風場設定加 `turbine_type`；`shared/turbine_types/z72/` 放警報目錄、tag 註冊表、設定值、保護規則表、故障情境、準備卡的對應、巡檢清單、修復等級、詞彙、手冊索引與 QA；各模組改成跟風場拿機型物件，不再在載入時讀寫死的路徑與常數。分兩步：先搬資料檔與載入方式，再把規則表與故障情境搬成資料。**行為不變**：健康機組的輸出逐位元相同、既有測試全過、範例資料包不必重建。
+- **Depends on**: WMOM-20261202-01；劉老師決定下一個機型與等級
+
+### WMOM-20261129-04 — 機型設定檔：換手冊 / 機型時要整層換的東西
+
+- **Status**: done（2026-12-02，DEC-20261202-02〔proposed，待劉老師決定等級、下一個機型、階段 0〕：設計文件 `docs/architecture/turbine-type-profile.md`——風場分三層〔風場層不動、物理層多數靠參數換、機型知識層整層換〕；盤點 Z72 專屬的東西在哪裡、是資料還是程式〔72 條 PLC 規則 / 49 個碼、58 個設定值、121 個 tag、24 個故障情境、34 處故障物理的分支、49 筆準備卡對應、11 項巡檢清單〕；一座風場一個機型、設定檔＝一個目錄的資料檔加一個機型的 Python 模組、以保護規則表為中心、故障拆成機制與機型的對應；三個等級與工作量；分階段，階段 1 等確定第二個機型；新機型要準備的材料。盤點時發現非 Z72 的機型參數組在風場裡跑不起來 → WMOM-20261202-01；直驅輸出齒輪箱的 tag → -02；階段 1 → -03。詳見 `work-logs/2026-12/2026-12-02-turbine-type-profile.md`）
+- **Milestone**: EPIC-SF
+- **Priority**: low
+- **Estimate**: 設計 1 天；每個機型約 1.5–2 週（有手冊、警報表、tag 表時）
+- **Owner**: Claude
 - **Source**: 2026-11-29 劉老師問：用其他手冊（V80、V47、E-40、H127…）時整個風場的運轉模型是不是都要變動。
 - **Description**: 物理層大致靠 `TurbineSpec` 參數換（已有 V90、SG 8 MW、金風 2.5 MW 的參數組）；機型專屬層要整層換：警報目錄、PLC 保護規則與設定值、SCADA tag 清單、故障情境的預期碼、準備卡的訊號對應、巡檢清單、修復等級。把這一層整理成「機型設定檔」，Z72 是第一個，一座風場一個機型。先寫設計（DEC），等拿到其他機型的手冊與警報表再做。
 - **Depends on**: -
