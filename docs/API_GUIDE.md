@@ -353,6 +353,11 @@ requests.post("http://localhost:8100/api/config/grid", json={"profile": "low_fre
 # Profiles: nominal, low_freq, high_freq, undervoltage, overvoltage, weak_grid, recovery, auto
 ```
 
+The farm grid's nominal frequency / voltage follow the farm's turbine spec (WMOM-20261202-01): 60 Hz / 3500 V
+for the Z72, 690 V for the other presets. `GET /api/config/grid` reports them as `nominal_frequency_hz` /
+`nominal_voltage_v`. Profiles and farm events are relative to the nominal values; a manual override
+(`frequencyHz` / `voltageV`) is absolute, so give it in that farm's units.
+
 > **Timestamps are UTC (WMOM-20261021-03-c).** Stored and returned timestamp strings are
 > `YYYY-MM-DDTHH:MM:SS.ffffff+00:00`; Pydantic `datetime` fields (e.g. `TurbineReading.timestamp`)
 > serialize as `...Z`. Query parameters such as `start` / `end` accept any ISO 8601 string — `Z` or

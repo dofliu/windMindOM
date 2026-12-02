@@ -33,6 +33,35 @@ class GridEnvironmentModel:
         self._event_frequency: Optional[float] = None
         self._event_voltage: Optional[float] = None
 
+    # 具名的 profile：相對額定值的（頻率偏移 Hz、電壓倍數）
+    _PROFILES = {
+        "nominal": (0.0, 1.0),
+        "low_freq": (-0.8, 1.0),
+        "high_freq": (0.8, 1.0),
+        "undervoltage": (0.0, 0.91),
+        "overvoltage": (0.0, 1.07),
+        "weak_grid": (-0.4, 0.95),
+    }
+
+    def set_nominal(self, frequency_hz: float, voltage_v: float) -> None:
+        """風場的電網額定值跟著機型（WMOM-20261202-01）：自動模式的基準、profile 與風場事件都相對於它。
+
+        電壓的波動與雜訊本來就依額定值的比例算，換額定值不改亂數的抽樣次數。作用中的具名 profile 依新的額定值
+        重算；手動覆寫是使用者給的絕對值，不動。由設定的一方（套用機組規格時）呼叫，不在 Live 迴圈裡。
+
+        Args:
+            frequency_hz: 額定頻率（Hz）。
+            voltage_v: 額定電壓（V）。
+        """
+        if frequency_hz == self.base_frequency_hz and voltage_v == self.base_voltage_v:
+            return
+        self.base_frequency_hz = frequency_hz
+        self.base_voltage_v = voltage_v
+        shift = self._PROFILES.get(self._active_profile or "")
+        if shift is not None:
+            self._override_frequency = frequency_hz + shift[0]
+            self._override_voltage = voltage_v * shift[1]
+
     def set_override(self, frequency_hz: Optional[float] = None, voltage_v: Optional[float] = None):
         """Apply manual frequency and/or voltage override."""
         if frequency_hz is not None or voltage_v is not None:
@@ -72,14 +101,7 @@ class GridEnvironmentModel:
         """Activate a named grid profile (nominal, low_freq, high_freq, etc.)."""
         nom_f = self.base_frequency_hz
         nom_v = self.base_voltage_v
-        profiles = {
-            "nominal":      (nom_f, nom_v),
-            "low_freq":     (nom_f - 0.8, nom_v),
-            "high_freq":    (nom_f + 0.8, nom_v),
-            "undervoltage": (nom_f, nom_v * 0.91),
-            "overvoltage":  (nom_f, nom_v * 1.07),
-            "weak_grid":    (nom_f - 0.4, nom_v * 0.95),
-        }
+        profiles = {name: (nom_f + shift, nom_v * scale) for name, (shift, scale) in self._PROFILES.items()}
         if profile == "auto":
             self.clear_override()
             return
@@ -113,6 +135,8 @@ class GridEnvironmentModel:
         return {
             "mode": "manual" if self._active_profile else "auto",
             "profile": self._active_profile,
+            "nominal_frequency_hz": self.base_frequency_hz,
+            "nominal_voltage_v": self.base_voltage_v,
             "override_frequency_hz": self._override_frequency,
             "override_voltage_v": self._override_voltage,
             "event_frequency_hz": self._event_frequency,

@@ -98,6 +98,22 @@ class SpectralVibrationModel:
     to operating conditions and fault types.
     """
 
+    def set_gear_ratio(self, gear_ratio: float) -> None:
+        """換機型參數時跟著改齒輪比（有沒有齒輪嚙合頻帶）。頻帶的平滑狀態留著、不動這個模型的亂數。
+
+        直驅換成有齒輪箱時，齒輪嚙合的個體差用另一個亂數來源定（由這台機組既有的個體差決定種子）——建構時
+        才抽的話，直驅機組沒有抽過這個數，現在補抽會讓之後整串亂數都位移。所以同一個種子，「建構成有齒輪箱」
+        和「直驅換成有齒輪箱」的個體差不同（都在同一個範圍內）；換回直驅再換回來得到同一個值。
+        """
+        was_geared = self._is_geared
+        self._gear_ratio = gear_ratio
+        self._is_geared = gear_ratio > 1.0
+        if not self._is_geared:
+            self._gear_mesh_amp = 0.0
+        elif not was_geared:
+            own = np.random.RandomState(int(self._brg_ratio_var * 1e9) % (2 ** 32))
+            self._gear_mesh_amp = 1.0 + own.uniform(-0.20, 0.25)
+
     def __init__(self, seed: int = 0, gear_ratio: float = 1.0, gear_teeth: int = 97):
         self._rng = np.random.RandomState(seed)
         self._gear_ratio = gear_ratio

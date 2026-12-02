@@ -373,20 +373,10 @@ class DataBroker:
             self._active_farm_id = farm_id
             self._init_farm_storage()
 
-            from simulator.physics.turbine_physics import TurbineSpec
-            if farm.turbine_spec:
-                spec = TurbineSpec.from_farm_dict(farm.turbine_spec)
-            else:
-                spec = TurbineSpec()
-
             self._sim_config = SimulationConfig(turbineCount=farm.turbine_count)
+            # 規格在 Live 迴圈起跑前套上（機組＋風場電網的額定值，WMOM-20261202-01）：起跑後才套的話前面那幾步用的是
+            # 預設規格；session 也才記得到實際的機型。start 沒給規格時會自己讀這座風場存的（_active_farm_spec）
             self.start()
-
-            if self.simulator:
-                for model in self.simulator.turbines.values():
-                    # 規格相同就不重套：update_spec 會重建 PLC 保護層，從存檔還原的鎖存與計數會被清掉
-                    if model.spec != spec:
-                        model.update_spec(spec)
 
         return True
 
@@ -411,6 +401,22 @@ class DataBroker:
                   f"改用預設 {DEFAULT_SITE_TIMEZONE}")
             return DEFAULT_SITE_TIMEZONE
         return farm.timezone
+
+    def _active_farm_spec(self) -> Optional["TurbineSpec"]:
+        """目前風場存的機型參數（WMOM-20261202-01）；風場沒有存、或存的讀不出來時回 None（＝預設的 Z72）。
+
+        建模擬器的每一條路都要用它：只有某幾條路帶規格的話，改機組數量或重選模擬來源就會把 V90 的風場
+        悄悄建回 Z72。
+        """
+        farm = self.farm_registry.get_farm(self._active_farm_id) if self._active_farm_id else None
+        if farm is None or not farm.turbine_spec:
+            return None
+        from simulator.physics.turbine_physics import TurbineSpec
+        try:
+            return TurbineSpec.from_farm_dict(farm.turbine_spec)
+        except Exception as exc:  # noqa: BLE001  存的規格壞掉不該讓整個模擬起不來
+            print(f"[DataBroker] 風場 {farm.farm_id} 存的機型參數讀不出來，改用預設：{exc}")
+            return None
 
     def start(self, config: Optional[DataSourceConfig] = None,
               sim_config: Optional[SimulationConfig] = None,
@@ -546,8 +552,10 @@ class DataBroker:
         ``backfill_days``＞0 且風場從頭開始（沒有還原存檔）：Live 從過去起跑、全速補到現在（``_begin_backfill``）。
         ``measured_wind``：起跑前套用的實測風況序列（第一步就照它，不先跑一段模型的風）；要回填卻沒有回填時不套用。
         ``turbine_spec``：起跑前套上的機組規格（規格相同就不重套：``update_spec`` 會重建 PLC 保護層，從存檔還原的
-        鎖存與計數會被清掉）。
+        鎖存與計數會被清掉）；沒給＝目前風場存的機型參數（``_active_farm_spec``）。
         """
+        if turbine_spec is None:
+            turbine_spec = self._active_farm_spec()
         if self.simulator and self.simulator.is_running:
             self.simulator.stop()
 
@@ -573,12 +581,15 @@ class DataBroker:
             site_timezone=self._active_farm_timezone(),
         )
 
-        # Create a new session
+        # Create a new session：記這座風場實際的機型（WMOM-20261202-01；原本一律記成 Z72-2000-MV）。
+        # 還原的存檔裡機組帶著別的規格（執行期改過、沒存回風場）時，下面的 apply_turbine_spec 會套回這一組
+        from simulator.physics.turbine_physics import TurbineSpec, session_model_name
+        session_spec = turbine_spec if turbine_spec is not None else TurbineSpec()
         self._session_id = self.storage.create_session(
             data_source="simulation",
             turbine_count=self._sim_config.turbineCount,
-            rated_power_kw=2000,  # Z72-2000-MV default
-            model_name="Z72-2000-MV",
+            rated_power_kw=session_spec.rated_power_kw,
+            model_name=session_model_name(session_spec),
             config={
                 "baseWindSpeed": self._sim_config.baseWindSpeed,
                 "turbulenceIntensity": self._sim_config.turbulenceIntensity,
@@ -600,9 +611,7 @@ class DataBroker:
                     self._reset_resume_state()
             self.simulator.on_checkpoint(self._write_live_checkpoint)
         if turbine_spec is not None:
-            for model in self.simulator.turbines.values():
-                if model.spec != turbine_spec:
-                    model.update_spec(turbine_spec)
+            self.simulator.apply_turbine_spec(turbine_spec)
         self.backfill_note = None
         if run_loop and not self.live_restored:
             # 風場從頭開始（沒開續跑、沒有可用的存檔、選擇從頭開始）：時鐘接在已存的 Live 讀值之後

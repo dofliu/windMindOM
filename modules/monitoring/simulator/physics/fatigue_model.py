@@ -140,6 +140,13 @@ class FatigueModel:
     damage using Miner's rule.
     """
 
+    def set_rating(self, rated_power_kw: float, rotor_diameter: float, hub_height: float) -> None:
+        """機型的額定功率、轉子直徑與輪轂高度（載荷的換算基準）。換機型參數時呼叫：累積的損傷與雨流計數都留著、不動亂數。"""
+        self._rated_power_kw = rated_power_kw
+        self._rotor_diameter = rotor_diameter
+        self._hub_height = hub_height
+        self._rotor_area = math.pi * (rotor_diameter / 2) ** 2
+
     def __init__(self, spec: Optional[FatigueSpec] = None,
                  seed: Optional[int] = None,
                  rated_power_kw: float = 2000.0,
@@ -147,10 +154,7 @@ class FatigueModel:
                  hub_height: float = 64.0):
         self.spec = spec or FatigueSpec()
         self._rng = np.random.RandomState(seed)
-        self._rated_power_kw = rated_power_kw
-        self._rotor_diameter = rotor_diameter
-        self._hub_height = hub_height
-        self._rotor_area = math.pi * (rotor_diameter / 2) ** 2
+        self.set_rating(rated_power_kw, rotor_diameter, hub_height)
 
         # Per-turbine individuality (small persistent offsets)
         self._tower_stiffness_scale = 1.0 + self._rng.uniform(-0.06, 0.06)
