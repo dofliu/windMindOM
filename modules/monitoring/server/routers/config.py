@@ -895,13 +895,16 @@ async def set_turbine_spec(spec_dict: dict):
     Example: {"rated_power_kw": 3000, "cut_in_speed": 4.0, "curtailment_kw": 2000}
 
     Or use a preset: {"preset": "vestas_v90_3mw"}
-    Available presets: z72_5mw, vestas_v90_3mw, sg_8mw, goldwind_2.5mw
+    Available presets: z72_2mw, vestas_v90_3mw, sg_8mw, goldwind_2.5mw
+
+    The farm grid's nominal voltage / frequency follow the spec (WMOM-20261202-01).
     """
     b = get_broker()
     if not b.simulator:
         raise HTTPException(400, "Simulator not running")
 
     from simulator.physics import TurbineSpec, TURBINE_PRESETS
+    from simulator.physics.turbine_physics import session_model_name
 
     # Check for preset
     preset_name = spec_dict.pop("preset", None)
@@ -916,9 +919,8 @@ async def set_turbine_spec(spec_dict: dict):
         current.update({k: v for k, v in spec_dict.items() if v is not None})
         new_spec = TurbineSpec.from_dict(current)
 
-    # Apply to all turbines
-    for model in b.simulator.turbines.values():
-        model.update_spec(new_spec)
+    # Apply to all turbines (and the farm grid's nominal voltage / frequency)
+    b.simulator.apply_turbine_spec(new_spec, rebuild=True)
 
     # Create a new session to separate data from different turbine models
     if b._session_id is not None:
@@ -928,7 +930,7 @@ async def set_turbine_spec(spec_dict: dict):
         turbine_count=len(b.turbine_ids),
         rated_power_kw=new_spec.rated_power_kw,
         rotor_diameter_m=new_spec.rotor_diameter_m,
-        model_name=preset_name or "Custom",
+        model_name=session_model_name(new_spec),
         config=new_spec.to_dict(),
     )
 

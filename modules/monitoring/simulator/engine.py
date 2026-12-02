@@ -6,7 +6,7 @@ import math
 import threading
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import Dict, List, Callable, Optional, Set
+from typing import TYPE_CHECKING, Dict, List, Callable, Optional, Set
 from collections import deque
 
 import numpy as np
@@ -25,6 +25,9 @@ from simulator.farm_event_generator import FarmEventGenerator, LiveFarmEvent, gr
 from simulator.farm_events import FarmEvent
 from simulator.fault_generator import FaultGenerator, GeneratedFault
 from simulator.time_utils import DEFAULT_SITE_TIMEZONE, iso_utc, to_utc, utc_now
+
+if TYPE_CHECKING:
+    from simulator.physics.turbine_physics import TurbineSpec
 
 
 def _zero_non_finite(scada: Dict[str, float]) -> List[str]:
@@ -138,6 +141,8 @@ class WindFarmSimulator:
         # generate_bulk 啟動次數：即時模擬的外部讀取端（OPC UA LiveFeeder）據此辨認批次留下的狀態
         self.bulk_runs = 0
         self._thread: Optional[threading.Thread] = None
+        # 即時模擬在跑時要求的換規格（apply_turbine_spec）：(規格, 是否每台都重套)，下一步的開頭套
+        self._pending_spec: Optional[tuple] = None
         # 讓 _loop 每步之間的睡眠可被 stop() 立刻中斷（WMOM-20260720-08 (2)，比照
         # DataBroker._maintenance_wake 同款修法）：不用 time.sleep()，否則 stop() 撞上該次
         # 睡眠時得等它自然結束才能 join。real-time 分支（time_step 睡眠）與 accelerated
@@ -299,8 +304,39 @@ class WindFarmSimulator:
             self._checkpoint_requested = True
         self.wind_model.time_scale = value
 
+    def apply_turbine_spec(self, spec: "TurbineSpec", rebuild: bool = False) -> None:
+        """整座風場套用一組機型參數：每台機組的規格，加上風場電網的額定電壓與頻率（WMOM-20261202-01）。
+
+        一座風場一個機型。電網的額定值要跟著機型——電網模型原本固定是 Z72 的 60 Hz / 3500 V，額定 690 V 的
+        機型一併網就被判成過電壓（475＋021）。要換整座風場的規格一律走這裡，不要自己逐台 ``update_spec``。
+
+        即時模擬的迴圈在跑時不在呼叫的執行緒上動手：記下來，由迴圈在下一步的開頭套（``_run_one_step``）。
+        機組的額定電壓與電網的額定值要在同一步換——分開換的話，中間那一步機組會看到另一個機型的電網電壓
+        （Z72 換成 690 V：5 倍的過電壓）；``update_spec`` 重建子模型時也不會和正在算的那一步搶同一台機組。
+
+        Args:
+            spec: 機型參數。
+            rebuild: False（預設）＝規格相同的機組不重套——``update_spec`` 會重建 PLC 保護層，從存檔還原的
+                鎖存與計數會被清掉；True＝每台都重套（管理端明確要求換規格時）。
+        """
+        if self._running and not self._bulk_running:
+            self._pending_spec = (spec, rebuild)
+            return
+        self._apply_turbine_spec_now(spec, rebuild)
+
+    def _apply_turbine_spec_now(self, spec: "TurbineSpec", rebuild: bool) -> None:
+        for model in self.turbines.values():
+            if rebuild or model.spec != spec:
+                model.update_spec(spec)
+        self.grid_model.set_nominal(spec.grid_frequency_nominal, spec.nominal_voltage)
+
     def _run_one_step(self, sim_time: datetime, time_step: float):
         """Execute one physics timestep for all turbines. Returns readings list."""
+        pending_spec = self._pending_spec
+        if pending_spec is not None:
+            # 即時模擬在跑時要求的換規格：在一步的開頭、同一個執行緒上套（見 apply_turbine_spec）
+            self._pending_spec = None
+            self._apply_turbine_spec_now(*pending_spec)
         if not self._bulk_running:
             # 即時模擬的風場事件（批次的風場事件由 generate_bulk 依排程套用）：要在讀風向與電網之前
             self._apply_live_farm_events(sim_time, time_step)

@@ -57,6 +57,9 @@ interface GridStatus {
   profile?: string;
   override_frequency_hz?: number;
   override_voltage_v?: number;
+  // 風場電網的額定值，跟著機型（WMOM-20261202-01）：Z72 是 60 Hz / 3500 V，690 V 的機型是 690 V
+  nominal_frequency_hz?: number;
+  nominal_voltage_v?: number;
 }
 interface TurbineSpec {
   rated_power_kw?: number;
@@ -118,7 +121,9 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
   const [windMsg, setWindMsg] = useState('');
   const [gridStatus, setGridStatus] = useState<GridStatus | null>(null);
   const [gridProfile, setGridProfile] = useState('auto');
-  const [customGrid, setCustomGrid] = useState({ frequency: '50.0', voltage: '690' });
+  // 自訂電網的預設值＝這座風場的額定值。原本寫死 50 Hz / 690 V：在 Z72（60 Hz / 3500 V）的風場直接按「套用」
+  // 會讓全場欠壓跳機。額定值變了（換風場、換機型）就重填——使用者之前打的是上一個機型的數字
+  const [customGrid, setCustomGrid] = useState({ frequency: '', voltage: '' });
   const [gridMsg, setGridMsg] = useState('');
 
   // turbine spec
@@ -140,6 +145,14 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
       .then(setWindStatus)
       .catch(() => setApiConnected(false));
   };
+  // 只在額定值改變時執行：輪詢回來同樣的額定值不會蓋掉使用者正在輸入的數字
+  useEffect(() => {
+    if (gridStatus?.nominal_frequency_hz == null || gridStatus?.nominal_voltage_v == null) return;
+    setCustomGrid({
+      frequency: String(gridStatus.nominal_frequency_hz),
+      voltage: String(gridStatus.nominal_voltage_v),
+    });
+  }, [gridStatus?.nominal_frequency_hz, gridStatus?.nominal_voltage_v]);
   const refreshGridStatus = () => {
     authFetch(`${API_BASE}/api/config/grid`)
       .then(r => r.json())
@@ -722,6 +735,14 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
               {u('Mode', '模式')}:{' '}
               <span style={{ color: C.text, fontWeight: 600 }}>{gridStatus.mode}</span>
               {gridStatus.profile && <span> ({gridStatus.profile})</span>}
+              {gridStatus.nominal_frequency_hz != null && gridStatus.nominal_voltage_v != null && (
+                <span style={{ marginLeft: 10 }}>
+                  {u('Nominal', '額定')}:{' '}
+                  <span style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+                    {gridStatus.nominal_frequency_hz} Hz / {gridStatus.nominal_voltage_v} V
+                  </span>
+                </span>
+              )}
               {gridStatus.override_frequency_hz != null && (
                 <span style={{ marginLeft: 10 }}>
                   {u('Freq', '頻率')}:{' '}

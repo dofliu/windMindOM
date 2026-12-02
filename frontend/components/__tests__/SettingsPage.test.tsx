@@ -45,7 +45,8 @@ function makeSettings(dataSource: DataSourceType = DataSourceType.MOCK): AppSett
 }
 
 const WIND_STATUS = { mode: 'profile', profile: 'moderate', override_wind_speed: 8 };
-const GRID_STATUS = { mode: 'nominal', profile: 'nominal' };
+// 風場電網的額定值跟著機型（WMOM-20261202-01）；預設的 Z72 風場是 60 Hz / 3500 V
+const GRID_STATUS = { mode: 'nominal', profile: 'nominal', nominal_frequency_hz: 60, nominal_voltage_v: 3500 };
 const SPEC = {
   rated_power_kw: 5000,
   rotor_diameter: 126,
@@ -396,13 +397,52 @@ describe('SettingsPage 系統設定面板', () => {
     expect(screen.getByRole('button', { name: '標稱' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('點「套用自訂電網」→ POST /api/config/grid 帶解析後數值 body', async () => {
+  it('點「套用自訂電網」→ POST /api/config/grid 帶解析後數值 body（預設＝這座風場的額定值）', async () => {
+    await renderSettings(makeSettings(DataSourceType.SIMULATION));
+    // 狀態列顯示額定值；自訂欄位預設帶額定值——原本寫死 50 Hz / 690 V，在 Z72 風場直接套用會全場欠壓跳機
+    expect(screen.getByText('60 Hz / 3500 V')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '套用自訂電網' }));
+    });
+    expect(lastPostBody('/api/config/grid')).toEqual({ frequencyHz: 60, voltageV: 3500 });
+  });
+
+  it('自訂電網：使用者改過的值不會被之後的狀態蓋掉；後端沒給額定值時欄位留空、送出 null', async () => {
+    await renderSettings(makeSettings(DataSourceType.SIMULATION));
+    const voltage = screen.getByDisplayValue('3500');
+    await act(async () => {
+      fireEvent.change(voltage, { target: { value: '3300' } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '套用自訂電網' }));
+    });
+    // 套用後會重新取狀態（仍回額定 3500）：欄位保持使用者輸入的 3300
+    expect(lastPostBody('/api/config/grid')).toEqual({ frequencyHz: 60, voltageV: 3300 });
+    expect(screen.getByDisplayValue('3300')).toBeInTheDocument();
+
+    // 額定值變了（換成 690 V 的機型）：欄位重填——之前打的 3300 是上一個機型的數字，留著會讓新風場過電壓跳機
+    let nominal = { nominal_frequency_hz: 50, nominal_voltage_v: 690 };
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if ((init?.method ?? 'GET').toUpperCase() === 'GET' && url.includes('/api/config/grid')) {
+        return Promise.resolve(okJson({ mode: 'auto', profile: null, ...nominal }));
+      }
+      return defaultFetch(input, init);
+    });
+    // 每 5 秒的輪詢取到新的額定值
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect((voltage as HTMLInputElement).value).toBe('690');
+    expect(screen.getByText('50 Hz / 690 V')).toBeInTheDocument();
+
+    cleanup();
+    nominal = {} as typeof nominal;
     await renderSettings(makeSettings(DataSourceType.SIMULATION));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '套用自訂電網' }));
     });
-    // customGrid 預設 { frequency:'50.0', voltage:'690' }
-    expect(lastPostBody('/api/config/grid')).toEqual({ frequencyHz: 50.0, voltageV: 690 });
+    expect(lastPostBody('/api/config/grid')).toEqual({ frequencyHz: null, voltageV: null });
   });
 
   // ── turbine spec presets + apply ───────────────────────────────────────

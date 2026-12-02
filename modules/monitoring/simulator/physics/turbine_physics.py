@@ -323,6 +323,9 @@ Z72_PLC_SETPOINT_FIELDS = frozenset({
 })
 
 Z72_RATED_POWER_KW = TurbineSpec().rated_power_kw  # 熱模型與 PLC 設定值校準的機型
+# 電網電壓的個體差、局部波動與雜訊是照 Z72 的 3.5 kV 定的（伏特）；其他額定電壓依比例縮放（WMOM-20261202-01）。
+# 不縮放的話 690 V 的機型會有 ±3% 以上的電壓偏差，健康機組就進電壓降載。Z72 的倍數剛好是 1.0，輸出逐位元不變
+Z72_NOMINAL_VOLTAGE_V = TurbineSpec().nominal_voltage
 # yaw_sensor_drift 滿嚴重度時風向標 1 的漂移（度；隨嚴重度平方增加，見 _get_fault_physics）
 YAW_SENSOR_DRIFT_MAX_DEG = 24.0
 
@@ -351,6 +354,38 @@ TURBINE_PRESETS: Dict[str, TurbineSpec] = {
         grid_frequency_nominal=50.0,
     ),
 }
+
+
+def preset_name_of(spec: TurbineSpec) -> Optional[str]:
+    """這組機型參數是哪一個參數組（``TURBINE_PRESETS`` 的 key）；都不是（自訂）回 None。
+
+    風場只存展開後的參數，名稱由比對得到。風場設定載入時 PLC 設定值一律是程式的預設值
+    （``TurbineSpec.from_farm_dict``），所以從參數組建立的風場對得回原本的名稱。
+    """
+    # 不比的欄位：rotor_diameter_m 只是 to_dict 補上的別名；PLC 設定值存進風場時不保留（from_farm_dict），
+    # 比了的話同一組參數在「剛改完」和「存過再載入」會得到不同的名稱
+    skip = Z72_PLC_SETPOINT_FIELDS | {"rotor_diameter_m"}
+
+    def comparable(candidate: TurbineSpec) -> Dict[str, object]:
+        return {key: value for key, value in candidate.to_dict().items() if key not in skip}
+
+    plain = comparable(spec)
+    for name, preset in TURBINE_PRESETS.items():
+        if comparable(preset) == plain:
+            return name
+    return None
+
+
+# session 記的機型名稱：Z72 沿用原本的寫法，其他參數組用它的 key，都不是就是自訂
+_SESSION_MODEL_NAMES = {"z72_2mw": "Z72-2000-MV"}
+
+
+def session_model_name(spec: TurbineSpec) -> str:
+    """這組機型參數在 session 紀錄裡的名稱（``Z72-2000-MV``、參數組的 key，或 ``Custom``）。"""
+    preset = preset_name_of(spec)
+    if preset is None:
+        return "Custom"
+    return _SESSION_MODEL_NAMES.get(preset, preset)
 
 
 def thermal_heat_scale(spec: TurbineSpec) -> float:
@@ -504,6 +539,7 @@ class TurbinePhysicsModel:
             seed=_seed,
             rated_power_kw=self.spec.rated_power_kw,
             rotor_diameter=self.spec.rotor_diameter,
+            hub_height=self.spec.hub_height,
         )
 
         # Z72 PLC protection layer (WMOM-20261021-03-b): judges the sensorized signals
@@ -553,7 +589,7 @@ class TurbinePhysicsModel:
         self._shutdown_cause = "idle"
         self._grid_phase = self._rng.uniform(0.0, math.tau)
         self._grid_local_phase = self._rng.uniform(0.0, math.tau)
-        self._grid_voltage_ref = self.spec.nominal_voltage + self._individuality["grid_voltage_bias"]
+        self._grid_voltage_ref = self.spec.nominal_voltage + self._individuality["grid_voltage_bias"] * self._volt_scale()
         self._grid_frequency_ref = self.spec.grid_frequency_nominal
         self._grid_normal_trip_accum = 0.0
         self._grid_emergency_trip_accum = 0.0
@@ -607,6 +643,12 @@ class TurbinePhysicsModel:
         else:
             dt_spec = DrivetrainSpec.for_direct_drive()
         self.drivetrain = DrivetrainModel(spec=dt_spec, individuality=self._individuality)
+        # 建構時依機型參數定的其他子模型也要跟著換（WMOM-20261202-01）。伺服器套用機型參數只走這裡：
+        # 視在功率上限沒跟著換的話還是 Z72 的 2.3 MVA，3 MW 以上的機型變頻器過熱、跳 420 → 437 ＋ 021。
+        # 只改數值、不重建物件：累積的疲勞損傷、振動的平滑狀態與各自的亂數都留著（Z72 重套同樣的規格時輸出不變）
+        self.electrical.set_apparent_power_max(spec.rated_power_kw / 1000.0 * 1.15)
+        self.vib_spectral.set_gear_ratio(spec.gear_ratio)
+        self.fatigue.set_rating(spec.rated_power_kw, spec.rotor_diameter, spec.hub_height)
         plc_enabled = self.plc.enabled
         self.plc = PlcProtection(spec)
         self.plc.enabled = plc_enabled
@@ -838,10 +880,10 @@ class TurbinePhysicsModel:
         self._grid_voltage += (target_voltage - self._grid_voltage) * elec_alpha
         if is_normal_stop:
             self._grid_frequency = max(0.0, self._grid_frequency - 6.0 * dt)
-            self._grid_voltage = max(0.0, self._grid_voltage - 95.0 * dt)
+            self._grid_voltage = max(0.0, self._grid_voltage - 95.0 * self._volt_scale() * dt)
         elif is_emergency_stop:
             self._grid_frequency = max(0.0, self._grid_frequency - 30.0 * dt)
-            self._grid_voltage = max(0.0, self._grid_voltage - 400.0 * dt)
+            self._grid_voltage = max(0.0, self._grid_voltage - 400.0 * self._volt_scale() * dt)
 
         gen_freq = self._grid_frequency if (is_producing or is_starting) else 0.0
         gen_voltage = self._grid_voltage if (is_producing or is_starting) else 0.0
@@ -1335,7 +1377,7 @@ class TurbinePhysicsModel:
             gen_mech_freq = (self.rotor_speed * s.gear_ratio * s.generator_poles / 2) / 60.0 if self.rotor_speed > 0 else 0.0
             sync_ok = (
                 abs(self._grid_frequency_ref - gen_mech_freq) <= 0.3 * self._grid_frequency_ref
-                and abs(self._grid_voltage_ref - self._grid_voltage) < 25.0
+                and abs(self._grid_voltage_ref - self._grid_voltage) < 25.0 * self._volt_scale()
             )
 
         self._state_timer += dt
@@ -1678,12 +1720,19 @@ class TurbinePhysicsModel:
         self._stop_mode = mode
         self._shutdown_cause = cause
 
+    def _volt_scale(self) -> float:
+        """電壓的個體差 / 局部波動 / 雜訊（照 Z72 的 3.5 kV 定的伏特值）換到這個機型額定電壓的倍數；Z72＝1.0。"""
+        return self.spec.nominal_voltage / Z72_NOMINAL_VOLTAGE_V
+
     def _update_grid_reference(self, dt: float, grid_frequency_ref: Optional[float] = None,
                                grid_voltage_ref: Optional[float] = None):
         self._grid_phase = (self._grid_phase + dt * 0.03) % math.tau
         self._grid_local_phase = (self._grid_local_phase + dt * 0.05) % math.tau
+        # 伏特的項各自乘上倍數（× 1.0 不改值）：Z72 的結果與抽樣次數都和原本一樣
+        k = self._volt_scale()
         freq_base = self.spec.grid_frequency_nominal + 0.08 * math.sin(self._grid_phase) + self._rng.normal(0.0, 0.01)
-        volt_base = self.spec.nominal_voltage + self._individuality["grid_voltage_bias"] + 6.0 * math.sin(self._grid_phase * 0.7 + 0.4) + self._rng.normal(0.0, 0.8)
+        volt_base = (self.spec.nominal_voltage + self._individuality["grid_voltage_bias"] * k
+                     + 6.0 * k * math.sin(self._grid_phase * 0.7 + 0.4) + self._rng.normal(0.0, 0.8) * k)
         farm_freq = grid_frequency_ref if grid_frequency_ref is not None else freq_base
         farm_volt = grid_voltage_ref if grid_voltage_ref is not None else volt_base
         local_freq = (
@@ -1692,9 +1741,9 @@ class TurbinePhysicsModel:
             + self._rng.normal(0.0, 0.004)
         )
         local_volt = (
-            self._individuality["grid_voltage_local_bias"]
-            + 3.5 * self._individuality["grid_ride_through_scale"] * math.sin(self._grid_local_phase * 0.9 - 0.3)
-            + self._rng.normal(0.0, 0.6)
+            self._individuality["grid_voltage_local_bias"] * k
+            + 3.5 * k * self._individuality["grid_ride_through_scale"] * math.sin(self._grid_local_phase * 0.9 - 0.3)
+            + self._rng.normal(0.0, 0.6) * k
         )
         self._grid_frequency_ref = farm_freq + local_freq
         self._grid_voltage_ref = farm_volt + local_volt
@@ -1714,7 +1763,7 @@ class TurbinePhysicsModel:
         freq = self._grid_frequency_ref
         volt = self._grid_voltage_ref
         hz_margin = self._individuality["grid_trip_margin_hz"]
-        volt_margin = self._individuality["grid_trip_margin_v"]
+        volt_margin = self._individuality["grid_trip_margin_v"] * self._volt_scale()
         nom_freq = self.spec.grid_frequency_nominal
         nom_volt = self.spec.nominal_voltage
 

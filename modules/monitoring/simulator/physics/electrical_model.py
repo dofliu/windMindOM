@@ -13,7 +13,7 @@ producing realistic converter-side electrical behavior.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional, Dict
 
 
@@ -79,6 +79,10 @@ class ElectricalModel:
       - inertia_power_kw: synthetic inertia contribution
       - ride_through_status: current LVRT/HVRT band
     """
+
+    def set_apparent_power_max(self, apparent_power_max_mva: float) -> None:
+        """換機型參數時跟著改視在功率上限。其他設定與狀態（穿越、頻率響應）都留著。"""
+        self.spec = replace(self.spec, apparent_power_max_mva=apparent_power_max_mva)
 
     def __init__(self, spec: Optional[ElectricalSpec] = None,
                  individuality: Optional[Dict] = None):

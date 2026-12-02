@@ -172,7 +172,9 @@ def test_farm_events_override_only_their_own_signal(monkeypatch: pytest.MonkeyPa
     assert not sim._apply_farm_events(events, 300.0, 5.0, T0, set(), True, None)
     assert grid.get_status() == {"mode": "manual", "profile": "manual", "override_frequency_hz": None,
                                  "override_voltage_v": grid.base_voltage_v * 0.98,
-                                 "event_frequency_hz": None, "event_voltage_v": None}
+                                 "event_frequency_hz": None, "event_voltage_v": None,
+                                 # 風場電網的額定值（跟著機型，WMOM-20261202-01）；事件前後不變
+                                 "nominal_frequency_hz": 60.0, "nominal_voltage_v": 3500.0}
 
 
 def test_frequency_event_keeps_the_voltage_recovery_ramp(monkeypatch: pytest.MonkeyPatch) -> None:

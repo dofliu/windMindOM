@@ -67,6 +67,9 @@ async def lifespan(app: FastAPI):
     # 成本模組的故障率回饋讀本風場的維修紀錄（WMOM-20261127-07）
     from modules.cost.services import failure_rates as _failure_rates
     _failure_rates.set_observation_provider(_failure_observations_for_cost)
+    # 工單的時間用風場時鐘（WMOM-20261129-01）
+    from modules.workflow import clock as _workflow_clock
+    _workflow_clock.set_farm_clock(_farm_clock_for_workflow)
 
     # Start WebSocket broadcast task（未選來源前 broker.get_all_turbines() 回空、不廣播）
     task = asyncio.create_task(_ws_broadcast_loop())
@@ -93,6 +96,8 @@ async def lifespan(app: FastAPI):
         set_revenue_provider(None)
     if _failure_rates.get_observation_provider() is _failure_observations_for_cost:
         _failure_rates.set_observation_provider(None)
+    if _workflow_clock.get_farm_clock() is _farm_clock_for_workflow:
+        _workflow_clock.set_farm_clock(None)
     if broker._om_loop is not None:
         broker._om_loop.enabled = False
     task.cancel()
@@ -173,6 +178,20 @@ def _on_work_order(work_order: 'WorkOrder', action: str, from_status: 'Optional[
     loop = broker._om_loop_if_enabled()
     if loop is not None:
         loop.on_work_order(work_order, action, from_status)
+
+
+def _farm_clock_for_workflow(farm_id: str) -> 'Optional[datetime]':
+    """工單的時間用風場時鐘（WMOM-20261129-01）：目前啟用中的風場回它的時鐘，其他風場回 None（＝實際時間）。
+
+    Args:
+        farm_id: 風場 ID。
+
+    Returns:
+        風場時鐘；不是啟用中的風場、或那座風場沒有時鐘（真實 SCADA、從來沒有 Live 讀值）時是 None。
+    """
+    if farm_id != broker._active_farm_id:
+        return None
+    return broker.farm_clock()
 
 
 def _availability_for_report(farm_id: str, start: 'datetime', end: 'datetime') -> 'Optional[tuple[float, float]]':

@@ -13,14 +13,18 @@
 
 | Status | Count |
 |--------|------|
-| open | 13 |
+| open | 11 |
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 180 |
+| done | 182 |
 | **total** | **197** |
 
-最後更新：2026-12-02（劉老師的決定，DEC-20261202-03：下一個機型 H127；手冊 QA 答案檔給學生〔已放進 kit〕；回答的文字用 LLM 自動評，新開 **WMOM-20261202-04**；WMOM-20261202-01 與 WMOM-20261129-01 接著做。open 13 / in_progress 2 / deferred 2 / done 180 = 197）。
+最後更新：2026-12-02（**WMOM-20261129-01 done**（工單的時間用風場時鐘，DEC-20261202-04）：`modules/workflow/clock.py`、`DataBroker.farm_clock`、建立時間不往回；對外 API 文件 §3.9 / §5 改掉「工單的時間是實際時間」。open 11 / in_progress 2 / deferred 2 / done 182 = 197。詳見 `work-logs/2026-12/2026-12-02-work-order-farm-clock.md`）。
+
+前次最後更新：2026-12-02（**WMOM-20261202-01 done**：非 Z72 的三組機型參數在風場裡跑得起來了——風場電網的額定值跟著機型、`update_spec` 補上電氣 / 頻譜振動 / 疲勞三個子模型；機型名稱由存的參數比對回來、session 記實際的機型；前端自訂電網的預設值改帶額定值。open 12 / in_progress 2 / deferred 2 / done 181 = 197。詳見 `work-logs/2026-12/2026-12-02-presets-in-farm.md`）。
+
+前次最後更新：2026-12-02（劉老師的決定，DEC-20261202-03：下一個機型 H127；手冊 QA 答案檔給學生〔已放進 kit〕；回答的文字用 LLM 自動評，新開 **WMOM-20261202-04**；WMOM-20261202-01 與 WMOM-20261129-01 接著做。open 13 / in_progress 2 / deferred 2 / done 180 = 197）。
 
 前次最後更新：2026-12-02（**WMOM-20261129-04 done**（機型設定檔的設計，DEC-20261202-02）：`docs/architecture/turbine-type-profile.md`——風場分三層、機型知識層整層換、以保護規則表為中心、三個等級、分階段；盤點時發現非 Z72 的機型參數組在風場裡跑不起來，新開 **WMOM-20261202-01**（電網跟著機型＋存下機型名稱）、**-02**（直驅的 Z72 輸出齒輪箱的 tag）、**-03**（階段 1：Z72 整理成第一個設定檔，等確定第二個機型）。open 12 / in_progress 2 / deferred 2 / done 180 = 196。詳見 `work-logs/2026-12/2026-12-02-turbine-type-profile.md`）。
 
@@ -2112,11 +2116,11 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261202-01 — 非 Z72 的機型參數組在風場裡跑不起來：電網跟著機型的額定電壓與頻率；存下機型名稱
 
-- **Status**: open
+- **Status**: done（2026-12-02。原因有兩個、疊在一起：(a) 風場的電網模型固定 60 Hz / 3500 V——新增 `WindFarmSimulator.apply_turbine_spec`〔套每台機組的規格＋`GridEnvironmentModel.set_nominal`〕，broker 與設定 API 三處改走它，切換風場時規格在起跑前套上；機組裡以伏特寫死的量乘 `_volt_scale()`。(b) 修好電壓後另外三組仍然停機：`update_spec` 沒有跟著換電氣模型的視在功率上限〔還是 Z72 的 2.3 MVA〕，3 MW 以上的機型變頻器過熱、跳 420 → 437＋021——`update_spec` 補上電氣、頻譜振動的齒輪比、疲勞的額定功率與轉子直徑〔只改數值、不重建、不動亂數〕。驗證：四組參數在風場引擎各跑 2 小時〔固定 12 m/s 與自動風況〕都在發電、沒有 PLC 事件、電壓在額定的 ±1.1% 內；**Z72 的輸出逐位元不變**〔Live 1 s、批次 5 s、電網 profile、風場事件、重套規格五種情況的雜湊前後相同〕。Code review 後補：建模擬器的每一條路〔改機組數量、重選模擬來源、OPC 退回模擬〕都讀這座風場存的規格〔`_active_farm_spec`〕，不再悄悄建回 Z72；即時模擬在跑時換規格改由 Live 迴圈在下一步的開頭套〔機組與電網同一步換〕；疲勞模型補輪轂高度。機型名稱不另存，由存的參數比對回來〔`preset_name_of`，不看 PLC 設定值〕；session 記實際的機型；`GET /api/config/grid` 多 `nominal_frequency_hz` / `nominal_voltage_v`；前端自訂電網的預設值由寫死的 50 Hz / 690 V 改成這座風場的額定值〔在 Z72 風場直接按套用會全場欠壓跳機〕。`FarmConfig.grid_profile` 仍然有存、沒有套用，留到機型設定檔的階段 1。詳見 `work-logs/2026-12/2026-12-02-presets-in-farm.md`）
 - **Milestone**: EPIC-SF
 - **Priority**: medium
 - **Estimate**: 1 天
-- **Owner**: -
+- **Owner**: Claude
 - **Source**: WMOM-20261129-04 的盤點（DEC-20261202-02，機型設定檔的階段 0）。
 - **Description**: (1) `GridEnvironmentModel` 固定 60 Hz / 3500 V（`simulator/grid_model.py`，`engine.py` 建立時只給種子），每一步把這個電壓 / 頻率當成每台機組的電網參考；額定 690 V 的三組機型參數（`vestas_v90_3mw`、`sg_8mw`、`goldwind_2.5mw`）一併網就被判成過電壓，跳 475＋021——實際跑一小時 12 m/s：Z72 三台發電，其他三組全部停在停機狀態、鎖著 21 與 475。前端的建立風場畫面（`FarmSelector.tsx`）有這幾個選項。`test_plc_integration.py` 的機型測試只呼叫單台的 `model.step`、不經過風場的電網，所以沒抓到。做法：風場的電網以機型的額定電壓 / 頻率為基準（或以標么值傳給機組）；風場事件的電壓驟降 / 頻率偏移也要跟著。**Z72 的輸出要逐位元不變**（電網模型的亂數抽樣次數不可變）。補一個經過風場引擎的機型測試。`FarmConfig.grid_profile` 有存、沒有套用，一併決定留不留。(2) 建風場時機型參數組的名稱沒有存下來（只存展開的參數）；即時模擬的 session 一律記成「Z72-2000-MV、2000 kW」（`data_broker.py`）；`PUT /api/config/turbine-spec` 的說明列了不存在的 `z72_5mw`。存下機型名稱（之後的 `turbine_type`）、session 記實際的機型。
 - **Depends on**: -
@@ -2156,11 +2160,11 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261129-01 — 工單的時間用風場時鐘
 
-- **Status**: open
+- **Status**: done（2026-12-02，DEC-20261202-04：工單的建立 / 派工 / 開工 / 完工 / 結案時間、事件紀錄、進度備註、業務編號的年月一律用風場時鐘，不分誰開的單、只記一個時間；`modules/workflow/clock.py`〔伺服器登記時鐘的來源，workflow 不 import monitoring；一次操作的時間戳釘在同一個時刻〕；`DataBroker.farm_clock`〔即時模擬在跑＝模擬時鐘、仿真風場但沒在跑＝最後一筆 Live 讀值的時間、真實 SCADA 或沒有資料＝實際時間〕；**時間不往回**——新工單的建立時間不早於這座風場最後一張工單〔對外 API 的工單游標依建立時間翻頁〕、每次轉換不早於上一次；對外 API 文件 §3.9 / §5 改寫、記成 1.2 的修訂，端點、欄位、游標格式沒變；改之前開的工單仍是當時的實際時間。`crew.py` / `inspection_plan.py` / 準備卡的「以前的工單」不必改〔它們本來就用風場時鐘，現在工單的時間對得上了〕。領料單、庫存、簽核步驟仍是實際時間，當日工作表照實際的日期。Code review 後補：準備卡 `notes` 與對外 API 端點說明裡「工單的時間是實際時間」的舊文字、準備卡「以前的工單」在建立時間相同時以工單編號分先後、`(farm_id, created_at, business_key)` 索引。詳見 `work-logs/2026-12/2026-12-02-work-order-farm-clock.md`）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 1 天
-- **Owner**: -
+- **Owner**: Claude
 - **Source**: WMOM-20261126-02（DEC-20261129-02）。歷史回填與時間倍率讓風場時鐘和實際時間不同，工單的建立 / 開工 / 完工時間（workflow 的 `created_at`、`started_at`、`finished_at`、業務編號的年月）仍是實際時間：回填期間開的工單都標在回填的那幾個小時，和事件、準備卡的風場時鐘對不上；對外 API 的工單游標依 `created_at`。
 - **Description**: 即時模擬開的工單（運維閉環、維修班、自動定檢）用風場時鐘記時間；人在畫面上開的單照實際時間——或一律記兩個時間。要決定：對外 API 給哪一個、業務編號的年月、工單游標、`crew.py` 與 `inspection_plan.py` 現在的換算、準備卡「以前的工單」的篩選（`briefing.py` 依 `created_at`）。
 - **Depends on**: WMOM-20261126-02（done）
