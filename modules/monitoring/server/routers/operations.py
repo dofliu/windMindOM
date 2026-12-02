@@ -556,6 +556,39 @@ async def fault_records(
     return {"cases": cases}
 
 
+@router.get("/live-ground-truth", dependencies=[Depends(require_roles(Role.SUPERVISOR))])
+async def live_ground_truth(
+    start: Annotated[str, Query(max_length=40, description="ISO 8601：時間下限（含），風場時鐘")],
+    end: Annotated[Optional[str], Query(max_length=40, description="ISO 8601；預設風場時鐘的現在")] = None,
+) -> Dict[str, object]:
+    """即時風場一段時間的事件題目與標準答案（WMOM-20261129-03）。
+
+    每次警報事件＝一題（DEC-20261129-04）。回傳的格式同資料包的 ``ground_truth.json``（合約 §7），另加這段時間的
+    可觀測事件（``events``）；存成檔案就能給 ``examples/rag_starter_kit/score_events.py`` 的 ``--events`` 評受測系統
+    交回的 ``event_answers.jsonl``。答案出自不對外的故障紀錄，只給評分端。
+
+    Args:
+        start: 時間下限（含）。
+        end: 時間上限（不含）。
+
+    Returns:
+        ``{"pack_id": "live", "sim_start", "sim_end", "turbines", "healthy_turbines", "cases", "events", ...}``。
+    """
+    from server import live_answers
+
+    broker = get_broker()
+    start_dt = _moment("start", start)
+    end_dt = _moment("end", end) if end else (broker.live_clock() or utc_now())
+    if end_dt <= start_dt:
+        raise HTTPException(422, "end 要晚於 start")
+    if end_dt - start_dt > MAX_RANGE:
+        raise HTTPException(422, "一次最多查 400 天")
+    try:
+        return await asyncio.to_thread(live_answers.live_ground_truth, broker, start_dt, end_dt)
+    except live_answers.ExportTooLarge as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 # ── 歷史回填（WMOM-20261126-02）──────────────────────────────────────────
 
 

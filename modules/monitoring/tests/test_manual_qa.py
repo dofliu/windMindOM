@@ -4,8 +4,8 @@
 
 1. 章節索引和手冊的目錄一致（``tools/build_z72_manual_index.py --check``）
 2. 答案檔涵蓋模擬器會送出的每個碼（新增 PLC 規則或保護停機的碼時要補答案）；每個要點的章節存在、頁碼在章節內、
-   摘錄真的在那一頁
-3. 核對抓得到錯：摘錄不在那一頁、章節不存在、缺必要的要點
+   摘錄真的在那一頁；檔頭的事件清單頁碼範圍、每一題在事件清單的頁碼和來源一致（評分程式用，WMOM-20261129-03）
+3. 核對抓得到錯：摘錄不在那一頁、章節不存在、缺必要的要點、檔頭或警報目錄的欄位過期
 """
 
 from __future__ import annotations
@@ -40,8 +40,13 @@ def qa() -> ModuleType:
 
 
 @pytest.fixture(scope="module")
-def items(qa: ModuleType) -> list:
-    return json.loads(qa.OUTPUT.read_text(encoding="utf-8"))["items"]
+def document(qa: ModuleType) -> dict:
+    return json.loads(qa.OUTPUT.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def items(document: dict) -> list:
+    return document["items"]
 
 
 def test_the_section_index_matches_the_manual() -> None:
@@ -53,11 +58,15 @@ def test_the_section_index_matches_the_manual() -> None:
     assert {"4.2", "6.8.2.10", "8.3", "9.16", "10.2", "11.3", "A", "B", "C", "D"} <= ids
 
 
-def test_every_simulated_code_has_a_checked_answer(qa: ModuleType, items: list) -> None:
+def test_every_simulated_code_has_a_checked_answer(qa: ModuleType, document: dict, items: list) -> None:
     """模擬器會送出的每個碼都有答案，而且每個要點的摘錄真的在手冊那一頁。"""
     codes = qa.simulated_codes()
     assert len(codes) >= 58 and {240, 351, 482, 39, 201} <= set(codes)
-    assert qa.check_entries(items, codes) == []
+    assert qa.check_document(document, codes) == []
+    # 事件清單（Appendix C）：104–130 頁；條目跨頁的碼，要點引用的頁可能比目錄記的晚一頁
+    assert document["event_list_pages"] == [104, 130]
+    by_code = {item["code"]: item for item in items}
+    assert (by_code[262]["event_list_page"], by_code[336]["event_list_page"]) == (111, 117)
     for item in items:
         sections = {str(ref["section"]) for ref in item["relevant_sections"]}
         assert len(sections - {"C"}) >= 1, f"{item['code']}：答案不能只有 Appendix C"
@@ -74,3 +83,19 @@ def test_the_check_catches_mistakes(qa: ModuleType, items: list) -> None:
     assert any("沒有章節 99.9" in p for p in problems)
     assert any("缺 reset_restart" in p for p in problems)
     assert any("99999：沒有答案" in p for p in problems)
+
+
+def test_the_check_catches_a_stale_header(qa: ModuleType, document: dict) -> None:
+    stale = copy.deepcopy(document)
+    stale["event_list_pages"] = [104, 131]
+    stale["items"][0]["event_list_page"] = 1
+    problems = qa.check_document(stale, [], verify_quotes=False)
+    assert any("event_list_pages 應該是 [104, 130]" in p for p in problems)
+    assert any("event_list_page 應該是" in p for p in problems) and len(problems) == 2
+    # refresh 重寫檔頭與警報目錄的欄位，答案與確認狀態不動
+    items = copy.deepcopy(stale["items"][:3])
+    items[1]["review"] = "confirmed"
+    rebuilt = qa.document(items)
+    assert qa.check_document(rebuilt, [i["code"] for i in items], verify_quotes=False) == []
+    assert [i["review"] for i in rebuilt["items"]] == ["draft", "confirmed", "draft"]
+    assert [i["answer_points"] for i in rebuilt["items"]] == [i["answer_points"] for i in items]
