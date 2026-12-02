@@ -7,6 +7,7 @@
 
     python tools/build_z72_manual_qa.py merge DRAFT_DIR    # 合併 draft_*.json → shared/data/z72_manual_qa.json
     python tools/build_z72_manual_qa.py refresh            # 答案照舊，重寫檔頭與警報目錄的欄位（改了答案之後跑）
+                                                           # 也把 starter kit 的副本同步過去
     python tools/build_z72_manual_qa.py check              # 核對現有的答案檔
 
 答案檔的每一題有 ``review``：``draft``（草稿）／``confirmed``（劉老師確認過）／``revised``（確認時改過）。
@@ -26,6 +27,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MANUAL = ROOT / "docs" / "__Z72UserManual.pdf"
 SECTIONS = ROOT / "shared" / "data" / "z72_manual_sections.json"
 OUTPUT = ROOT / "shared" / "data" / "z72_manual_qa.json"
+# starter kit 帶一份副本給學生（劉老師 2026-12-02 決定，DEC-20261202-03）；merge / refresh 會同步，check 會擋過期的
+KIT_COPY = ROOT / "examples" / "rag_starter_kit" / "z72_manual_qa.json"
 KINDS = ("meaning", "condition", "system_response", "actions", "reset_restart", "safety", "related_function")
 REQUIRED_KINDS = ("meaning", "actions", "reset_restart")
 REVIEW_STATES = ("draft", "confirmed", "revised")
@@ -218,9 +221,12 @@ def main() -> int:
         data = merge(args.draft_dir) if args.command == "merge" else document(
             json.loads(OUTPUT.read_text(encoding="utf-8"))["items"])
         OUTPUT.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        print(f"寫了 {OUTPUT.relative_to(ROOT)}：{len(data['items'])} 個警報碼")  # type: ignore[arg-type]
+        KIT_COPY.write_bytes(OUTPUT.read_bytes())
+        print(f"寫了 {OUTPUT.relative_to(ROOT)}：{len(data['items'])} 個警報碼（kit 的副本一併更新）")  # type: ignore[arg-type]
     data = json.loads(OUTPUT.read_text(encoding="utf-8"))
     problems = check_document(data, simulated_codes())
+    if not KIT_COPY.exists() or KIT_COPY.read_bytes() != OUTPUT.read_bytes():
+        problems.append(f"{KIT_COPY.relative_to(ROOT)} 和答案檔不一樣：python tools/build_z72_manual_qa.py refresh")
     for problem in problems:
         print("  -", problem)
     print(f"{len(problems)} 個問題")

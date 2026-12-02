@@ -51,6 +51,8 @@ from simulator.engine import WindFarmSimulator  # noqa: E402
 
 DEFAULT_OUT = REPO_ROOT / "examples" / "rag_starter_kit"
 VOCABULARY_SOURCE = REPO_ROOT / "shared" / "data" / "rag_assistant_vocabulary.json"
+# 手冊 QA 答案檔（事件題目第 1 層的答案）：kit 帶一份副本給學生自我檢查（DEC-20261202-03）
+MANUAL_QA_SOURCE = REPO_ROOT / "shared" / "data" / "z72_manual_qa.json"
 
 
 @dataclass(frozen=True)
@@ -306,6 +308,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         # 詞彙的唯一來源在 shared/data（伺服器檢查預測用、會進 Docker 映像）；kit 帶一份副本給受測端
         args.out.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(VOCABULARY_SOURCE, args.out / "vocabulary.json")
+        shutil.copyfile(MANUAL_QA_SOURCE, args.out / MANUAL_QA_SOURCE.name)
     workdir = Path(tempfile.mkdtemp(prefix="wmom-starter-"))
     try:
         for spec in specs:

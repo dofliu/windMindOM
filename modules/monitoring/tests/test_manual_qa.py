@@ -72,6 +72,11 @@ def test_every_simulated_code_has_a_checked_answer(qa: ModuleType, document: dic
         assert len(sections - {"C"}) >= 1, f"{item['code']}：答案不能只有 Appendix C"
 
 
+def test_the_starter_kit_carries_the_same_answer_file(qa: ModuleType) -> None:
+    """答案檔給學生（DEC-20261202-03）：kit 的副本和 shared/data 的一樣；改了答案之後跑 refresh 會同步。"""
+    assert qa.KIT_COPY.read_bytes() == qa.OUTPUT.read_bytes(), "python tools/build_z72_manual_qa.py refresh"
+
+
 def test_the_check_catches_mistakes(qa: ModuleType, items: list) -> None:
     broken = copy.deepcopy(items[:1])
     code = broken[0]["code"]

@@ -1,6 +1,6 @@
 # 事件題目：每次警報事件＝一題（答案檔格式 1.0）
 
-> **版本**：1.0（2026-12-02，WMOM-20261129-03；[DEC-20261129-04](../product/decision_log.md)、[DEC-20261202-01](../product/decision_log.md)）
+> **版本**：1.0（2026-12-02，WMOM-20261129-03；[DEC-20261129-04](../product/decision_log.md)、[DEC-20261202-01](../product/decision_log.md)、[DEC-20261202-03](../product/decision_log.md)）
 > **對象**：要用仿真風場驗證「警報手冊 RAG」的外部系統（受測端），以及評分的人（評分端）。
 > **資料格式**跟著 [資料介面合約 v1.7](rag_assistant_data_contract_v1.md)：事件是合約 §4 的格式，第 2 層的評分規則是合約 §8。即時風場的事件由 [對外唯讀 API](external_api_v1.md) 的 `/events` 取得。
 
@@ -121,7 +121,7 @@
 **題庫**（資料包）：
 
 ```bash
-python score_events.py --events packs/ --event-answers my_event_answers.jsonl --answers answers/ --manual-qa z72_manual_qa.json --sheet sheet.md
+python score_events.py --events packs/ --event-answers my_event_answers.jsonl --answers answers/ --sheet sheet.md
 ```
 
 **即時風場**：主管登入後取一段時間的匯出檔，再評分。
@@ -131,11 +131,11 @@ curl -H "Authorization: Bearer $TOKEN" "http://<server>/api/operations/live-grou
 ```
 
 ```bash
-python score_events.py --events live.json --event-answers my_event_answers.jsonl --manual-qa z72_manual_qa.json --sheet sheet.md
+python score_events.py --events live.json --event-answers my_event_answers.jsonl --sheet sheet.md
 ```
 
 - `--events`：題目的來源（資料包目錄、裝著資料包的目錄，或匯出檔）。匯出檔本身帶標準答案，不必再給 `--answers`。
-- `--manual-qa`：第 1 層的答案檔。沒給時評分程式找自己目錄與 repo 的 `shared/data/`，都沒有就不評第 1 層。
+- `--manual-qa`：第 1 層的答案檔。沒給時用評分程式自己目錄裡的 `z72_manual_qa.json`（kit 帶一份），再來是 repo 的 `shared/data/`，都沒有就不評第 1 層。
 - `--answers`：第 2 層的標準答案，同 `score.py`。
 - `--sheet` / `--json`：回答的對照表（Markdown）、完整報告（JSON）。
 
@@ -147,10 +147,10 @@ python score_events.py --events live.json --event-answers my_event_answers.jsonl
 |---|---|---|
 | 手冊、事件、讀值、`score_events.py`、這份文件 | ✓ | ✓ |
 | 範例資料包的 `ground_truth.json`（kit 的 `answers/`） | ✓ | ✓ |
-| 手冊 QA 答案檔 `z72_manual_qa.json` | 預設不給（見下） | ✓ |
+| 手冊 QA 答案檔 `z72_manual_qa.json`（kit 帶一份） | ✓ | ✓ |
 | 正式評測資料包的標準答案、即時風場的匯出檔 | ✗ | ✓ |
 
-手冊 QA 答案檔預設不放進 kit：同一個碼的答案每次都一樣，受測端拿到就能照抄頁碼。要讓學生在開發時自我檢查，可以給其中幾個碼（把答案檔的 `items` 留下要給的那幾題），或整份都給、正式評分時以回答的文字為主。
+手冊 QA 答案檔給受測端（劉老師 2026-12-02 決定，DEC-20261202-03），讓學生在開發時自我檢查。同一個碼的答案每次都一樣，拿到答案檔就能照抄頁碼，所以**「找到的頁」這幾項指標是開發用的**；正式評分看回答的文字——由 LLM 逐個要點對照（WMOM-20261202-04，還沒做；目前先用 `--sheet` 的對照表）。
 
 ## 7. 基準
 

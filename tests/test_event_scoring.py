@@ -445,6 +445,11 @@ def test_cli_scores_a_live_export_and_writes_the_report(se: ModuleType, tmp_path
     assert saved["condition"]["detected"] == 1 and saved["version"] == se.EVENT_ANSWERS_VERSION
     assert "## 262" in sheet.read_text(encoding="utf-8")
 
+    # 沒給 --manual-qa：用 kit 目錄裡的那一份（答案檔給學生，DEC-20261202-03）
+    assert se.find_manual_qa(None) == KIT / "z72_manual_qa.json"
+    assert se.main(["--events", str(live), "--event-answers", str(answers)]) == 0
+    assert "有手冊答案的題目 2 題，作答 1 題" in capsys.readouterr().out
+
     assert se.main(["--events", str(tmp_path / "missing"), "--event-answers", str(answers)]) == 2
     assert se.main(["--events", str(live), "--event-answers", str(tmp_path / "missing.jsonl")]) == 2
     assert se.main(["--events", str(live), str(live), "--event-answers", str(answers)]) == 2
