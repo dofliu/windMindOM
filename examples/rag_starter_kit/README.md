@@ -16,6 +16,8 @@ rag_starter_kit/
   pack_reader.py              讀資料包（pandas）：raw、10 分鐘統計、事件、「只看當下以前」的工具（raw_until / stats_until / events_until）
   baseline_assistant.py       基準助手：看到警報才用關鍵字猜元件（要超越它）
   score.py                    評分程式（只用標準函式庫）
+  baseline_event_answers.py   事件題目的基準：每次警報事件答一題，只查事件清單（Appendix C）
+  score_events.py             事件題目的評分程式（見下方「事件題目」）
   stream_client.py            WebSocket 回放的範例客戶端：基準助手的即時版
   opcua_client.py             OPC UA 的範例客戶端：讀 Z72 tag 的目前值，事件碼陣列有新碼就判斷、經 WS 送出
   requirements.txt
@@ -122,6 +124,34 @@ case：23　偵測到：17（73.9 %）
 - 對不到任何故障的判斷算誤報；誤報率以「沒有故障的機組時數」為分母（每 100 機組小時）。
 - 干擾 case 的時間窗內有 `nuisance` 判斷＝認出干擾；`nuisance` 判斷不會撤回之前的故障判斷。
 - 預測檔請存成 UTF-8（PowerShell 5 的 `>` 會存成 UTF-16）。
+
+## 事件題目：每次警報事件＝一題
+
+另一種驗證方式，專門看**警報手冊 RAG**：風場每送出一次警報、跳機或資訊事件就是一題——這個事件是什麼意思、
+為什麼發生、機組怎麼反應、現場怎麼處理、怎麼復位。看到事件就查手冊作答，每答一題在 `event_answers.jsonl` 寫一行
+（格式見 [事件題目 1.0](../../docs/integration/event_questions_v1.md)）：
+
+```json
+{"pack_id": "z72-starter-01", "turbine_id": "WT002", "event_ts": "2026-03-02T02:00:10.000000Z", "alarm_code": 262,
+ "retrieved": [{"page": 111}, {"page": 131}, {"page": 63}], "answer": "…", "reason": "…",
+ "category": "real_fault", "component": "main_bearing"}
+```
+
+```bash
+python baseline_event_answers.py packs/ -o event_answers/baseline.jsonl
+python score_events.py --events packs/ --event-answers event_answers/baseline.jsonl --answers answers/
+```
+
+評分分兩層：
+
+- **手冊**（只看事件碼）：你找到的手冊頁（`retrieved`，最相關的在前，只看前 10 頁）涵蓋了幾個答案要點。答案要點
+  來自**整本手冊**——判定條件與設定值在 Appendix D，機組的反應、復位與重啟的程序、安全規定、功能描述在其他章節。
+  基準只查 Appendix C：找到的頁都對，但每題九個要點平均只找到兩個、Appendix C 以外的一個都沒有。這一層的
+  答案檔在老師那邊；回答的文字由人或 LLM 對照要點評。
+- **實際狀況**（`category` / `component`，選填）：這一次實際上是什麼問題。規則同上面的 `score.py`（合約 §8），
+  範例資料包的答案在 `answers/`。
+
+接即時風場（對外唯讀 API）時 `pack_id` 填 `live`，事件用 `GET /api/ext/v1/events` 輪詢。
 
 ## 即時回放（WebSocket）
 

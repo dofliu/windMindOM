@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Set
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Set, Tuple
 
 from simulator.farm_events import FARM_EVENT_KINDS
 from simulator.ground_truth import farm_event_answer, scenario_answer
@@ -169,7 +169,8 @@ class FaultRecorder:
             logger.exception("故障紀錄：風場事件對帳失敗")
 
     def cases(self, turbine_id: Optional[str] = None, open_only: bool = False,
-              limit: int = 500, source: Optional[str] = None) -> List[Dict[str, object]]:
+              limit: int = 500, source: Optional[str] = None,
+              overlapping: Optional[Tuple[str, str]] = None) -> List[Dict[str, object]]:
         """故障紀錄加上答案欄位（根因、元件、處置、重點訊號），新的在前。
 
         Args:
@@ -178,10 +179,12 @@ class FaultRecorder:
             limit: 最多幾筆。
             source: 只取這個來源（``generator`` / ``manual`` / ``farm_event``）；None＝全部。風場事件每次每台
                 機組一筆，看故障時可以用它濾掉。
+            overlapping: ``(start, end)``（ISO）：只取從發生到結束和這段時間有重疊的。
         """
         out: List[Dict[str, object]] = []
         for record in self._broker.storage.fault_records(turbine_id=turbine_id, open_only=open_only,
-                                                         limit=limit, newest_first=True, origin=source):
+                                                         limit=limit, newest_first=True, origin=source,
+                                                         overlapping=overlapping):
             scenario_id = str(record["scenario_id"])
             scenario = FAULT_SCENARIOS.get(scenario_id)
             if scenario is not None:

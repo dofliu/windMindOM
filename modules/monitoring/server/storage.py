@@ -1985,7 +1985,8 @@ class Storage:
         return {str(row[0]): int(row[1]) for row in rows}
 
     def fault_records(self, turbine_id: Optional[str] = None, open_only: bool = False,
-                      limit: int = 500, newest_first: bool = False, origin: Optional[str] = None) -> List[Dict]:
+                      limit: int = 500, newest_first: bool = False, origin: Optional[str] = None,
+                      overlapping: Optional[Tuple[str, str]] = None) -> List[Dict]:
         """故障紀錄。
 
         Args:
@@ -1994,8 +1995,14 @@ class Storage:
             limit: 最多幾筆。
             newest_first: True＝新的在前。
             origin: 只取這個來源（``generator`` / ``manual`` / ``farm_event``）；None＝全部。
+            overlapping: ``(start, end)``（ISO）：只取從發生到結束這段時間和 ``[start, end)`` 有重疊的
+                （在 ``end`` 之前發生，而且還沒結束或在 ``start`` 之後才結束）。
         """
         where, params = [], []
+        if overlapping is not None:
+            start, end = normalize_iso(overlapping[0]), normalize_iso(overlapping[1])
+            where.append("onset_ts < ? AND (cleared_ts IS NULL OR cleared_ts > ?)")
+            params.extend([end, start])
         if turbine_id:
             where.append("turbine_id = ?")
             params.append(turbine_id)

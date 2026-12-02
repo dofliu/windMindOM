@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 11 |
+| open | 10 |
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 178 |
+| done | 179 |
 | **total** | **193** |
 
-最後更新：2026-11-29（外部 RAG 驗證的三層用途討論，DEC-20261129-04：新開 WMOM-20261129-02〔手冊 QA 答案檔，in_progress〕、-03〔事件題目與評分工具〕、-04〔機型設定檔〕。open 11 / in_progress 2 / deferred 2 / done 178 = 193）。
+最後更新：2026-12-02（**WMOM-20261129-03 done**（事件題目與評分工具，DEC-20261202-01）：答案檔格式 `event_answers.jsonl` 1.0〔`docs/integration/event_questions_v1.md`〕、評分程式 `examples/rag_starter_kit/score_events.py`〔第 1 層對手冊 QA 答案檔、第 2 層沿用 `score.py`〕、只查 Appendix C 的基準、即時風場的標準答案匯出 `GET /api/operations/live-ground-truth`。open 10 / in_progress 2 / deferred 2 / done 179 = 193。詳見 `work-logs/2026-12/2026-12-02-event-questions.md`）。
+
+前次最後更新：2026-11-29（外部 RAG 驗證的三層用途討論，DEC-20261129-04：新開 WMOM-20261129-02〔手冊 QA 答案檔，in_progress〕、-03〔事件題目與評分工具〕、-04〔機型設定檔〕。open 11 / in_progress 2 / deferred 2 / done 178 = 193）。
 
 前次：2026-11-29（**WMOM-20261127-06 done**：例行巡檢卡的葉片項看 1P 振動——除以轉速²、和自己 7 天前比（固有不平衡抵掉），6 小時與最後 1 小時都高 15% 以上才算；用歷史回填產生 8.5 天資料驗證：健康 0/160、沒有警報的結冰 / 變槳不平衡 57/57；卡片 1.5，DEC-20261129-03。open 9 / in_progress 1 / deferred 2 / done 178 = 190。詳見 `work-logs/2026-11/2026-11-29-blade-1p-own-baseline.md`）。
 
@@ -2084,11 +2086,11 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261129-03 — 外部 RAG 驗證：事件題目與評分工具（第 1 層＋第 2 層）
 
-- **Status**: open
+- **Status**: done（2026-12-02，DEC-20261202-01：題目的鍵＝來源、機組、事件時間、事件碼〔即時風場的來源是 `live`〕；受測系統每答一題在 `event_answers.jsonl` 寫一行〔格式 1.0，`docs/integration/event_questions_v1.md`〕；評分程式 `examples/rag_starter_kit/score_events.py`——第 1 層以「答案要點的出處那一頁有沒有被找到」自動評〔要點涵蓋率、Appendix C 以外的要點、意思 / 處置 / 復位三類、相關的比例、MRR，有附段落文字時另報原文摘錄〕，回答的文字出對照表給人或 LLM 評；第 2 層把帶 `category` 的回答交給 `score.py` 照合約 §8 評；基準 `baseline_event_answers.py` 只查 Appendix C：七個範例資料包 64 題，找到的頁都相關、要點涵蓋率約 21 %、Appendix C 以外 0 %；即時風場的標準答案由主管端點 `GET /api/operations/live-ground-truth` 匯出〔`server/live_answers.py`：故障紀錄 → case、風場事件只算有反應的機組、沒有 case 涵蓋的題目歸成環境性 nuisance case〕；手冊 QA 答案檔加 `event_list_pages` / `event_list_page`；真伺服器端到端驗過；code review 的 3 個必修、6 個應修都修了。手冊 QA 答案檔預設不放進 kit，要不要給學生待劉老師決定。詳見 `work-logs/2026-12/2026-12-02-event-questions.md`）
 - **Milestone**: EPIC-SF（對外驗證）
 - **Priority**: medium
 - **Estimate**: 2 天
-- **Owner**: -
+- **Owner**: Claude
 - **Source**: DEC-20261129-04。
 - **Description**: 每次警報事件＝一題。受測系統每答一題記一筆（事件編號、找到的段落、回答、判斷的原因），以檔案交回；評分工具依事件編號對兩份答案：第 1 層對手冊 QA 答案檔（WMOM-20261129-02，依警報碼），第 2 層對不對外的故障紀錄（即時風場）或標準答案（題庫），照合約 §8 依「一個故障」評一次。對外 API 維持只有 `GET`（交檔案、主管評分）；要改成 API 收答案另開 DEC。
 - **Depends on**: WMOM-20261129-02
