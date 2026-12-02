@@ -1030,6 +1030,8 @@ def test_simulator_changing_routes_are_guarded_during_batches() -> None:
         ("PUT", "/api/operations/farm-events"),
         # 歷史回填（WMOM-20261126-02）：重新啟動即時模擬
         ("POST", "/api/operations/backfill"),
+        # 持續的警報開單（WMOM-20261126-10）：批次結束後設定從風場 DB 再套一次
+        ("PUT", "/api/operations/alarm-orders"),
     }
     assert guarded == expected
 

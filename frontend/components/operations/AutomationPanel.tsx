@@ -23,6 +23,7 @@ import {
   type InspectionPlanState,
 } from '../../services/operationsService';
 import { ErrorNote, explainError, fmtTime, pick, Toggle, useTableStyles, type Lang } from './shared';
+import AlarmOrdersCard from './AlarmOrdersCard';
 import FarmEventsCard from './FarmEventsCard';
 import BackfillCard from './BackfillCard';
 
@@ -288,6 +289,8 @@ const AutomationPanel: React.FC<Props> = ({ lang }) => {
       <FarmEventsCard lang={lang} />
 
       <BackfillCard lang={lang} />
+
+      <AlarmOrdersCard lang={lang} />
 
       <Card padding={20}>
         <div style={{ fontSize: 15, fontWeight: 600, color: C.text }}>{ui('Simulated crew', '模擬維修班')}</div>

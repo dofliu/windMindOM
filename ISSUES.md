@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 11 |
+| open | 10 |
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 183 |
+| done | 184 |
 | **total** | **198** |
 
-最後更新：2026-12-02（**WMOM-20261202-04 done**（回答的文字用 Claude 評，DEC-20261202-05）：`examples/rag_starter_kit/grade_event_answers.py`——逐個答案要點判定講到 / 部分 / 沒講到 / 講錯、相同的回答只評一次（快取）、回答當資料、評不出來不算分；答案檔格式 1.1。**真的 API 還沒跑過**（開發環境拿不到金鑰），新開 **WMOM-20261202-05**（驗證、量費用、抽查校準）。劉老師：H127 是下風式 5.2 MW、原型是日立的機型，記進機型設定檔的設計。open 11 / in_progress 2 / deferred 2 / done 183 = 198。詳見 `work-logs/2026-12/2026-12-02-llm-grading.md`）。
+最後更新：2026-12-02（**WMOM-20261126-10 done**（持續的警報開工單，DEC-20261202-06）：同一個 A 級警報在過去 24 小時內成立的時間累計 ≥ 4 小時、機組沒有未結案的工單時，運維閉環開一張一般優先的故障維修工單；同一台機組同一個警報碼一天最多一張；設定 `alarm_orders`、`/api/operations/alarm-orders`、營運頁多一張卡。open 10 / in_progress 2 / deferred 2 / done 184 = 198。詳見 `work-logs/2026-12/2026-12-02-alarm-work-orders.md`）。
+
+前次最後更新：2026-12-02（**WMOM-20261202-04 done**（回答的文字用 Claude 評，DEC-20261202-05）：`examples/rag_starter_kit/grade_event_answers.py`——逐個答案要點判定講到 / 部分 / 沒講到 / 講錯、相同的回答只評一次（快取）、回答當資料、評不出來不算分；答案檔格式 1.1。**真的 API 還沒跑過**（開發環境拿不到金鑰），新開 **WMOM-20261202-05**（驗證、量費用、抽查校準）。劉老師：H127 是下風式 5.2 MW、原型是日立的機型，記進機型設定檔的設計。open 11 / in_progress 2 / deferred 2 / done 183 = 198。詳見 `work-logs/2026-12/2026-12-02-llm-grading.md`）。
 
 前次最後更新：2026-12-02（**WMOM-20261129-01 done**（工單的時間用風場時鐘，DEC-20261202-04）：`modules/workflow/clock.py`、`DataBroker.farm_clock`、建立時間不往回；對外 API 文件 §3.9 / §5 改掉「工單的時間是實際時間」。open 11 / in_progress 2 / deferred 2 / done 182 = 197。詳見 `work-logs/2026-12/2026-12-02-work-order-farm-clock.md`）。
 
@@ -2295,11 +2297,11 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261126-10 — 持續的警報不開工單
 
-- **Status**: open
+- **Status**: done（2026-12-02，DEC-20261202-06。`OmLoop.ensure_alarm_work_orders`：PLC 目前成立的 A 級警報〔不含 A039〕，過去 24 小時內成立的時間累計 ≥ `hours`〔預設 4，由歷史裡的 PLC 事件算，一直響的與反覆響的都算〕、那台機組沒有任何未結案的工單、同一個警報碼 24 小時內沒開過 → 開一張一般優先的故障維修工單〔帶警報碼，只寫看得到的；照樣有故障出勤卡；完工修掉預期會送出這個碼的故障〕；一台機組一次一張、挑成立最久的；每 10 分鐘（風場時鐘）檢查。警報的工單還沒有人接手機組就跳機時，撤掉它、改開跳機的工單。設定 `alarm_orders`〔`enabled` 預設開、`hours`〕存在風場 DB，`GET` / `PUT /api/operations/alarm-orders`，營運頁「自動運轉」多一張卡。測試：後端 17 個、前端 1 個）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 半天
-- **Owner**: -
+- **Owner**: Claude
 - **Source**: WMOM-20261126-01 長跑。
 - **Description**: 運維閉環只對跳機與 A039 開單。長跑裡 WT010 定子溫度感測器漂移的警報 264 響了兩天半，沒有工單、沒有人修。真實運維多半會對「同一個警報持續超過幾小時」開一張一般優先的工單（維修班照樣會處理）。要決定持續多久、哪些警報算（排除環境性的、風場事件的）、同一台機組已有工單時怎麼辦（DEC-20261126-09：一次停機一張）。
 - **Depends on**: -

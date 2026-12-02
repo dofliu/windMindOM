@@ -421,6 +421,50 @@ async def set_crew_settings(body: Dict[str, object]) -> Dict[str, object]:
     return {"config": config.to_dict()}
 
 
+def _om_loop():  # noqa: ANN202  回傳型別在 server.om_loop
+    loop = get_broker()._om_loop_if_enabled()
+    if loop is None:
+        raise HTTPException(409, "運維閉環沒有開")
+    return loop
+
+
+@router.get("/alarm-orders", dependencies=[Depends(require_roles(Role.SUPERVISOR))])
+async def alarm_order_settings() -> Dict[str, object]:
+    """持續的警報開單的設定（WMOM-20261126-10）。
+
+    Returns:
+        ``{"config": {"enabled", "hours"}, "window_hours"}``：同一個 A 級警報在過去 ``window_hours`` 小時內成立的
+        時間累計超過 ``hours`` 小時、那台機組又沒有未結案的工單時，開一張一般優先的故障維修工單。
+    """
+    from server.om_loop import ALARM_WINDOW_S
+
+    return {"config": _om_loop().alarm_orders.to_dict(), "window_hours": ALARM_WINDOW_S / 3600.0}
+
+
+@router.put("/alarm-orders",
+            dependencies=[Depends(reject_during_batch), Depends(require_roles(Role.SUPERVISOR))])
+async def set_alarm_order_settings(body: Dict[str, object]) -> Dict[str, object]:
+    """設定持續的警報開單。設定存在風場 DB，重啟後照舊；沒給的欄位用預設值。
+
+    Args:
+        body: ``enabled``、``hours``（風場時鐘的小時數，大於 0、不超過往回看的時數）。
+
+    Returns:
+        同 ``GET``。
+    """
+    from server.om_loop import AlarmOrderConfig
+
+    loop = _om_loop()
+    try:
+        config = AlarmOrderConfig.from_dict(body)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    broker = get_broker()
+    broker.storage.set_setting(broker.SETTING_ALARM_ORDERS, config.to_dict())
+    loop.alarm_orders = config
+    return await alarm_order_settings()
+
+
 def _inspection_plan_view(plan) -> Dict[str, object]:  # noqa: ANN001  型別在 server.inspection_plan
     clock = get_broker().live_clock()
     schedules = [{

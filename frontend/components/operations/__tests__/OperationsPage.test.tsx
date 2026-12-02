@@ -348,6 +348,12 @@ describe('自動運轉', () => {
       body: { ...FARM_EVENTS, config: JSON.parse(String(init.body)) },
     });
     routes['GET /api/operations/backfill'] = () => ({ body: BACKFILL_IDLE });
+    routes['GET /api/operations/alarm-orders'] = () => ({
+      body: { config: { enabled: true, hours: 4 }, window_hours: 24 },
+    });
+    routes['PUT /api/operations/alarm-orders'] = (_u, init) => ({
+      body: { config: JSON.parse(String(init.body)), window_hours: 24 },
+    });
   });
 
   async function openTab() {
@@ -429,6 +435,31 @@ describe('自動運轉', () => {
     const post = calls.find(c => c.method === 'POST' && c.url.pathname === '/api/operations/backfill')!;
     expect(post.body).toEqual({ days: 14 });
     expect(await screen.findByText('已存的資料已經到現在，沒有回填')).toBeInTheDocument();
+  });
+
+  it('持續的警報開單：顯示目前的設定，存開關與時數；不合理的時數不送', async () => {
+    await openTab();
+    const card = await screen.findByTestId('alarm-orders');
+    expect(card).toHaveTextContent('在過去 24 小時內累計');
+    const hours = screen.getByLabelText('警報成立累計幾小時就開單') as HTMLInputElement;
+    expect(hours.value).toBe('4');
+    expect(screen.getByLabelText('開啟持續警報開單')).toBeChecked();
+
+    fireEvent.change(hours, { target: { value: '30' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '儲存持續警報設定' }));
+    });
+    expect(card).toHaveTextContent('時數要大於 0、不超過 24');
+    expect(calls.some(c => c.method === 'PUT' && c.url.pathname === '/api/operations/alarm-orders')).toBe(false);
+
+    fireEvent.change(hours, { target: { value: '8' } });
+    fireEvent.click(screen.getByLabelText('開啟持續警報開單'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '儲存持續警報設定' }));
+    });
+    const put = calls.find(c => c.method === 'PUT' && c.url.pathname === '/api/operations/alarm-orders')!;
+    expect(put.body).toEqual({ enabled: false, hours: 8 });
+    expect(card).toHaveTextContent('已儲存');
   });
 
   it('風場事件：空白＝不產生，強度與時長沿用；發生過的列出來', async () => {

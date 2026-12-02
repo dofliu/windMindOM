@@ -13,6 +13,11 @@
    簽核退回（``reject``）視同重新開工：機組再進維修模式，等再次完工。
    **鎖著的機組一定有一張未結案的工單**：工單被撤、開單當下已達上限、或開單那一刻伺服器被強制關閉時，
    定期檢查會補開一張（``ensure_work_orders``）。
+   **持續的警報也開單**（WMOM-20261126-10，DEC-20261202-06）：A 級警報不會讓機組停機，沒有人處理就一直響。
+   同一個警報在過去 24 小時內成立的時間累計超過設定的時數（預設 4 小時）、現在還成立，而且那台機組沒有
+   未結案的工單時，開一張一般優先的故障維修工單（``ensure_alarm_work_orders``）。同一台機組同一個警報碼
+   24 小時內開過就不再開——環境造成、修不掉的警報一天最多一張。警報的工單還沒有人接手、機組就跳機了：
+   撤掉警報的那張，改開跳機的工單（優先級、警報碼、出發前準備卡都以跳機為準）。
 4. **運轉狀態紀錄**：每次寫入讀值時，記下每台機組這段時間處於哪一種狀態（發電中 / 可發電但沒在發電 /
    計畫停機 / 非計畫停機）、發了多少電、停機時少發了多少電。可用率由這份紀錄計算。
 
@@ -27,11 +32,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import queue
 import re
 import threading
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Dict, List, NamedTuple, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Dict, List, Mapping, NamedTuple, Optional, Set, Tuple
 from uuid import UUID
 
 from modules.workflow.domain import Priority, WorkOrderStatus, WorkOrderType
@@ -41,6 +48,7 @@ from modules.workflow.repository.work_order_repository import (
     WorkOrderRepository,
     get_repository,
 )
+from shared.alarm_codes import find_alarm
 from simulator.physics.fault_engine import FAULT_SCENARIOS
 from simulator.physics.plc_protection import PlcEvent
 from simulator.time_utils import iso_utc, parse_iso, utc_now
@@ -88,7 +96,85 @@ _STATE_TAG = "WTUR_TurSt"
 _PRODUCTION_STATE = 6
 # 每隔多久（風場時鐘的秒數）檢查一次「鎖著的機組有沒有未結案的工單」
 ENSURE_INTERVAL_S = 600.0
+# 持續的警報開單（WMOM-20261126-10）：往回看多久。警報成立的時間在這段裡累計；同一台機組同一個警報碼在這段
+# 裡開過工單就不再開
+ALARM_WINDOW_S = 24 * 3600.0
+ALARM_CHECK_INTERVAL_S = 600.0
+_ALARM_LEVEL = "A"
+_ALARM_EVENT_PAGE = 2000
+# 持續警報的工單，說明固定用這一句開頭：之後機組跳機時，系統靠它認出「這是我自己開的警報工單」
+_ALARM_ORDER_INTRO = "警報持續成立，系統自動開單。"
+# 還沒有人接手的警報工單被跳機的工單取代時，撤單原因用這一句開頭
+_SUPERSEDED_REASON = "機組跳機，改由跳機的工單處理"
 _UI_TURBINE_NAME = re.compile(r"^WTG-(\d+)$")
+
+
+@dataclass
+class AlarmOrderConfig:
+    """持續的警報開單的設定。
+
+    Attributes:
+        enabled: 開不開。
+        hours: 同一個警報在過去 24 小時內成立的時間累計超過幾小時就開單（風場時鐘）。
+    """
+
+    enabled: bool = True
+    hours: float = 4.0
+
+    def to_dict(self) -> Dict[str, object]:
+        """可直接轉成 JSON 的 dict。"""
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, object]) -> "AlarmOrderConfig":
+        """由 dict 建立並檢查；不認得的欄位或不合理的數字丟 ``ValueError``。"""
+        unknown = sorted(set(data) - set(cls.__dataclass_fields__))
+        if unknown:
+            raise ValueError(f"不認得的設定：{unknown}")
+        config = cls(**dict(data))  # type: ignore[arg-type]  # 型別在下面逐欄檢查
+        if not isinstance(config.enabled, bool):
+            raise ValueError("enabled 要是 true / false")
+        hours = config.hours
+        limit = ALARM_WINDOW_S / 3600.0
+        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not math.isfinite(hours) \
+                or not 0 < hours <= limit:
+            raise ValueError(f"hours 要是大於 0、不超過 {limit:.0f} 的數字")
+        config.hours = float(hours)
+        return config
+
+
+class _AlarmSpan(NamedTuple):
+    """一個警報碼在往回看的那段時間裡的樣子（全部來自可觀測的 PLC 事件）。"""
+
+    seconds: float                       # 成立的時間累計
+    last_raised: Optional[datetime]      # 最近一次成立的時刻；整段都成立著、沒有成立事件時為 None
+    value: Optional[float]               # 最近一次成立當下的訊號值
+    setpoint: Optional[float]            # 對應的設定值
+    text: Optional[str]                  # PLC 文字
+    event_id: Optional[str]              # HMI 事件 ID（例 A_264）
+
+
+def alarm_active_seconds(changes: List[Tuple[datetime, bool]], start: datetime, now: datetime) -> float:
+    """一個**現在成立**的警報在 ``start``–``now`` 之間成立了多久。
+
+    Args:
+        changes: 這段時間裡這個警報的（時刻, 是不是成立事件），依時間排序；解除事件是 False。
+        start: 往回看的起點。
+        now: 現在。
+
+    Returns:
+        成立的秒數。第一筆是解除事件＝起點時已經成立著；沒有任何事件＝整段都成立著。
+    """
+    active = not changes[0][1] if changes else True
+    total, previous = 0.0, start
+    for moment, raised in changes:
+        moment = min(max(moment, start), now)
+        if active:
+            total += (moment - previous).total_seconds()
+        active, previous = raised, moment
+    if active:
+        total += (now - previous).total_seconds()
+    return max(0.0, total)
 
 
 def sim_turbine_id(turbine_id: str, known: List[str]) -> Optional[str]:
@@ -130,6 +216,8 @@ class OmLoop:
         self._pending: List[Tuple[WorkOrder, str, Optional[WorkOrderStatus]]] = []
         self._batch_paused = False
         self._last_ensure: Optional[datetime] = None
+        self.alarm_orders = AlarmOrderConfig()
+        self._last_alarm_check: Optional[datetime] = None
         self._lock = threading.Lock()
         # 出發前準備卡的背景工作：不能停下來等的執行緒（即時模擬、事件迴圈）開單時，卡片排到這裡做
         self._briefing_jobs: "queue.Queue[_BriefingJob]" = queue.Queue()
@@ -214,6 +302,8 @@ class OmLoop:
         farm_id = self._farm_id()
         if not farm_id:
             return None
+        # 還沒有人接手的「持續警報」工單讓位給跳機的工單（WMOM-20261126-10）
+        self._supersede_alarm_orders(farm_id, turbine_id, event)
         if self._has_open_corrective(farm_id, turbine_id):
             # 這台機組已經有未結案的故障維修工單：不為同一次停機再開一張。
             # - A039 是「同一個跳機碼一小時內跳太多次」：那個跳機碼的工單還開著
@@ -305,6 +395,46 @@ class OmLoop:
             self._leave_service(turbine_id, work_order, restart=True)
             self._note(f"Work cancelled: {work_order.business_key}", turbine_id, None,
                        {"workOrderId": str(work_order.id)})
+
+    @staticmethod
+    def _is_untouched_alarm_order(order: WorkOrder) -> bool:
+        """系統開的持續警報工單，而且還沒有人派工 / 開工。"""
+        return (order.type is WorkOrderType.CORRECTIVE and order.status is WorkOrderStatus.DRAFT
+                and order.created_by is None and (order.description or "").startswith(_ALARM_ORDER_INTRO))
+
+    def _supersede_alarm_orders(self, farm_id: str, turbine_id: str, event: PlcEvent) -> List[WorkOrder]:
+        """機組跳機了：撤掉這台機組還沒有人接手的持續警報工單，讓跳機的工單取代它。
+
+        警報的工單是機組還在運轉時開的、一般優先；跳機之後該處理的是跳機——優先級、警報碼、出發前準備卡都要
+        以跳機為準，而「一次停機一張工單」不變。只在這台機組未結案的故障維修工單**全部**是這種工單時才撤：
+        有人派過工或開了工的、人開的、跳機開的，都不動（那時照舊不另開跳機的工單）。
+
+        Args:
+            farm_id: 風場 ID。
+            turbine_id: 機組 ID。
+            event: 跳機（或 A039）事件。
+
+        Returns:
+            撤掉的工單。
+        """
+        try:
+            repo = self._repository()
+            corrective = [order for name in self.turbine_names(turbine_id)
+                          for order in repo.list(farm_id=farm_id, turbine_id=name, only_open=True, limit=10)[0]
+                          if order.type is WorkOrderType.CORRECTIVE]
+            if not corrective or not all(self._is_untouched_alarm_order(order) for order in corrective):
+                return []
+            for order in corrective:
+                repo.transition(order.id, "cancel", actor_id=None,
+                                cancel_reason=f"{_SUPERSEDED_REASON}（{event.event_id}）")
+                self._note(f"Work order superseded: {order.business_key}", turbine_id,
+                           f"{event.level} {event.code:03d} 跳機，改開跳機的工單",
+                           {"workOrderId": str(order.id), "businessKey": order.business_key,
+                            "alarmCode": event.code, "auto": True, "reason": "superseded_by_trip"})
+            return corrective
+        except Exception:  # noqa: BLE001  撤不掉就照舊（不另開跳機的工單），不能讓即時模擬停下來
+            logger.exception("運維閉環：撤不掉 %s 的持續警報工單", turbine_id)
+            return []
 
     def _has_open_corrective(self, farm_id: str, turbine_id: str) -> bool:
         """這台機組有沒有未結案的故障維修工單。查不到當成沒有（寧可多開一張）。"""
@@ -677,6 +807,7 @@ class OmLoop:
             self._inspection_plan.reset()
         self._batch_paused = False
         self._last_ensure = None
+        self._last_alarm_check = None
         simulator = self._broker.simulator
         farm_id = self._farm_id()
         if not self.enabled or simulator is None or not farm_id:
@@ -745,6 +876,161 @@ class OmLoop:
                        {"workOrderId": str(order.id), "businessKey": order.business_key, "alarmCode": code,
                         "auto": True, "reason": "no_open_work_order"})
         return opened
+
+    # ── 持續的警報開單（WMOM-20261126-10）─────────────────────────────────
+
+    def ensure_alarm_work_orders(self, clock: datetime) -> List[WorkOrder]:
+        """持續成立的 A 級警報開一張一般優先的故障維修工單。每 ``ALARM_CHECK_INTERVAL_S``（風場時鐘）最多檢查一次。
+
+        開單的條件（DEC-20261202-06）：
+
+        - 警報現在成立，而且過去 ``ALARM_WINDOW_S`` 裡成立的時間累計 ≥ 設定的時數——一直響著的與反覆響的都算，
+          幾分鐘的暫態（電網擾動、風向快速變化）到不了。成立了多久由可觀測的 PLC 事件算。
+        - 那台機組沒有任何未結案的工單（定檢完工會處理全部的故障；故障維修的結案之後警報還在，下次檢查再開）。
+        - 同一台機組同一個警報碼在這段時間裡沒有開過工單——工單修不掉的警報（環境造成的）一天最多一張。
+        - 一台機組一次只開一張：好幾個警報都到了，挑成立最久的，其餘等這張結案後再看。
+
+        A039（自動重啟被封鎖）走跳機開單那條路，這裡不算。
+
+        Args:
+            clock: 風場時鐘的現在。
+
+        Returns:
+            這次開的工單。
+        """
+        config = self.alarm_orders
+        if not config.enabled or not self._live():
+            return []
+        if self._last_alarm_check is not None \
+                and (clock - self._last_alarm_check).total_seconds() < ALARM_CHECK_INTERVAL_S:
+            return []
+        self._last_alarm_check = clock
+        simulator = self._broker.simulator
+        farm_id = self._farm_id()
+        if simulator is None or not farm_id:
+            return []
+        opened: List[WorkOrder] = []
+        for turbine_id, model in simulator.turbines.items():
+            alarms = sorted(code for code, level in model.plc.active_codes().items()
+                            if level == _ALARM_LEVEL and code != RESTART_BLOCKED_CODE)
+            if not alarms:
+                continue
+            try:
+                order = self._open_alarm_order(farm_id, turbine_id, alarms, clock, config.hours)
+            except BusinessRuleViolation as exc:
+                logger.debug("運維閉環：%s 持續的警報不開單（%s）", turbine_id, exc)
+                continue
+            except Exception:  # noqa: BLE001  開單失敗下次再試，不能讓即時模擬停下來
+                logger.exception("運維閉環：替 %s 持續的警報開單失敗", turbine_id)
+                continue
+            if order is not None:
+                opened.append(order)
+        return opened
+
+    def _open_alarm_order(self, farm_id: str, turbine_id: str, alarms: List[int], clock: datetime,
+                          hours: float) -> Optional[WorkOrder]:
+        """替一台機組成立中的警報開單（符合條件的話）。"""
+        repo = self._repository()
+        names = self.turbine_names(turbine_id)
+        if any(repo.count_open_for_turbine(farm_id, name) for name in names):
+            return None
+        since = clock - timedelta(seconds=ALARM_WINDOW_S)
+        handled = self._recent_alarm_orders(repo, farm_id, names, since)
+        alarms = [code for code in alarms if str(code) not in handled]
+        if not alarms:
+            return None      # 都處理過了（修不掉的警報）：不必去翻事件
+        spans = self._alarm_spans(turbine_id, alarms, since, clock)
+        due = sorted((-span.seconds, code) for code, span in spans.items() if span.seconds >= hours * 3600.0)
+        if not due:
+            return None
+        code = due[0][1]
+        span = spans[code]
+        alarm = find_alarm(code)
+        text = span.text or (alarm.text if alarm is not None else "")
+        event_id = span.event_id or f"A_{code:03d}"
+        window_hours = ALARM_WINDOW_S / 3600.0
+        detail = f"{_ALARM_LEVEL} {code:03d} {text}：過去 {window_hours:.0f} 小時內成立 {span.seconds / 3600.0:.1f} 小時"
+        if span.last_raised is not None:
+            detail += f"，最近一次成立於 {iso_utc(span.last_raised)}"
+            if span.value is not None and span.setpoint is not None:
+                detail += f"（訊號值 {span.value}、設定值 {span.setpoint}）"
+        else:
+            detail += "，這段時間沒有解除過"
+        order = repo.create(
+            farm_id=farm_id, turbine_id=turbine_id, type=WorkOrderType.CORRECTIVE,
+            title=f"{turbine_id} {event_id} {text}（警報持續）"[:200],
+            description=(f"{_ALARM_ORDER_INTRO}{detail}。"
+                         f"檢查時間（風場時鐘）：{iso_utc(clock)}。"),
+            priority=Priority.NORMAL, source_alarm_code=str(code))
+        self._note(f"Work order opened: {order.business_key}", turbine_id, detail,
+                   {"workOrderId": str(order.id), "businessKey": order.business_key, "alarmCode": code,
+                    "auto": True, "reason": "standing_alarm", "activeHours": round(span.seconds / 3600.0, 2)})
+        return order
+
+    @staticmethod
+    def _recent_alarm_orders(repo: WorkOrderRepository, farm_id: str, names: List[str],
+                             since: datetime) -> Set[str]:
+        """這台機組在 ``since`` 之後開過或處理過的故障維修工單帶的警報碼（不論結果，人撤掉的也算）。
+
+        被跳機的工單取代而撤掉的警報工單不算：它沒有被處理過，跳機修完之後警報還在的話要能馬上再開。
+        """
+        codes: Set[str] = set()
+        for name in names:
+            orders, _total = repo.list(farm_id=farm_id, turbine_id=name, limit=100)
+            for order in orders:
+                if order.type is not WorkOrderType.CORRECTIVE or not order.source_alarm_code:
+                    continue
+                if order.status is WorkOrderStatus.CANCELLED \
+                        and (order.cancel_reason or "").startswith(_SUPERSEDED_REASON):
+                    continue
+                stamps = [t for t in (order.created_at, order.finished_at, order.closed_at) if t is not None]
+                if stamps and max(stamps) >= since:
+                    codes.add(order.source_alarm_code)
+        return codes
+
+    def _alarm_spans(self, turbine_id: str, alarms: List[int], since: datetime,
+                     clock: datetime) -> Dict[int, _AlarmSpan]:
+        """成立中的那幾個警報，各自在 ``since``–``clock`` 之間成立了多久（讀這台機組的 PLC 事件）。"""
+        wanted = set(alarms)
+        changes: Dict[int, List[Tuple[datetime, bool]]] = {code: [] for code in alarms}
+        latest: Dict[int, Dict[str, object]] = {}
+        storage = self._broker.storage
+        after_id = 0
+        while True:
+            page = storage.live_events(after_id=after_id, turbine_id=turbine_id, start=iso_utc(since),
+                                       limit=_ALARM_EVENT_PAGE)
+            for event in page:
+                payload = event.get("payload")
+                if event.get("source") != "plc" or not isinstance(payload, dict):
+                    continue
+                kind, code = payload.get("kind"), payload.get("code")
+                if code not in wanted or kind not in ("alarm_raised", "alarm_cleared"):
+                    continue
+                try:
+                    moment = parse_iso(str(event["timestamp"]))
+                except (KeyError, ValueError):
+                    continue
+                changes[int(code)].append((moment, kind == "alarm_raised"))
+                if kind == "alarm_raised":
+                    latest[int(code)] = {"at": moment, **payload}
+            if len(page) < _ALARM_EVENT_PAGE:
+                break
+            after_id = int(page[-1]["id"])
+        spans: Dict[int, _AlarmSpan] = {}
+        for code in alarms:
+            ordered = sorted(changes[code], key=lambda item: item[0])
+            raised = latest.get(code, {})
+            at = raised.get("at")
+            value, setpoint = raised.get("value"), raised.get("setpoint")
+            spans[code] = _AlarmSpan(
+                seconds=alarm_active_seconds(ordered, since, clock),
+                last_raised=at if isinstance(at, datetime) else None,
+                value=float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None,
+                setpoint=float(setpoint) if isinstance(setpoint, (int, float)) and not isinstance(setpoint, bool)
+                else None,
+                text=str(raised["text"]) if raised.get("text") else None,
+                event_id=str(raised["eventId"]) if raised.get("eventId") else None)
+        return spans
 
     # ── 4. 運轉狀態紀錄 ────────────────────────────────────────────────────
 
@@ -820,6 +1106,7 @@ class OmLoop:
             latest = max(moment for _, moment, _, _ in rows)
             self._flush_awaiting(latest)   # 等這批讀值的準備卡現在可以做了
             self.ensure_work_orders(latest)
+            self.ensure_alarm_work_orders(latest)   # 持續的警報（先開單，維修班同一步就看得到）
             if self._inspection_plan is not None:
                 self._inspection_plan.step(latest)   # 自動定檢計畫：到期開定檢工單（先開單，維修班同一步就看得到）
             if self._crew is not None:

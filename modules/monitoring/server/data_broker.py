@@ -1195,6 +1195,7 @@ class DataBroker:
     SETTING_FARM_EVENTS = "farm_events"
     SETTING_CREW = "crew"
     SETTING_INSPECTION_PLAN = "inspection_plan"
+    SETTING_ALARM_ORDERS = "alarm_orders"
 
     def apply_live_settings(self) -> None:
         """把存在風場 DB 的設定套到即時模擬；沒存過就用啟動時的預設（``default_live_settings``）。"""
@@ -1240,6 +1241,15 @@ class DataBroker:
         except Exception as exc:  # noqa: BLE001
             print(f"[DataBroker] 自動定檢計畫的設定讀不出來，先關著：{exc}")
             loop.inspection_plan.configure(InspectionPlanConfig())
+        from server.om_loop import AlarmOrderConfig
+
+        try:
+            saved = self.storage.get_setting(self.SETTING_ALARM_ORDERS)
+            loop.alarm_orders = AlarmOrderConfig.from_dict(
+                saved if saved is not None else defaults.get("alarm_orders", {}))
+        except Exception as exc:  # noqa: BLE001
+            print(f"[DataBroker] 持續警報開單的設定讀不出來，用預設值：{exc}")
+            loop.alarm_orders = AlarmOrderConfig()
 
     # 風場事件的故障紀錄多久和產生器對帳一次（模擬秒）：沒有事件開始 / 結束的時候也要定期看，重啟、去重的那幾步
     # 或程式更新之後沒關掉的紀錄才會被關掉

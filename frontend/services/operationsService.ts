@@ -215,6 +215,27 @@ export function saveFarmEvents(config: FarmEventConfig): Promise<FarmEventState>
   return request<FarmEventState>('PUT', '/api/operations/farm-events', config);
 }
 
+// ─── 持續的警報開單（WMOM-20261126-10）────────────────────────────────────
+
+export interface AlarmOrderConfig {
+  enabled: boolean;
+  /** 同一個警報在過去 window_hours 小時內成立的時間累計超過幾小時就開單（風場時鐘） */
+  hours: number;
+}
+
+export interface AlarmOrderState {
+  config: AlarmOrderConfig;
+  window_hours: number;
+}
+
+export function fetchAlarmOrders(): Promise<AlarmOrderState> {
+  return request<AlarmOrderState>('GET', '/api/operations/alarm-orders');
+}
+
+export function saveAlarmOrders(config: AlarmOrderConfig): Promise<AlarmOrderState> {
+  return request<AlarmOrderState>('PUT', '/api/operations/alarm-orders', config);
+}
+
 // ─── 歷史回填（WMOM-20261126-02）──────────────────────────────────────────
 
 export interface BackfillStatus {
