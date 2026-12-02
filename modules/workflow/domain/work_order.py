@@ -27,10 +27,16 @@ from enum import Enum
 from typing import Any
 from uuid import UUID, uuid4
 
+from modules.workflow import clock
+
 
 def _utc_now() -> datetime:
-    """timezone-aware UTC now（windMindOM 一律 UTC 進 DB / 給 cost ledger 算時差）。"""
-    return datetime.now(tz=timezone.utc)
+    """timezone-aware UTC now（windMindOM 一律 UTC 進 DB / 給 cost ledger 算時差）。
+
+    工單 repository 在建立 / 狀態轉換時把時間釘在風場時鐘（``modules.workflow.clock``，WMOM-20261129-01）；
+    沒有釘住時是實際時間。
+    """
+    return clock.now()
 
 
 # ─────────────────────────────────────────────────────────────────────────

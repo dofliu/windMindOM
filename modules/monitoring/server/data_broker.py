@@ -975,6 +975,21 @@ class DataBroker:
             return None
         return simulator.sim_clock
 
+    def farm_clock(self) -> Optional[datetime]:
+        """這座風場現在的時刻（WMOM-20261129-01）：工單的時間用它，和事件、讀值、準備卡、收支同一個時鐘。
+
+        - 即時模擬在跑：模擬時鐘。
+        - 仿真風場但即時模擬沒在跑（批次中、還沒選來源、已停止、只看歷史）：停在最後一筆 Live 讀值的時間
+          ——風場的時間沒有往前走。用實際時間的話，這段時間開的工單會排在之後（風場時鐘繼續走時）開的工單後面。
+        - 真實 SCADA（OPC）：None＝實際時間。風場從來沒有 Live 讀值也是 None。
+        """
+        if self._source_kind == "live":
+            return None
+        live = self.live_clock()
+        if live is not None:
+            return live
+        return self._storage_data_clock(self.storage) if self.storage is not None else None
+
     @staticmethod
     def _extract_event_class(event_ref: str) -> str:
         """Strip the trailing ISO timestamp from an event_ref to get a dedupe key.

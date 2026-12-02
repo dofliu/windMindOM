@@ -25,6 +25,7 @@ if str(MONITORING_ROOT) not in sys.path:
 
 import pytest
 
+from modules.workflow import clock as workflow_clock
 from modules.workflow import hooks
 from modules.workflow.domain import FollowupKind, Priority, WorkOrderStatus, WorkOrderType
 from modules.workflow.domain.work_order import WorkOrder
@@ -55,6 +56,9 @@ class Farm:
         if enabled:
             self.broker.om_loop.enabled = True
             hooks.add_work_order_listener(self.broker.om_loop.on_work_order)
+        # 同伺服器的接線（app.py）：工單的時間用這座風場的時鐘（WMOM-20261129-01）。conftest 每個測試後取消登記
+        workflow_clock.set_farm_clock(
+            lambda farm_id: self.broker.farm_clock() if farm_id == self.broker._active_farm_id else None)
         self.repo = wo_repo.get_repository(str(self.broker.storage.db_path))
         self._step = 0
 

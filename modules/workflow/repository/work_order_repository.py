@@ -41,6 +41,7 @@ from modules.workflow.domain import (
     open_states,
 )
 from modules.workflow.domain.day_work_form import ActivityEntry, ActivityKind
+from modules.workflow import clock
 from modules.workflow.domain.work_order import _utc_now
 from modules.workflow.hooks import notify_work_order
 
@@ -338,7 +339,7 @@ class WorkOrderRepository:
         estimated_hours: float | None,
         created_by: UUID | None,
     ) -> WorkOrder:
-        with self._sessionmaker() as sess:
+        with self._sessionmaker() as sess, clock.pinned(self._creation_moment(sess, farm_id)):
             self._enforce_multi_wo_constraint(
                 sess, farm_id=farm_id, turbine_id=turbine_id,
                 source_alarm_code=source_alarm_code,
@@ -378,6 +379,27 @@ class WorkOrderRepository:
             sess.refresh(orm)
             return self._to_domain(orm)
 
+    @staticmethod
+    def _creation_moment(sess: Session, farm_id: str) -> datetime:
+        """這張新工單的建立時間：風場時鐘（WMOM-20261129-01），而且不早於這座風場最後一張工單的建立時間。
+
+        對外 API 的工單清單依建立時間翻頁（``list_forward``）：新工單的建立時間要是比已經給出去的還早，
+        拿著游標輪詢的外部系統就永遠看不到它。風場時鐘平常只往前走；會落在既有工單後面的情況是改用風場時鐘
+        之前開的工單（記的是實際時間）、或風場的資料被清掉重來。
+        """
+        moment = clock.farm_now(farm_id)
+        latest = ensure_utc(sess.execute(
+            select(func.max(WorkOrderORM.created_at)).where(WorkOrderORM.farm_id == farm_id)
+        ).scalar_one_or_none())
+        return latest if latest is not None and latest > moment else moment
+
+    @staticmethod
+    def _transition_moment(orm: WorkOrderORM) -> datetime:
+        """這次狀態改變的時間：風場時鐘，而且不早於這張工單上一次改變的時間（各階段的時間不往回）。"""
+        moment = clock.farm_now(orm.farm_id)
+        previous = ensure_utc(orm.updated_at)
+        return previous if previous is not None and previous > moment else moment
+
     def get(self, work_order_id: UUID) -> WorkOrder | None:
         with self._sessionmaker() as sess:
             orm = sess.get(WorkOrderORM, str(work_order_id))
@@ -394,7 +416,7 @@ class WorkOrderRepository:
             if orm is None:
                 raise LookupError(f"work_order {work_order_id} not found")
             orm.signoff_chain_id = str(chain_id)
-            orm.updated_at = _utc_now()
+            orm.updated_at = self._transition_moment(orm)
             sess.commit()
 
     def get_by_business_key(self, business_key: str) -> WorkOrder | None:
@@ -508,8 +530,11 @@ class WorkOrderRepository:
             wo = self._to_domain(orm)
             from_status = wo.status
 
-            # 跑 state machine — 失敗 raise InvalidTransition，不 persist
-            WorkOrderStateMachine.transition(wo, action, actor_id=actor_id, **kwargs)
+            # 跑 state machine — 失敗 raise InvalidTransition，不 persist。
+            # 這次轉換的所有時間戳（updated_at、dispatched_at / started_at / finished_at / closed_at）是風場時鐘
+            # 的同一個時刻（WMOM-20261129-01）
+            with clock.pinned(self._transition_moment(orm)):
+                WorkOrderStateMachine.transition(wo, action, actor_id=actor_id, **kwargs)
 
             # 把改動寫回 ORM
             self._apply_domain_to_orm(wo, orm)
@@ -574,7 +599,8 @@ class WorkOrderRepository:
             # _begin_immediate 的 BEGIN IMMEDIATE 寫鎖 round trip，且是完全不必要的
             # 重複操作（code review 發現）。
             day_work_repo = DayWorkFormRepository(self._engine)
-            work_date = datetime.now(tz=_TAIPEI_TZ).date()
+            # 完工的那一天：這次轉換的時間（風場時鐘），不是實際時間
+            work_date = (ensure_utc(wo.updated_at) or datetime.now(tz=timezone.utc)).astimezone(_TAIPEI_TZ).date()
             form = day_work_repo.get_or_create_for_date(
                 farm_id=wo.farm_id,
                 employee_id=wo.assignee_id,
@@ -652,7 +678,7 @@ class WorkOrderRepository:
         每月可能 ≥ 100 張單，``02d`` 從第 100 張起變 3-char 數字，破壞格式一致性）。
         """
         short = _farm_id_short(farm_id)
-        ym = datetime.now(tz=timezone.utc).strftime("%Y%m")
+        ym = _utc_now().strftime("%Y%m")   # 建立時間的年月（_create_once 釘住的那個時刻：風場時鐘）
         prefix = f"WO-{short}-{ym}-"
         stmt = (
             select(func.max(WorkOrderORM.business_key))
