@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Query
 from modules.auth.dependencies import require_authenticated
 from typing import Optional, List
@@ -36,23 +37,38 @@ async def farm_status():
     return get_broker().get_farm_status()
 
 
+def trend_bucket_seconds(seconds: int, points: int) -> int:
+    """長時間趨勢一個點代表幾秒：12 小時以內用 1 分鐘表（整數分鐘），更長的用 10 分鐘表（10 分鐘的整數倍）。
+
+    Args:
+        seconds: 時間範圍的秒數。
+        points: 希望的點數。
+
+    Returns:
+        時段的秒數（點數不會超過 ``points``）。
+    """
+    unit = 60 if seconds <= 43200 else 600
+    return max(unit, -(-seconds // (points * unit)) * unit)
+
+
 @router.get(
     "/farm-trend",
     # WMOM-20260716-05h-2：監控檢視＝任何登入者。enforce=false 放行。
     dependencies=[Depends(require_authenticated())],
 )
 async def farm_trend(
-    time_range: str = Query("5m", alias="range", description="Time range: 5m, 1h, 12h, 1d"),
+    time_range: str = Query("5m", alias="range", description="Time range: 5m, 1h, 6h, 12h, 1d, 7d"),
     points: int = Query(150, ge=10, le=500, description="Target data points"),
 ):
     """Get farm-wide aggregated trend data (total power, avg wind speed).
 
     For short ranges (5m, 1h): uses in-memory simulator buffer.
-    For longer ranges (12h, 1d): queries SQLite with downsampling.
+    For longer ranges (6h, 12h, 1d, 7d): 讀 1 分鐘 / 10 分鐘彙整表（即時風場）；讀之前先把彙整補到現在，
+    最新的一點只差還沒收齊的那個時段。
     """
     broker = get_broker()
 
-    range_map = {"5m": 300, "1h": 3600, "12h": 43200, "1d": 86400}
+    range_map = {"5m": 300, "1h": 3600, "6h": 21600, "12h": 43200, "1d": 86400, "7d": 604800}
     seconds = range_map.get(time_range, 300)
 
     # Short ranges: use in-memory buffer (fast)
@@ -99,36 +115,28 @@ async def farm_trend(
 
         return {"range": time_range, "count": len(series), "data": series}
 
-    # Longer ranges: query SQLite with downsampling
+    # 長時間範圍：讀彙整表（WMOM-20261203-01）。視窗依風場的資料時鐘，不看實際時間——回填、時間倍率、
+    # 伺服器停過之後兩者對不上。每個點＝各機組在那個時段的平均功率相加
+    farm_clock = getattr(broker, "farm_clock", lambda: None)()
+    clock = farm_clock or utc_now()
+    bucket_seconds = trend_bucket_seconds(seconds, points)
     storage = broker.storage
-    now = utc_now()
-    start = iso_utc(now - timedelta(seconds=seconds))
-    end = iso_utc(now)
 
-    conn = storage._get_conn()
-    bucket_seconds = max(seconds // points, 1)
+    def read() -> list:
+        # 先把彙整補到現在（很便宜：每台機組只看上次之後的讀值）。maintenance 每分鐘才彙整一次，時間倍率大時
+        # 一分鐘是好幾個模擬小時，不補的話圖的右邊會缺一段。補不成不影響讀已經有的
+        try:
+            storage.run_downsampling(farm_clock)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[farm-trend] 彙整沒有補上：{exc!r}")
+        # 起點往下對齊到時段的邊界：第一個點是完整的一段
+        start = storage._bucket_floor(clock - timedelta(seconds=seconds), bucket_seconds)
+        return storage.aggregate_trend(start, clock, bucket_seconds)
 
-    rows = conn.execute("""
-        SELECT
-            MIN(timestamp) as bucket_time,
-            SUM(power_output) as total_power,
-            AVG(wind_speed) as avg_wind
-        FROM turbine_data
-        WHERE timestamp >= ? AND timestamp <= ?
-        GROUP BY
-            CAST(strftime('%s', timestamp) AS INTEGER) / ?
-        ORDER BY bucket_time ASC
-        LIMIT ?
-    """, (start, end, bucket_seconds, points)).fetchall()
-
-    series = []
-    for row in rows:
-        d = dict(row)
-        series.append({
-            "timestamp": d["bucket_time"],
-            "totalPower": round(d["total_power"] or 0, 2),
-            "avgWindSpeed": round(d["avg_wind"] or 0, 1),
-        })
+    rows = await asyncio.to_thread(read)
+    series = [{"timestamp": row["timestamp"],
+               "totalPower": round(row["total_power_mw"], 2),
+               "avgWindSpeed": round(row["avg_wind_speed"], 1)} for row in rows]
 
     return {"range": time_range, "count": len(series), "data": series}
 

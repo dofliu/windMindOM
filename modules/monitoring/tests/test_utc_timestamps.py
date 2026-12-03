@@ -154,7 +154,7 @@ def test_downsampling_buckets_utc_timestamps_by_minute(tmp_path: Path) -> None:
     storage = Storage(db_path=str(tmp_path / "d.db"))
     start = (utc_now() - timedelta(minutes=30)).replace(second=0, microsecond=0)
     storage.store_readings([_reading(iso_utc(start + timedelta(seconds=10 * i))) for i in range(18)])
-    storage.run_downsampling()
+    storage.run_downsampling(clock=start + timedelta(minutes=4))   # 資料時鐘過了這三分鐘才算收齊（WMOM-20261126-08）
     rows = sqlite3.connect(str(tmp_path / "d.db")).execute(
         "SELECT timestamp, sample_count FROM turbine_data_1m ORDER BY timestamp").fetchall()
     assert [count for _, count in rows] == [6, 6, 6]
@@ -295,10 +295,15 @@ def test_farm_registry_converts_legacy_times_and_sorts_by_utc(tmp_path: Path, ta
 
 def test_farm_trend_long_range_groups_rows_into_time_buckets(tmp_path: Path,
                                                             monkeypatch: pytest.MonkeyPatch) -> None:
-    """12 h 趨勢：依 strftime('%s') 分桶（原本 '%%s' 不經 % 格式化，回字面 '%s'，全部落同一桶）。"""
+    """12 h 趨勢：依 strftime('%s') 分桶（原本 '%%s' 不經 % 格式化，回字面 '%s'，全部落同一桶）。
+
+    長時間範圍現在讀彙整表（WMOM-20261203-01）：先彙整，最後一筆讓前面三個時段算收齊。
+    """
     storage = Storage(db_path=str(tmp_path / "trend.db"))
     now = utc_now()
     storage.store_readings([_reading(iso_utc(now - timedelta(hours=h))) for h in (3, 2, 1)])
+    storage.store_readings([_reading(iso_utc(now - timedelta(minutes=1)))])
+    storage.run_downsampling()
 
     class _Broker:
         def __init__(self) -> None:

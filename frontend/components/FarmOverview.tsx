@@ -43,11 +43,12 @@ interface FarmOverviewProps {
 
 type TimeRange = '1H' | '6H' | '24H' | '7D';
 
+// 按鈕上寫幾小時就問幾小時（WMOM-20261203-01：原本 6H 問的是 12 小時、7D 問的是 1 天）
 const RANGE_TO_API: Record<TimeRange, string> = {
   '1H': '1h',
-  '6H': '12h',
+  '6H': '6h',
   '24H': '1d',
-  '7D': '1d',
+  '7D': '7d',
 };
 
 const RANGE_REFRESH_MS: Record<TimeRange, number> = {

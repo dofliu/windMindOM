@@ -1126,29 +1126,37 @@ class DataBroker:
             self._maintenance_thread.join(timeout=5)
             self._maintenance_thread = None
 
+    # maintenance 多久醒一次（實際秒）：彙整很便宜（每台機組只看上次之後的讀值），風場總覽的長時間趨勢讀彙整表，
+    # 醒得勤它才不會落後太多
+    MAINTENANCE_INTERVAL_S = 60.0
+
     def _maintenance_loop(self) -> None:
-        """Run downsampling every 5 minutes, cleanup every hour.
+        """每 ``MAINTENANCE_INTERVAL_S`` 彙整一次（1 分鐘 / 10 分鐘表，依資料時鐘），保留期每小時一次。
 
         保留期（``run_retention``）除了每實際小時一次，資料時鐘每往前一天也跑一次（WMOM-20261126-02）：回填與
         時間倍率讓資料時鐘跑得比實際時間快，只看實際時間的話 SQLite 會先堆幾天的讀值才歸檔。回填中每
-        ``BACKFILL_MAINTENANCE_S`` 實際秒醒一次（不是 5 分鐘），SQLite 最多多堆一天左右。
+        ``BACKFILL_MAINTENANCE_S`` 實際秒醒一次，SQLite 最多多堆一天左右。
         """
         last_cleanup = 0
         last_clock: Optional[datetime] = None
         while self._maintenance_running:
             # 可中斷睡眠：wait 回傳 True＝被 stop 喚醒（提早結束）；False＝睡滿（做維護）。
             # 取代原本的 time.sleep(300)——那會讓 stop() 一律卡到 join timeout（5 秒）才回。
-            # 回填中醒得勤一點：全速補跑時 300 實際秒是好幾個模擬天，SQLite 會先堆好幾天才歸檔
+            # 回填中醒得勤一點：全速補跑時一分鐘是一個多模擬小時
             simulator = self.simulator
-            interval = self.BACKFILL_MAINTENANCE_S if simulator is not None and simulator.backfilling else 300
+            interval = (self.BACKFILL_MAINTENANCE_S if simulator is not None and simulator.backfilling
+                        else self.MAINTENANCE_INTERVAL_S)
             if self._maintenance_wake.wait(interval):
                 break
             if not self._maintenance_running:
                 break
             try:
-                self.storage.run_downsampling()
                 now = _time.time()
                 clock = self._retention_clock(self.storage)
+                try:
+                    self.storage.run_downsampling(clock)
+                except Exception as e:  # noqa: BLE001  彙整出錯不能連保留期都不跑（讀值會一直堆在 SQLite）
+                    print(f"[DataBroker] Downsampling error: {e}")
                 if self._retention_due(now - last_cleanup, clock, last_clock):
                     self.run_retention()
                     last_cleanup = now
@@ -1340,6 +1348,7 @@ class DataBroker:
                 raw_retention_days=self.raw_hot_days,
                 agg_1m_retention_days=self.AGG_1M_RETENTION_DAYS,
                 snapshots_retention_days=self.SNAPSHOTS_RETENTION_DAYS,
+                aggregate_clock=self._retention_clock(storage),
             )
             return result
         deleted = 0
@@ -1373,6 +1382,7 @@ class DataBroker:
             agg_1m_retention_days=self.AGG_1M_RETENTION_DAYS,
             snapshots_retention_days=self.SNAPSHOTS_RETENTION_DAYS,
             raw_tiered=True,
+            aggregate_clock=self._retention_clock(storage),
         )
         cleanup["deleted_raw"] = deleted
         result["cleanup"] = cleanup

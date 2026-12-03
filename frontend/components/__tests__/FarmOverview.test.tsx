@@ -371,7 +371,7 @@ describe('FarmOverview — TrendCard', () => {
     expect(screen.getByRole('button', { name: '時段 24H' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('切換時段 6H：發送 range=12h 的 fetch', async () => {
+  it('切換時段 6H：發送 range=6h 的 fetch', async () => {
     await renderOverview({ turbines: TWO_HEALTHY });
     fetchMock.mockClear();
     // 切到非 1H 時段會啟動新 fetch effect → 包 act 等 chain settle，避免 act 警告。
@@ -380,12 +380,12 @@ describe('FarmOverview — TrendCard', () => {
       await flushAsync();
     });
     const urls = fetchMock.mock.calls.map(c => String(c[0]));
-    expect(urls.some(u => u.includes('range=12h'))).toBe(true);
+    expect(urls.some(u => u.includes('range=6h'))).toBe(true);
   });
 
-  it('切換時段 7D：發送 range=1d 的 fetch（後端僅支援至 1d，刻意 cap）', async () => {
-    // 守住 RANGE_TO_API['7D'] === '1d' 的「刻意映射」契約：後端 farm-trend 只接受
-    // 5m/1h/12h/1d，無 7d；若有人改成 range=7d，後端會 fallback 成 5m → 7D 視圖壞掉。
+  it('切換時段 7D：發送 range=7d 的 fetch', async () => {
+    // 按鈕寫幾天就問幾天（WMOM-20261203-01）：後端 farm-trend 現在認得 5m/1h/6h/12h/1d/7d，長範圍讀彙整表。
+    // 後端不認得的 range 會被當成 5m，所以這裡釘住送出去的值。
     await renderOverview({ turbines: TWO_HEALTHY });
     fetchMock.mockClear();
     await act(async () => {
@@ -393,9 +393,7 @@ describe('FarmOverview — TrendCard', () => {
       await flushAsync();
     });
     const urls = fetchMock.mock.calls.map(c => String(c[0]));
-    expect(urls.some(u => u.includes('range=1d'))).toBe(true);
-    // 確認沒有送出後端不認得的 range=7d
-    expect(urls.some(u => u.includes('range=7d'))).toBe(false);
+    expect(urls.some(u => u.includes('range=7d'))).toBe(true);
   });
 
   it('trend 無資料：顯示「資料收集中…」', async () => {
