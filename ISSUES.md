@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 9 |
+| open | 8 |
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 186 |
+| done | 187 |
 | **total** | **199** |
 
-最後更新：2026-12-03（**WMOM-20261126-08 done**（彙整表，DEC-20261203-01）：1 分鐘 / 10 分鐘彙整表改成只收即時風場、依資料時鐘、只彙整已收齊的時段、一台機組一個時段一列（覆寫）；舊的彙整資料開檔時丟掉重建。做的時候發現風場總覽的長時間趨勢圖把全場功率放大了幾十倍——新開 **WMOM-20261203-01** 並一起修掉（改讀彙整表、視窗依風場時鐘、6H / 7D 問對範圍）。open 9 / in_progress 2 / deferred 2 / done 186 = 199。詳見 `work-logs/2026-12/2026-12-03-aggregates-and-farm-trend.md`）。
+最後更新：2026-12-03（**WMOM-20261126-11 done**（WAL 不縮，DEC-20261203-02）：保留期的刪除改成分批——每個交易每台機組各刪最舊的幾列、全部機組一起往前走、合計最多 2000 列；開風場 DB 的每條 connection 設 `journal_size_limit`＝64 MB；儲存統計多列 `wal_size_mb`。重現的 WAL 峰值 1108 MB → 6.4 MB。open 8 / in_progress 2 / deferred 2 / done 187 = 199。詳見 `work-logs/2026-12/2026-12-03-wal-size.md`）。
+
+前次最後更新：2026-12-03（**WMOM-20261126-08 done**（彙整表，DEC-20261203-01）：1 分鐘 / 10 分鐘彙整表改成只收即時風場、依資料時鐘、只彙整已收齊的時段、一台機組一個時段一列（覆寫）；舊的彙整資料開檔時丟掉重建。做的時候發現風場總覽的長時間趨勢圖把全場功率放大了幾十倍——新開 **WMOM-20261203-01** 並一起修掉（改讀彙整表、視窗依風場時鐘、6H / 7D 問對範圍）。open 9 / in_progress 2 / deferred 2 / done 186 = 199。詳見 `work-logs/2026-12/2026-12-03-aggregates-and-farm-trend.md`）。
 
 前次最後更新：2026-12-02（**WMOM-20261126-10 done**（持續的警報開工單，DEC-20261202-06）：同一個 A 級警報在過去 24 小時內成立的時間累計 ≥ 4 小時、機組沒有未結案的工單時，運維閉環開一張一般優先的故障維修工單；同一台機組同一個警報碼一天最多一張；設定 `alarm_orders`、`/api/operations/alarm-orders`、營運頁多一張卡。open 10 / in_progress 2 / deferred 2 / done 184 = 198。詳見 `work-logs/2026-12/2026-12-02-alarm-work-orders.md`）。
 
@@ -2322,11 +2324,11 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261126-11 — 大量刪除之後 WAL 不縮
 
-- **Status**: open
+- **Status**: done（2026-12-03，DEC-20261203-02。重現：14 台 × 2.2 天、另一條執行緒每 50 ms 寫一批時 WAL 長到 1108 MB〔和 DB 一樣大〕。原因：SQLite 不會自己截短 WAL；原本逐台機組各一個交易，而各機組同一刻的讀值交錯在同一批頁面上，同一段頁面重寫 14 次；有別人在寫時 WAL 沒有機會從頭重用。做法：`Storage._delete_live_readings` 分批刪〔每個交易每台機組各刪最舊的幾列、全部機組一起往前走，合計最多 `LIVE_DELETE_BATCH_ROWS`＝2000 列〕，已歸檔的、超過總保留期的、不分層時 `run_cleanup` 的刪除都走它；開風場 DB 的每條 connection〔`open_sqlite`、workflow 的 engine〕設 `journal_size_limit`＝64 MB；`get_db_stats` 多列 `wal_size_mb`。沒有加 `wal_checkpoint(TRUNCATE)`〔它等的時候佔著寫入鎖〕。實測 WAL 峰值 1108 MB → 6.4 MB、保留期的時間少約四分之一。詳見 `work-logs/2026-12/2026-12-03-wal-size.md`）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 2 小時
-- **Owner**: -
+- **Owner**: Claude session 2026-12-03
 - **Source**: WMOM-20261126-01 長跑。
 - **Description**: 強制關閉後重啟，保留期一次刪掉一天多的熱層讀值，WAL 長到 932 MB 之後就一直是這個大小（SQLite 不會自己截短 WAL）。DB 檔本身 1.07 GB、穩定。加 `PRAGMA journal_size_limit`，或在 `run_retention` 刪完之後 `wal_checkpoint(TRUNCATE)`；刪除也可以分批。
 - **Depends on**: -
