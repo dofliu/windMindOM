@@ -11,8 +11,11 @@
 - 每條 connection 都帶著上限；大交易之後 WAL 會縮回來（沒有上限就不會——對照組）。強制關閉留下來的 WAL 不必
   另外處理：開檔時 ``_init_db`` 那條 connection 關閉，SQLite 就把它 checkpoint 完、刪掉了。
 - 分批刪除：每個交易不超過上限、各機組一起往前；刪的是同一批列（情境的、id 太大的、時間範圍外的不動）；
-  同一刻有好幾列時不漏；一批出錯時 rollback、不佔著寫入鎖。
+  同一刻有好幾列時不漏；一批出錯時 rollback、不佔著寫入鎖；刪不掉的列不會讓它停不下來；刪除中即時風場
+  照樣寫得進去；整個保留期跑一遍，查得到的歷史不變。
 - 刪掉一大段讀值，WAL 遠小於刪掉的量。
+
+WAL 大小的斷言用的是 SQLite 的預設值（4 KB 的頁、滿 1000 頁自動 checkpoint）；改了這兩個設定要跟著調。
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ import sys
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
@@ -100,6 +103,24 @@ def test_every_connection_carries_the_wal_size_limit(tmp_path) -> None:
     assert storage._get_conn().execute("PRAGMA journal_size_limit").fetchone()[0] == WAL_SIZE_LIMIT_BYTES
 
 
+def test_the_workflow_connections_to_the_farm_database_carry_it_too(tmp_path) -> None:
+    """工單、庫存、成本帳本開的是同一個風場 DB 檔、另一組 connection（SQLAlchemy）：把 WAL 從頭重用的可能是它們。"""
+    from modules.workflow.repository import work_order_repository as workflow_db
+
+    assert workflow_db.WAL_SIZE_LIMIT_BYTES == WAL_SIZE_LIMIT_BYTES, "workflow 不 import monitoring，值要一樣"
+    path = tmp_path / "farm.db"
+    Storage(db_path=str(path))
+    engine = workflow_db._get_engine(str(path))
+    try:
+        with engine.connect() as conn:
+            assert conn.exec_driver_sql("PRAGMA journal_size_limit").scalar() == WAL_SIZE_LIMIT_BYTES
+            assert conn.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
+    finally:
+        with workflow_db._ENGINE_LOCK:
+            workflow_db._ENGINE_CACHE.pop(str(path.resolve()), None)
+        engine.dispose()
+
+
 @pytest.mark.parametrize("limit, shrinks", [(256 * 1024, True), (-1, False)])
 def test_the_wal_shrinks_back_after_a_large_transaction(tmp_path, monkeypatch, sample, limit: int,
                                                         shrinks: bool) -> None:
@@ -135,22 +156,37 @@ def test_storage_stats_report_the_wal_size(tmp_path, sample) -> None:
 # ── 分批刪除 ─────────────────────────────────────────────────────────────────
 
 
-def _trace_transactions(storage: Storage) -> List[List[str]]:
-    """記下這條 connection 每個交易裡刪了哪些機組的列（一個交易一個 list，元素是被刪列的機組）。"""
+def _watch_batches(storage: Storage) -> Callable[[], List[Dict[str, int]]]:
+    """記下這條 connection 每個交易各刪了每台機組幾列。
+
+    每個交易開始（``BEGIN``）前，從另一條 connection 數各機組還剩幾列（看得到的是已經 commit 的）；相鄰兩次
+    的差就是那個交易刪的。不解析帶參數的 SQL——trace callback 給的是不是展開後的文字，各版 Python 不一樣。
+
+    Returns:
+        呼叫它結束觀察，回傳每個有刪到列的交易 ``{機組: 刪了幾列}``。
+    """
     conn = storage._get_conn()
-    owner: Dict[int, str] = {int(row[0]): str(row[1])
-                             for row in conn.execute("SELECT id, turbine_id FROM turbine_data").fetchall()}
-    transactions: List[List[str]] = [[]]
+    reader = open_sqlite(storage.db_path)
+    seen: List[Dict[str, int]] = []
+
+    def count() -> None:
+        seen.append({str(row[0]): int(row[1]) for row in reader.execute(
+            "SELECT turbine_id, COUNT(*) FROM turbine_data GROUP BY turbine_id").fetchall()})
 
     def on_statement(sql: str) -> None:
-        text = sql.strip()
-        if text.startswith("DELETE FROM turbine_data WHERE id ="):
-            transactions[-1].append(owner[int(text.rsplit("=", 1)[1])])
-        elif text.upper().startswith("COMMIT"):
-            transactions.append([])
+        if sql.strip().upper().startswith("BEGIN"):
+            count()
 
     conn.set_trace_callback(on_statement)
-    return transactions
+
+    def finish() -> List[Dict[str, int]]:
+        conn.set_trace_callback(None)
+        count()
+        reader.close()
+        batches = [{tid: before[tid] - after.get(tid, 0) for tid in before} for before, after in zip(seen, seen[1:])]
+        return [batch for batch in batches if any(batch.values())]
+
+    return finish
 
 
 def test_archived_readings_are_deleted_in_short_transactions(tmp_path, monkeypatch, sample) -> None:
@@ -158,17 +194,14 @@ def test_archived_readings_are_deleted_in_short_transactions(tmp_path, monkeypat
     storage = Storage(db_path=str(tmp_path / "farm.db"))
     _fill(storage, sample, 400)
     monkeypatch.setattr(Storage, "LIVE_DELETE_BATCH_ROWS", 90)            # 三台：每個交易每台 30 列
-    transactions = _trace_transactions(storage)
+    finish = _watch_batches(storage)
     upper = iso_utc(T0 + 400 * STEP)
     max_id = _count(storage)
 
     assert storage.delete_archived_live_readings([(iso_utc(T0), upper, max_id)]) == 1200
-    storage._get_conn().set_trace_callback(None)
-    done = [t for t in transactions if t]
-    assert len(done) == 14, "400 列 ÷ 30＝13 個滿的交易＋最後 10 列"
-    assert all(len(t) <= 90 for t in done)
-    for t in done:
-        assert {tid: t.count(tid) for tid in set(t)} == dict.fromkeys(("WT001", "WT002", "WT003"), len(t) // 3)
+    batches = finish()
+    each = dict.fromkeys(("WT001", "WT002", "WT003"), 30)
+    assert batches == [each] * 13 + [dict.fromkeys(each, 10)], "400 列 ÷ 30＝13 個滿的交易＋最後 10 列"
     assert _count(storage) == 0 and not storage._get_conn().in_transaction
 
 
@@ -279,6 +312,117 @@ def test_a_failed_batch_is_rolled_back_and_frees_the_write_lock(tmp_path, monkey
     assert errors == []
 
 
+def test_rows_that_cannot_be_deleted_do_not_stall_the_loop(tmp_path, monkeypatch, sample) -> None:
+    """找得到卻刪不掉的列（這裡用 trigger 擋；實際上可能是別人先刪了）：回報真的刪掉的列數，而且會結束。"""
+    storage = Storage(db_path=str(tmp_path / "farm.db"))
+    _fill(storage, sample, 20)
+    conn = storage._get_conn()
+    conn.execute("CREATE TRIGGER keep BEFORE DELETE ON turbine_data WHEN old.turbine_id = 'WT002' "
+                 "BEGIN SELECT RAISE(IGNORE); END")
+    conn.commit()
+    monkeypatch.setattr(Storage, "LIVE_DELETE_BATCH_ROWS", 9)             # 每台一次 3 列：WT002 每一批都是滿的
+    assert storage.delete_live_readings_before(iso_utc(T0 + 20 * STEP)) == 40
+    assert _count(storage, "turbine_id = 'WT002'") == 20 and _count(storage) == 20
+
+
+def test_archived_days_with_nothing_left_cost_no_write_transaction(tmp_path, monkeypatch, sample) -> None:
+    """半年的日檔、SQLite 裡只剩最後一天有列：前面每一段只是查一下索引，不開寫入的交易。"""
+    storage = Storage(db_path=str(tmp_path / "farm.db"))
+    last = T0 + timedelta(days=182)
+    _fill(storage, sample, 12, start=last)
+    ranges = [(iso_utc(T0 + timedelta(days=d)), iso_utc(T0 + timedelta(days=d + 1)), 10_000) for d in range(183)]
+    monkeypatch.setattr(Storage, "LIVE_DELETE_BATCH_ROWS", 30)
+    finish = _watch_batches(storage)
+    assert storage.delete_archived_live_readings(ranges) == 36
+    assert [sum(batch.values()) for batch in finish()] == [30, 6]
+    assert _count(storage) == 0
+
+
+def test_a_database_with_naive_timestamps_is_trimmed_the_same_way(tmp_path, monkeypatch) -> None:
+    """還沒轉成 UTC 的舊 DB（維護工具用 ``migrate_timestamps=False`` 開）：照字串比，和原本一樣。"""
+    from simulator.time_utils import utc_now
+
+    storage = Storage(db_path=str(tmp_path / "legacy.db"), migrate_timestamps=False)
+    conn = storage._get_conn()
+    recent = (utc_now() - timedelta(hours=2)).replace(tzinfo=None)
+    rows = [(f"2020-03-0{1 + k % 5}T08:00:{k:02d}", "WT001" if k % 2 else "WT002") for k in range(40)]
+    rows += [((recent + timedelta(seconds=k)).isoformat(), "WT001") for k in range(6)]
+    conn.executemany("INSERT INTO turbine_data (timestamp, turbine_id) VALUES (?, ?)", rows)
+    conn.commit()
+    monkeypatch.setattr(Storage, "LIVE_DELETE_BATCH_ROWS", 8)
+    assert storage.run_cleanup(raw_retention_days=3)["deleted_raw"] == 40
+    assert _count(storage) == 6
+
+
+def test_live_writes_go_through_while_a_long_stretch_is_deleted(tmp_path, monkeypatch, sample) -> None:
+    """刪除進行中，即時風場照樣寫得進去；它補寫進那一段的列（id 比日檔的最大 id 大）不會被一起刪掉。"""
+    storage = Storage(db_path=str(tmp_path / "farm.db"))
+    live = _fill(storage, sample, 600)                                    # 1800 列
+    max_id = _count(storage)
+    monkeypatch.setattr(Storage, "LIVE_DELETE_BATCH_ROWS", 60)            # 30 個交易
+    started, stop = threading.Event(), threading.Event()
+    written: List[int] = []
+    errors: List[BaseException] = []
+
+    def keep_writing() -> None:
+        try:
+            k = 0
+            while not stop.is_set() and k < 400:
+                inside = T0 + (k % 600) * STEP                            # 落在要刪的那一段裡
+                storage.store_readings(_rows(sample, 1, inside) + _rows(sample, 1, T0 + (600 + k) * STEP), live)
+                written.append(6)
+                started.set()
+                k += 1
+        except BaseException as exc:  # noqa: BLE001  測試：把別的執行緒的錯帶回來
+            errors.append(exc)
+            started.set()
+
+    writer = threading.Thread(target=keep_writing)
+    writer.start()
+    assert started.wait(10)
+    deleted = storage.delete_archived_live_readings([(iso_utc(T0), iso_utc(T0 + 600 * STEP), max_id)])
+    stop.set()
+    writer.join(30)
+    assert errors == [] and not writer.is_alive()
+    assert deleted == 1800, "日檔裡的那 1800 列全刪了"
+    assert _count(storage) == sum(written), "這段時間寫進來的一列都沒少"
+    assert _count(storage, "id <= ?", (max_id,)) == 0
+
+
+def test_retention_end_to_end_with_small_batches(tmp_path, monkeypatch) -> None:
+    """整個保留期（歸檔 → 記界線 → 分批刪）：查得到的歷史不變，SQLite 只留界線之後的。"""
+    from server.data_broker import DataBroker
+    from server.farm_registry import FarmRegistry
+    from server.live_history import LiveHistory
+
+    storage = Storage(db_path=str(tmp_path / "wind_farm.db"))
+    live = storage.create_session(data_source="simulation", turbine_count=2)
+    sim = WindFarmSimulator(turbine_count=2)
+    start, step = datetime(2026, 1, 1, 23, 30, tzinfo=timezone.utc), timedelta(minutes=10)
+    for i in range(3 + 144 + 4):                                          # 1/1 尾、1/2 整天、1/3 頭
+        storage.store_readings(sim._run_one_step(start + i * step, 600.0), live)
+    broker = DataBroker(farm_registry=FarmRegistry(data_dir=tmp_path / "registry"))
+    broker.storage = storage
+    broker.raw_hot_days, broker.archive_days = 1, 183
+
+    def history() -> List[Tuple[int, str]]:
+        reader = LiveHistory(storage, broker.live_archive)
+        return [(int(r.id), r.timestamp) for r in reader.readings("WT001", (), limit=5000)]
+
+    before = history()
+    assert len(before) == 151
+    monkeypatch.setattr(Storage, "LIVE_DELETE_BATCH_ROWS", 4)             # 每個交易每台 2 列
+    finish = _watch_batches(storage)
+    result = broker.run_retention()
+    batches = finish()
+    boundary = iso_utc(datetime(2026, 1, 2, 0, 30, tzinfo=timezone.utc))
+    assert result["raw_delete_before"] == boundary and "error" not in result
+    assert result["cleanup"]["deleted_raw"] == 12 and [sum(b.values()) for b in batches] == [4, 2, 4, 2]
+    assert _count(storage, "timestamp < ?", (boundary,)) == 0 and _count(storage) == 302 - 12
+    assert history() == before, "刪掉的那一段改從日檔拿，內容不變"
+    assert broker.run_retention()["cleanup"]["deleted_raw"] == 0
+
+
 def test_cleanup_without_the_archive_deletes_raw_readings_in_batches(tmp_path, monkeypatch, sample) -> None:
     """不分層時（``archive_days`` ≤ 0）``run_cleanup`` 刪超過保留天數的讀值：一樣分批、情境的不動。"""
     from simulator.time_utils import utc_now
@@ -290,11 +434,10 @@ def test_cleanup_without_the_archive_deletes_raw_readings_in_batches(tmp_path, m
     storage.store_readings(_rows(sample, 5, old), scenario)
     storage.store_readings(_rows(sample, 4, utc_now() - timedelta(hours=1)), live)
     monkeypatch.setattr(Storage, "LIVE_DELETE_BATCH_ROWS", 30)
-    transactions = _trace_transactions(storage)
+    finish = _watch_batches(storage)
     result = storage.run_cleanup(raw_retention_days=3)
-    storage._get_conn().set_trace_callback(None)
     assert result["deleted_raw"] == 120
-    assert [len(t) for t in transactions if t] == [30, 30, 30, 30]
+    assert [sum(batch.values()) for batch in finish()] == [30, 30, 30, 30]
     assert _count(storage, "session_id = ?", (live,)) == 12 and _count(storage, "session_id = ?", (scenario,)) == 15
     assert storage.run_cleanup(raw_retention_days=3, raw_tiered=True)["deleted_raw"] == 0, "分層時這裡不動 raw"
 

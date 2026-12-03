@@ -1321,7 +1321,7 @@ class Storage:
     def wal_size_bytes(self) -> int:
         """WAL 檔（``<db>-wal``）現在的大小；沒有這個檔為 0。"""
         try:
-            return Path(self._db_path + "-wal").stat().st_size
+            return Path(f"{self._db_path}-wal").stat().st_size
         except OSError:
             return 0
 
@@ -2267,11 +2267,15 @@ class Storage:
             try:
                 for turbine_id in list(resume):
                     rows = conn.execute(select, [turbine_id, resume[turbine_id], upper] + tail).fetchall()
+                    removed = 0
                     if rows:
-                        conn.executemany("DELETE FROM turbine_data WHERE id = ?", [(int(row[0]),) for row in rows])
-                        deleted += len(rows)
-                    if len(rows) < per_turbine:
-                        del resume[turbine_id]                    # 這台在這一段沒有可刪的了
+                        removed = max(0, conn.executemany(
+                            "DELETE FROM turbine_data WHERE id = ?", [(int(row[0]),) for row in rows]).rowcount)
+                        deleted += removed
+                    if len(rows) < per_turbine or removed == 0:
+                        # 這台在這一段沒有可刪的了；找得到卻一列都刪不掉（別人先刪了、被 trigger 擋下）也停，
+                        # 不然同一批列會一直被找出來
+                        del resume[turbine_id]
                     else:
                         resume[turbine_id] = str(rows[-1][1])     # 含這一刻：同一刻可能還有沒刪到的列
                 conn.commit()

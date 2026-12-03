@@ -2253,7 +2253,7 @@ DEC-20261202-03：手冊 QA 答案檔給了學生，「找到的頁」可以照�
 ### Decision
 
 1. **刪 Live 讀值一律分批**（`Storage._delete_live_readings`）：每個交易裡每台機組各刪最舊的幾列、全部機組一起往前走，合計最多 `LIVE_DELETE_BATCH_ROWS`＝2000 列。交易短（寫入鎖只佔一下子）、同一批頁面只在一個交易裡寫一次、交易之間 WAL 有機會從頭重用。保留期的兩條刪除（已歸檔的、超過總保留期的）與不分層時 `run_cleanup` 的刪除都走它。刪哪些列不變。
-2. **每條 connection 設 `PRAGMA journal_size_limit`＝64 MB**（`sqlite_utils.WAL_SIZE_LIMIT_BYTES`）：WAL 從頭重用時截到上限以內。它管的是「留在磁碟上多大」，不是 WAL 能長到多大——別的大交易（刪一個情境）照樣讓 WAL 暫時長大，之後自己縮回來。
+2. **開風場 DB 的每條 connection 設 `PRAGMA journal_size_limit`＝64 MB**：WAL 從頭重用時截到上限以內。這個設定不存在 DB 裡、只對設定它的那條 connection 有效，而截短發生在「把 WAL 從頭重用的那個寫入」——可能是任何一條，所以兩組都要設：監控的（`sqlite_utils.open_sqlite`，`WAL_SIZE_LIMIT_BYTES`）與工單 / 庫存 / 成本帳本的（workflow 的 SQLAlchemy engine 開的是同一個檔，`work_order_repository._set_sqlite_pragmas`；workflow 不 import monitoring，值各寫一份、測試檢查相等）。它管的是「留在磁碟上多大」，不是 WAL 能長到多大——別的大交易（刪一個情境）照樣讓 WAL 暫時長大，之後自己縮回來。
 3. **不在保留期結束時做 `wal_checkpoint(TRUNCATE)`**。
 4. 儲存統計（`get_db_stats`、`GET /api/config/storage/stats`）多列 `wal_size_mb`：WAL 可以和 DB 一樣大，只看 DB 檔看不出來。
 
@@ -2272,7 +2272,8 @@ DEC-20261202-03：手冊 QA 答案檔給了學生，「找到的頁」可以照�
 - 保留期一次刪一天多的讀值：WAL 峰值 1108 MB → 6.4 MB（沒有別人在寫時 89 MB → 4.7 MB），時間少約四分之一。
 - 強制關閉留下來的 WAL 不必另外處理：開檔時第一條 connection 關閉，SQLite 就把它 checkpoint 完、刪掉。
 - 刪一個情境仍然是一個交易（要嘛全刪、要嘛不刪），WAL 會暫時長到那個情境的大小，之後截回 64 MB 以內。
-- 刪除中途出錯：那一批 rollback，已經 commit 的批次留著（下次保留期接著刪）；不留著開到一半的交易佔住寫入鎖。
+- 刪除中途出錯：那一批 rollback，已經 commit 的批次留著（下次保留期接著刪）；不留著開到一半的交易佔住寫入鎖。找得到卻一列都刪不掉的機組（別人先刪了）就停，回報的是真的刪掉的列數。
+- **不是任何時刻都保證 WAL 小於上限**：有長時間的查詢佔著舊的快照時，checkpoint 搬不過那一點、WAL 不能從頭重用，要等那個查詢結束。這是 WAL 本身的性質，上限與分批都不改變它。
 - 新增會大量刪 `turbine_data` 的路徑時走 `_delete_live_readings`，不要再寫一個交易刪整段。
 
 ---

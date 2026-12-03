@@ -91,8 +91,15 @@ _SCHEMA_INITIALIZED: set[str] = set()  # 已跑過 create_all 的 db_path（避�
 _ENGINE_LOCK = threading.Lock()
 
 
+# WAL 檔留在磁碟上的大小上限（位元組，WMOM-20261126-11）。工單、庫存、成本帳本和監控的讀值在同一個風場 DB
+# 檔裡、共用同一個 WAL；這個上限只對設定它的 connection 有效，而截短發生在「把 WAL 從頭重用的那個寫入」——
+# 可能是這裡的任何一條。值要和 ``modules/monitoring/server/sqlite_utils.WAL_SIZE_LIMIT_BYTES`` 相同
+# （workflow 不 import monitoring；``test_wal_size.py`` 檢查兩邊相等）
+WAL_SIZE_LIMIT_BYTES = 64 * 1024 * 1024
+
+
 def _set_sqlite_pragmas(dbapi_conn, _record) -> None:
-    """SQLAlchemy connect event — 主動設 WAL + busy_timeout（fix #5）。
+    """SQLAlchemy connect event — 主動設 WAL + busy_timeout（fix #5）＋ WAL 大小上限。
 
     與 monitoring/server/sqlite_utils.open_sqlite 行為一致；workflow 第一個開 connection
     時也會把 DB 切到 WAL（與 monitoring 並存的 raw sqlite3 共用 WAL journal）。
@@ -105,6 +112,7 @@ def _set_sqlite_pragmas(dbapi_conn, _record) -> None:
     cur.execute("PRAGMA journal_mode=WAL")
     cur.execute("PRAGMA busy_timeout=5000")
     cur.execute("PRAGMA synchronous=NORMAL")
+    cur.execute(f"PRAGMA journal_size_limit={int(WAL_SIZE_LIMIT_BYTES)}")
     cur.close()
 
 
