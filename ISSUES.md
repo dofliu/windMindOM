@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 10 |
+| open | 9 |
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 184 |
-| **total** | **198** |
+| done | 186 |
+| **total** | **199** |
 
-最後更新：2026-12-02（**WMOM-20261126-10 done**（持續的警報開工單，DEC-20261202-06）：同一個 A 級警報在過去 24 小時內成立的時間累計 ≥ 4 小時、機組沒有未結案的工單時，運維閉環開一張一般優先的故障維修工單；同一台機組同一個警報碼一天最多一張；設定 `alarm_orders`、`/api/operations/alarm-orders`、營運頁多一張卡。open 10 / in_progress 2 / deferred 2 / done 184 = 198。詳見 `work-logs/2026-12/2026-12-02-alarm-work-orders.md`）。
+最後更新：2026-12-03（**WMOM-20261126-08 done**（彙整表，DEC-20261203-01）：1 分鐘 / 10 分鐘彙整表改成只收即時風場、依資料時鐘、只彙整已收齊的時段、一台機組一個時段一列（覆寫）；舊的彙整資料開檔時丟掉重建。做的時候發現風場總覽的長時間趨勢圖把全場功率放大了幾十倍——新開 **WMOM-20261203-01** 並一起修掉（改讀彙整表、視窗依風場時鐘、6H / 7D 問對範圍）。open 9 / in_progress 2 / deferred 2 / done 186 = 199。詳見 `work-logs/2026-12/2026-12-03-aggregates-and-farm-trend.md`）。
+
+前次最後更新：2026-12-02（**WMOM-20261126-10 done**（持續的警報開工單，DEC-20261202-06）：同一個 A 級警報在過去 24 小時內成立的時間累計 ≥ 4 小時、機組沒有未結案的工單時，運維閉環開一張一般優先的故障維修工單；同一台機組同一個警報碼一天最多一張；設定 `alarm_orders`、`/api/operations/alarm-orders`、營運頁多一張卡。open 10 / in_progress 2 / deferred 2 / done 184 = 198。詳見 `work-logs/2026-12/2026-12-02-alarm-work-orders.md`）。
 
 前次最後更新：2026-12-02（**WMOM-20261202-04 done**（回答的文字用 Claude 評，DEC-20261202-05）：`examples/rag_starter_kit/grade_event_answers.py`——逐個答案要點判定講到 / 部分 / 沒講到 / 講錯、相同的回答只評一次（快取）、回答當資料、評不出來不算分；答案檔格式 1.1。**真的 API 還沒跑過**（開發環境拿不到金鑰），新開 **WMOM-20261202-05**（驗證、量費用、抽查校準）。劉老師：H127 是下風式 5.2 MW、原型是日立的機型，記進機型設定檔的設計。open 11 / in_progress 2 / deferred 2 / done 183 = 198。詳見 `work-logs/2026-12/2026-12-02-llm-grading.md`）。
 
@@ -2107,6 +2109,17 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Description**: 每次警報事件＝一題。受測系統每答一題記一筆（事件編號、找到的段落、回答、判斷的原因），以檔案交回；評分工具依事件編號對兩份答案：第 1 層對手冊 QA 答案檔（WMOM-20261129-02，依警報碼），第 2 層對不對外的故障紀錄（即時風場）或標準答案（題庫），照合約 §8 依「一個故障」評一次。對外 API 維持只有 `GET`（交檔案、主管評分）；要改成 API 收答案另開 DEC。
 - **Depends on**: WMOM-20261129-02
 
+### WMOM-20261203-01 — 風場總覽的長時間趨勢：全場功率被放大幾十倍、視窗用實際時間、6H / 7D 問錯範圍
+
+- **Status**: done（2026-12-03，DEC-20261203-01。`GET /api/turbines/farm-trend` 的長時間範圍改讀彙整表〔`Storage.aggregate_trend`：各機組在那個時段的平均功率相加、風速依樣本數加權〕，視窗的終點是風場時鐘〔`DataBroker.farm_clock()`，沒有時用實際時間〕；範圍加 `6h`、`7d`，前端 `RANGE_TO_API` 的 6H → `6h`、7D → `7d`。3 台各 1.5 MW 的風場：12 小時圖原本 130 MW、一天圖 261 MW，現在 4.5 MW。`docs/API_GUIDE.md` 更新）
+- **Milestone**: EPIC-SF
+- **Priority**: medium
+- **Estimate**: 2 小時（在 WMOM-20261126-08 之後）
+- **Owner**: Claude
+- **Source**: 做 WMOM-20261126-08 時查「誰讀彙整表」發現的。
+- **Description**: `routers/turbines.py` 的 `farm_trend` 在 12h / 1d 時直接對 `turbine_data` 下 `SUM(power_output) … GROUP BY 時段`：(1) 時段裡每一筆的功率都加進去，全場功率＝真正的值 × 每台機組在時段裡的筆數（12h 約 29 倍、1d 約 58 倍）；(2) 視窗用 `utc_now()`，回填、時間倍率、伺服器停過之後風場時鐘和實際時間對不上，圖是空的或不是最近的；(3) 沒有帶機組的時間範圍查詢，掃整張原始讀值表；(4) 前端 6H 送 `range=12h`、7D 送 `range=1d`。
+- **Depends on**: WMOM-20261126-08
+
 ### WMOM-20261202-05 — 回答文字的評分：用真的 API 驗證、量費用、抽查校準
 
 - **Status**: open
@@ -2273,11 +2286,11 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261126-08 — 1 分鐘 / 10 分鐘彙整表依實際時間、時段重複彙整
 
-- **Status**: open
+- **Status**: done（2026-12-03，DEC-20261203-01。沒有拿掉：`Storage.run_downsampling(clock)` 改成依資料時鐘、只彙整已收齊的時段、只收 Live〔情境 session 不進〕、`(turbine_id, timestamp)` 唯一並以 upsert 覆寫、每次從上次最後一個時段重算；10 分鐘列由 1 分鐘列依樣本數加權；沒有唯一索引的舊表開檔時整張重建；1 分鐘彙整的 90 天保留期看資料時鐘；maintenance 每分鐘彙整一次、產生情境之後不再彙整。14 台 3 天的資料第一次彙整約 1 秒、之後每次約 0.02 秒。它現在有讀者了：風場趨勢的長時間範圍〔WMOM-20261203-01〕）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 半天
-- **Owner**: -
+- **Owner**: Claude
 - **Source**: WMOM-20261126-01 長跑。
 - **Description**: `storage.run_downsampling` 用實際時間（`utc_now()`）決定彙整到哪裡，增量條件是「時間大於已彙整的最大時間」。長跑結果：1 分鐘彙整 448 個時段有 84 個不只一列（樣本數 5 ＋ 1，時段沒收齊就先彙整、之後再彙整一次），10 分鐘彙整 56 個時段全部不只一列；模擬時鐘跑在實際時間前面時，第一次重啟後兩張表就不再更新。企劃 v0.1 記的「十分鐘彙整重疊計數」就是這個。改成依資料時鐘（同保留期，DEC-20261126-03）、只彙整已收齊的時段、以時段為鍵 upsert。目前沒有任何功能讀這兩張表（對外 API 的 10 分鐘統計從原始讀值算），也可以考慮拿掉。
 - **Depends on**: -

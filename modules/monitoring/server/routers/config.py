@@ -706,8 +706,6 @@ def _generate_bulk_in_slot(body: dict) -> dict:
                 farm_events=farm_events or None,
                 on_farm_event=on_farm_event if farm_events else None,
             )
-            # Run downsampling after bulk generation
-            b.storage.run_downsampling()
             if scenario_id is not None and recorder is not None:
                 # 標準答案另存一張表（盲測：情境詮釋資料 / 事件都不含根因）
                 b.storage.save_ground_truth(scenario_id, recorder.build(
@@ -856,7 +854,8 @@ async def list_sessions():
 async def run_maintenance():
     """Manually trigger downsampling and cleanup."""
     b = get_broker()
-    b.storage.run_downsampling()
+    # 即時風場的彙整表，依資料時鐘；要查好幾次資料庫，不佔住事件迴圈
+    await asyncio.to_thread(lambda: b.storage.run_downsampling(b._retention_clock(b.storage)))
     # 歸檔過完的日子、清掉已歸檔又超過熱資料天數的讀值、刪最舊的日檔（WMOM-20261125-03-c）；
     # 歸檔一天要讀寫幾百 MB，放到背景執行緒，不佔住事件迴圈
     retention = await asyncio.to_thread(b.run_retention)

@@ -222,12 +222,15 @@ trend = r.json()
 
 #### GET `/api/turbines/farm-trend`
 
-Farm-level downsampled trend.
+Farm-level downsampled trend: total power (MW) and average wind speed per time bucket.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `range` | string | `1h` | `5m`, `1h`, `12h`, `1d` |
-| `points` | int | 60 | Downsample target (10-500) |
+| `range` | string | `5m` | `5m`, `1h`, `6h`, `12h`, `1d`, `7d`（不認得的當成 `5m`） |
+| `points` | int | 150 | Downsample target (10-500) |
+
+- `5m` / `1h`：即時模擬在跑時取記憶體裡的緩衝。
+- `6h` / `12h` / `1d` / `7d`：讀即時風場的 1 分鐘 / 10 分鐘彙整表（2026-12-03 起，WMOM-20261203-01）。視窗的終點是風場時鐘（即時模擬的模擬時鐘；真實 SCADA 是實際時間），不是伺服器的實際時間。每個點的 `timestamp` 是時段的起點，`totalPower` 是各機組在那個時段的平均功率相加。時段：`6h` 3 分鐘、`12h` 5 分鐘、`1d` 10 分鐘、`7d` 70 分鐘（`points=150` 時）。只彙整已經收齊的時段，所以最新的一點差一個還沒收齊的時段（`6h` / `12h` 是一分鐘，`1d` / `7d` 是 10 分鐘）；端點讀之前會先把彙整補到現在。
 
 ---
 

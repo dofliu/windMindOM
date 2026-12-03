@@ -3,7 +3,7 @@ import json
 from array import array
 import threading
 import time as _time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Iterator, List, Optional, Tuple
 from pathlib import Path
 
@@ -148,8 +148,8 @@ class Storage:
 
     Data tiers:
       - turbine_data:        10s writes (configurable), 3-day retention for raw
-      - turbine_data_1m:     1-min aggregates, 90-day retention
-      - turbine_data_10m:    10-min aggregates, permanent
+      - turbine_data_1m:     即時風場的 1 分鐘彙整（一台機組一個時段一列），留 90 天
+      - turbine_data_10m:    即時風場的 10 分鐘彙整，不刪
       - turbine_snapshots:   1s high-freq capture around events, permanent
       - sessions:            tracks simulation/data source configs
       - history_events:      可觀測事件 + 操作 / 注入標記（``session_id`` 隔離，WMOM-20261021-04）
@@ -215,6 +215,14 @@ class Storage:
             ON turbine_data (turbine_id, timestamp)
         """)
 
+        # ── 彙整表（WMOM-20261126-08）：一台機組一個時段一列，時間戳是時段的起點 ──
+        # 舊版依實際時間彙整、時段沒收齊就先寫、之後又寫一次（同一個時段好幾列），也把情境的讀值混進去。
+        # 沒有 (機組, 時段) 唯一索引的就是舊版：內容不可靠、也沒有功能讀它，整張丟掉，由現有的讀值重新彙整
+        if not (self._has_index(conn, "turbine_data_1m", "idx_1m_bucket")
+                and self._has_index(conn, "turbine_data_10m", "idx_10m_bucket")):
+            conn.execute("DROP TABLE IF EXISTS turbine_data_1m")
+            conn.execute("DROP TABLE IF EXISTS turbine_data_10m")
+
         # ── 1-minute aggregate table ──
         conn.execute("""
             CREATE TABLE IF NOT EXISTS turbine_data_1m (
@@ -234,10 +242,8 @@ class Storage:
                 sample_count INTEGER
             )
         """)
-        conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_1m_turbine_time
-            ON turbine_data_1m (turbine_id, timestamp)
-        """)
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_1m_bucket ON turbine_data_1m (turbine_id, timestamp)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_1m_time ON turbine_data_1m (timestamp)")
 
         # ── 10-minute aggregate table ──
         conn.execute("""
@@ -258,10 +264,8 @@ class Storage:
                 sample_count INTEGER
             )
         """)
-        conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_10m_turbine_time
-            ON turbine_data_10m (turbine_id, timestamp)
-        """)
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_10m_bucket ON turbine_data_10m (turbine_id, timestamp)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_10m_time ON turbine_data_10m (timestamp)")
 
         # ── Event snapshots (1s high-freq around events) ──
         conn.execute("""
@@ -1102,77 +1106,137 @@ class Storage:
     #  Data Retention & Downsampling
     # ══════════════════════════════════════════════════════════════════
 
-    def run_downsampling(self):
-        """Create 1-minute and 10-minute aggregates from raw data.
+    # 彙整的欄位：(1 分鐘表的欄, 由原始讀值算的式子, 由 1 分鐘列算 10 分鐘的式子)
+    _AGGREGATE_COLUMNS = (
+        ("power_output_avg", "AVG(power_output)", "SUM(power_output_avg * sample_count) / SUM(sample_count)"),
+        ("power_output_max", "MAX(power_output)", "MAX(power_output_max)"),
+        ("power_output_min", "MIN(power_output)", "MIN(power_output_min)"),
+        ("wind_speed_avg", "AVG(wind_speed)", "SUM(wind_speed_avg * sample_count) / SUM(sample_count)"),
+        ("wind_speed_max", "MAX(wind_speed)", "MAX(wind_speed_max)"),
+        ("rotor_speed_avg", "AVG(rotor_speed)", "SUM(rotor_speed_avg * sample_count) / SUM(sample_count)"),
+        ("temperature_avg", "AVG(temperature)", "SUM(temperature_avg * sample_count) / SUM(sample_count)"),
+        ("vibration_avg", "AVG(vibration)", "SUM(vibration_avg * sample_count) / SUM(sample_count)"),
+        ("vibration_max", "MAX(vibration)", "MAX(vibration_max)"),
+        ("sample_count", "COUNT(*)", "SUM(sample_count)"),
+    )
+    # 時段結束之後再等這麼久才彙整（一個寫入間隔）：最後一筆可能正在寫
+    AGGREGATE_MARGIN_S = 10.0
 
-        Called periodically by the background maintenance task.
+    @staticmethod
+    def _has_index(conn: sqlite3.Connection, table: str, index: str) -> bool:
+        """這張表有沒有這個索引（表不存在回 False）。"""
+        return any(row[1] == index for row in conn.execute(f"PRAGMA index_list({table})").fetchall())
 
-        注意（WMOM-20260719-02）：GROUP BY 只含 turbine_id + 分鐘桶，未含 session_id——同一
-        turbine 同一實際分鐘桶內若混有多個 session 的列，聚合列的 session_id 由 SQLite 任選、
-        不保證。目前無任何查詢以 session_id 讀 1m/10m（query_history 只讀 raw turbine_data），
-        故不影響現況；日後若要對 1m/10m 做 session 隔離查詢，GROUP BY 需補 session_id。
+    @staticmethod
+    def _bucket_floor(moment: datetime, seconds: int) -> datetime:
+        """往下對齊到 ``seconds`` 秒的時段起點（UTC）。"""
+        epoch = int(moment.timestamp()) // seconds * seconds
+        return datetime.fromtimestamp(epoch, tz=timezone.utc)
+
+    def live_data_clock(self) -> Optional[datetime]:
+        """這座風場的資料時鐘：各機組最近寫入的 Live 讀值時間裡最晚的那個；沒有 Live 讀值時為 None。"""
+        stamps = [self.last_live_reading_timestamp(turbine_id) for turbine_id in self.reading_turbine_ids()]
+        return max((parse_iso(stamp) for stamp in stamps if stamp), default=None)
+
+    def run_downsampling(self, clock: Optional[datetime] = None) -> Dict[str, int]:
+        """把即時風場的讀值彙整成 1 分鐘與 10 分鐘的列（WMOM-20261126-08）。
+
+        - **依資料時鐘**，不看實際時間：模擬時鐘可以在過去（歷史回填）、也可以跑在實際時間前面（時間倍率）。
+        - **只彙整已經收齊的時段**：時段的終點（加一個寫入間隔）不晚於資料時鐘。
+        - **一台機組一個時段一列**，時間戳是時段的起點；重算同一個時段是覆寫（upsert），不會多一列。
+          每次從上次彙整到的最後一個時段重算起，上次那一刻還沒寫完的讀值這次會補進去。更早的時段不回頭重算：
+          Live 的讀值依時間順序寫入、各機組同一批寫入，過了的時段不會再多出讀值。
+        - **只彙整 Live**：情境 session 的讀值是凍結的題目，時間可以和即時風場重疊，不能混進來。
+
+        原始讀值的查詢都帶機組（``turbine_data`` 沒有純時間的索引）。
+
+        Args:
+            clock: 資料時鐘；None＝``live_data_clock()``。即時模擬在跑時呼叫端給模擬時鐘。
+
+        Returns:
+            ``{"rows_1m": 寫了幾列, "rows_10m": 寫了幾列}``（含覆寫的）。
         """
+        clock = clock if clock is not None else self.live_data_clock()
+        written = {"rows_1m": 0, "rows_10m": 0}
+        if clock is None:
+            return written
+        ready = clock - timedelta(seconds=self.AGGREGATE_MARGIN_S)
+        end_1m, end_10m = self._bucket_floor(ready, 60), self._bucket_floor(ready, 600)
+        columns = ", ".join(name for name, _raw, _agg in self._AGGREGATE_COLUMNS)
+        update = ", ".join(f"{name} = excluded.{name}" for name, _raw, _agg in self._AGGREGATE_COLUMNS)
         conn = self._get_conn()
-        now = utc_now()
-
-        # ── Build 1-minute aggregates from raw data older than 5 minutes ──
-        cutoff_1m = iso_utc(now - timedelta(minutes=5))
-        # Find the latest 1m aggregate timestamp to avoid re-processing
-        latest_1m = conn.execute(
-            "SELECT MAX(timestamp) FROM turbine_data_1m"
-        ).fetchone()[0]
-        from_ts = latest_1m or "2000-01-01T00:00:00"
-
-        conn.execute("""
-            INSERT INTO turbine_data_1m
-                (timestamp, turbine_id, session_id,
-                 power_output_avg, power_output_max, power_output_min,
-                 wind_speed_avg, wind_speed_max, rotor_speed_avg,
-                 temperature_avg, vibration_avg, vibration_max, sample_count)
-            SELECT
-                MIN(timestamp),
-                turbine_id,
-                session_id,
-                AVG(power_output), MAX(power_output), MIN(power_output),
-                AVG(wind_speed), MAX(wind_speed), AVG(rotor_speed),
-                AVG(temperature), AVG(vibration), MAX(vibration),
-                COUNT(*)
-            FROM turbine_data
-            WHERE timestamp > ? AND timestamp <= ?
-            GROUP BY turbine_id,
-                     CAST(strftime('%s', timestamp) AS INTEGER) / 60
-            HAVING COUNT(*) > 0
-        """, (from_ts, cutoff_1m))
+        for turbine_id in self.reading_turbine_ids():
+            start = conn.execute("SELECT MAX(timestamp) FROM turbine_data_1m WHERE turbine_id = ?",
+                                 (turbine_id,)).fetchone()[0]
+            if start is None:
+                first = conn.execute(
+                    "SELECT MIN(timestamp) FROM turbine_data INDEXED BY idx_turbine_time "
+                    f"WHERE turbine_id = ? AND timestamp != '' AND {self._NOT_SCENARIO_SQL}",
+                    (turbine_id, self.SCENARIO_KIND)).fetchone()[0]
+                start = iso_utc(self._bucket_floor(parse_iso(first), 60)) if first else None
+            if start is not None and start < iso_utc(end_1m):
+                written["rows_1m"] += conn.execute(
+                    f"INSERT INTO turbine_data_1m (timestamp, turbine_id, session_id, {columns}) "
+                    "SELECT strftime('%Y-%m-%dT%H:%M:%S', bucket * 60, 'unixepoch') || '.000000+00:00', ?, NULL, "
+                    + ", ".join(raw for _name, raw, _agg in self._AGGREGATE_COLUMNS) +
+                    " FROM (SELECT CAST(strftime('%s', timestamp) AS INTEGER) / 60 AS bucket, power_output, "
+                    "wind_speed, rotor_speed, temperature, vibration "
+                    "FROM turbine_data INDEXED BY idx_turbine_time "
+                    f"WHERE turbine_id = ? AND timestamp >= ? AND timestamp < ? AND {self._NOT_SCENARIO_SQL}) "
+                    "WHERE bucket IS NOT NULL GROUP BY bucket "
+                    f"ON CONFLICT(turbine_id, timestamp) DO UPDATE SET {update}",
+                    (turbine_id, turbine_id, start, iso_utc(end_1m), self.SCENARIO_KIND)).rowcount
+            start = conn.execute("SELECT MAX(timestamp) FROM turbine_data_10m WHERE turbine_id = ?",
+                                 (turbine_id,)).fetchone()[0]
+            if start is None:
+                first = conn.execute("SELECT MIN(timestamp) FROM turbine_data_1m WHERE turbine_id = ?",
+                                     (turbine_id,)).fetchone()[0]
+                start = iso_utc(self._bucket_floor(parse_iso(first), 600)) if first else None
+            if start is not None and start < iso_utc(end_10m):
+                written["rows_10m"] += conn.execute(
+                    f"INSERT INTO turbine_data_10m (timestamp, turbine_id, session_id, {columns}) "
+                    "SELECT strftime('%Y-%m-%dT%H:%M:%S', bucket * 600, 'unixepoch') || '.000000+00:00', ?, NULL, "
+                    + ", ".join(agg for _name, _raw, agg in self._AGGREGATE_COLUMNS) +
+                    " FROM (SELECT CAST(strftime('%s', timestamp) AS INTEGER) / 600 AS bucket, * "
+                    "FROM turbine_data_1m WHERE turbine_id = ? AND timestamp >= ? AND timestamp < ?) "
+                    "WHERE bucket IS NOT NULL GROUP BY bucket "
+                    f"ON CONFLICT(turbine_id, timestamp) DO UPDATE SET {update}",
+                    (turbine_id, turbine_id, start, iso_utc(end_10m))).rowcount
         conn.commit()
+        return written
 
-        # ── Build 10-minute aggregates from 1-min data older than 15 minutes ──
-        cutoff_10m = iso_utc(now - timedelta(minutes=15))
-        latest_10m = conn.execute(
-            "SELECT MAX(timestamp) FROM turbine_data_10m"
-        ).fetchone()[0]
-        from_ts_10m = latest_10m or "2000-01-01T00:00:00"
+    def aggregate_trend(self, start: datetime, end: datetime, bucket_seconds: int) -> List[dict]:
+        """全場的功率與風速趨勢，由彙整表算（風場總覽的長時間範圍用）。
 
-        conn.execute("""
-            INSERT INTO turbine_data_10m
-                (timestamp, turbine_id, session_id,
-                 power_output_avg, power_output_max, power_output_min,
-                 wind_speed_avg, wind_speed_max, rotor_speed_avg,
-                 temperature_avg, vibration_avg, vibration_max, sample_count)
-            SELECT
-                MIN(timestamp),
-                turbine_id,
-                session_id,
-                AVG(power_output_avg), MAX(power_output_max), MIN(power_output_min),
-                AVG(wind_speed_avg), MAX(wind_speed_max), AVG(rotor_speed_avg),
-                AVG(temperature_avg), AVG(vibration_avg), MAX(vibration_max),
-                SUM(sample_count)
-            FROM turbine_data_1m
-            WHERE timestamp > ? AND timestamp <= ?
-            GROUP BY turbine_id,
-                     CAST(strftime('%s', timestamp) AS INTEGER) / 600
-            HAVING COUNT(*) > 0
-        """, (from_ts_10m, cutoff_10m))
-        conn.commit()
+        每個時段：全場功率＝各機組在這個時段的平均功率相加（MW）；風速＝各機組的平均（依樣本數加權）。
+        時段是 10 分鐘的整數倍時讀 10 分鐘表，否則讀 1 分鐘表（``bucket_seconds`` 要是 60 的整數倍）。
+
+        Args:
+            start: 時間下限（含）。
+            end: 時間上限（不含）。
+            bucket_seconds: 一個點代表幾秒。
+
+        Returns:
+            依時間排序的 ``{"timestamp", "total_power_mw", "avg_wind_speed", "turbines"}``；
+            ``timestamp`` 是時段的起點，``turbines`` 是這個時段有資料的機組數。
+        """
+        if bucket_seconds <= 0 or bucket_seconds % 60:
+            raise ValueError("bucket_seconds 要是 60 的正整數倍")
+        table, index = (("turbine_data_10m", "idx_10m_time") if bucket_seconds % 600 == 0
+                        else ("turbine_data_1m", "idx_1m_time"))
+        rows = self._get_conn().execute(
+            "SELECT bucket, SUM(avg_power), SUM(wind_sum) / SUM(samples), COUNT(*) FROM ("
+            "  SELECT CAST(strftime('%s', timestamp) AS INTEGER) / ? AS bucket, turbine_id, "
+            "         SUM(power_output_avg * sample_count) / SUM(sample_count) AS avg_power, "
+            "         SUM(wind_speed_avg * sample_count) AS wind_sum, SUM(sample_count) AS samples "
+            f"  FROM {table} INDEXED BY {index} "
+            "  WHERE timestamp >= ? AND timestamp < ? AND sample_count > 0 "
+            "  GROUP BY bucket, turbine_id) "
+            "GROUP BY bucket ORDER BY bucket",
+            (bucket_seconds, iso_utc(start), iso_utc(end))).fetchall()
+        return [{"timestamp": iso_utc(datetime.fromtimestamp(int(bucket) * bucket_seconds, tz=timezone.utc)),
+                 "total_power_mw": float(power or 0.0), "avg_wind_speed": float(wind or 0.0),
+                 "turbines": int(count)} for bucket, power, wind, count in rows]
 
     def run_cleanup(
         self,
@@ -1180,13 +1244,16 @@ class Storage:
         agg_1m_retention_days: int = 90,
         snapshots_retention_days: int = 7,
         raw_tiered: bool = False,
+        aggregate_clock: Optional[datetime] = None,
     ) -> dict:
         """Delete old raw data, old 1-minute aggregates, and old event snapshots.
 
         - Raw (turbine_data): keep last `raw_retention_days` days (default 3)；情境 session 的 raw 不清
           （刪情境時才刪，WMOM-20261021-04）。``raw_tiered`` 為真時（分層儲存，WMOM-20261125-03-c）這裡
           不動 raw：Live 的 raw 由 ``DataBroker.run_retention`` 依每日歸檔來刪（只刪確定在日檔裡的）
-        - 1-minute aggregates: keep last `agg_1m_retention_days` days (default 90)
+        - 1-minute aggregates: keep last `agg_1m_retention_days` days (default 90)，從 ``aggregate_clock``
+          （資料時鐘）往回算；沒給才用實際時間——彙整表的時間戳是風場時鐘，歷史回填時用實際時間算會把剛彙整
+          好的列刪掉（WMOM-20261126-08）
         - 10-minute aggregates: keep forever
         - Snapshots: keep last `snapshots_retention_days` days (default 7)
           ★ WMOM-20260505-01: 修補 — 原 schema 註解寫 permanent 但實作 bug，
@@ -1209,7 +1276,7 @@ class Storage:
                 (raw_cutoff, self.SCENARIO_KIND),
             ).rowcount
 
-        agg_cutoff = iso_utc(now - timedelta(days=agg_1m_retention_days))
+        agg_cutoff = iso_utc((aggregate_clock or now) - timedelta(days=agg_1m_retention_days))
         deleted_1m = conn.execute(
             "DELETE FROM turbine_data_1m WHERE timestamp < ?", (agg_cutoff,)
         ).rowcount
