@@ -1269,12 +1269,9 @@ class Storage:
         if raw_tiered:
             deleted_raw = 0
         else:
-            raw_cutoff = iso_utc(now - timedelta(days=raw_retention_days))
-            deleted_raw = conn.execute(
-                "DELETE FROM turbine_data WHERE timestamp < ? AND (session_id IS NULL OR session_id NOT IN "
-                "(SELECT id FROM sessions WHERE json_extract(config_json, '$.kind') = ?))",
-                (raw_cutoff, self.SCENARIO_KIND),
-            ).rowcount
+            # 分批刪、走 (turbine_id, timestamp) 索引（WMOM-20261126-11）：原本是一個交易、不帶機組的時間範圍，
+            # 要掃整張表，刪多少 WAL 就長多少
+            deleted_raw = self.delete_live_readings_before(iso_utc(now - timedelta(days=raw_retention_days)))
 
         agg_cutoff = iso_utc((aggregate_clock or now) - timedelta(days=agg_1m_retention_days))
         deleted_1m = conn.execute(
@@ -1315,10 +1312,18 @@ class Storage:
             except sqlite3.OperationalError:
                 stats[table] = 0
 
-        # DB file size
+        # DB file size；WAL 檔另外列（WMOM-20261126-11：它可以長到和 DB 一樣大，只看 DB 檔看不出來）
         db_path = Path(self._db_path)
         stats["db_size_mb"] = round(db_path.stat().st_size / (1024 * 1024), 1) if db_path.exists() else 0
+        stats["wal_size_mb"] = round(self.wal_size_bytes() / (1024 * 1024), 1)
         return stats
+
+    def wal_size_bytes(self) -> int:
+        """WAL 檔（``<db>-wal``）現在的大小；沒有這個檔為 0。"""
+        try:
+            return Path(self._db_path + "-wal").stat().st_size
+        except OSError:
+            return 0
 
     # ══════════════════════════════════════════════════════════════════
     #  Data Queries
@@ -2220,12 +2225,67 @@ class Storage:
             (turbine_id, start, end, self.SCENARIO_KIND)).fetchone()
         return int(row[0]), (int(row[1]) if row[1] is not None else None)
 
+    # 刪 Live 讀值時一個交易最多刪幾列（全部機組合計，WMOM-20261126-11）。交易要短：寫入鎖只佔一下子，
+    # Live 的寫入不必等；WAL 每個交易之間有機會 checkpoint 完、從頭重用，不會一路長下去。
+    # 14 台 × 2.2 天、另一條執行緒每 50 ms 寫一批時量到的 WAL 峰值：1000 列 5.5 MB、2000 列 6.4 MB、
+    # 3000 列 7.9 MB、5000 列 48–92 MB（checkpoint 開始來不及在兩個交易之間做完）；刪除的時間都差不多
+    LIVE_DELETE_BATCH_ROWS = 2000
+
+    def _delete_live_readings(self, turbines: List[str], lower: str, upper: str, max_id: Optional[int]) -> int:
+        """分批刪掉時間在 ``[lower, upper)`` 的 Live 讀值（情境 session 的不動）。
+
+        每個交易裡**每台機組各刪最舊的幾列**，全部機組一起往前走，合計不超過 ``LIVE_DELETE_BATCH_ROWS``：
+
+        - 各機組同一刻的讀值是一起寫進來的、在檔案裡交錯排在同一批頁面上。逐台機組各一個交易的話，同一批
+          頁面每台機組都要重寫一次（14 台就是 14 次）；一起往前走，一個頁面只在一個交易裡寫一次。
+        - 交易之間 commit、放掉寫入鎖：Live 的寫入不必等整段刪完，WAL 也有機會從頭重用。
+
+        每台機組記著自己刪到哪一刻，下一輪從那裡接著找（不合條件的列——情境的、id 太大的——不會每一輪都
+        重新掃過）。找列走 ``(turbine_id, timestamp)`` 索引。
+
+        Args:
+            turbines: 要刪哪些機組的（``reading_turbine_ids()``；由呼叫端取一次，不必每一段都掃一次索引）。
+            lower: 時間下限（含，``iso_utc``；空字串＝沒有下限）。
+            upper: 時間上限（不含，``iso_utc``）。
+            max_id: 只刪 id 不大於它的列；None＝不限。
+
+        Returns:
+            刪掉的列數。
+        """
+        if not turbines:
+            return 0
+        conn = self._get_conn()
+        per_turbine = max(1, self.LIVE_DELETE_BATCH_ROWS // len(turbines))
+        id_filter = "AND id <= ? " if max_id is not None else ""
+        select = ("SELECT id, timestamp FROM turbine_data INDEXED BY idx_turbine_time "
+                  f"WHERE turbine_id = ? AND timestamp >= ? AND timestamp < ? {id_filter}"
+                  f"AND {self._NOT_SCENARIO_SQL} ORDER BY timestamp LIMIT ?")
+        tail: List[object] = ([int(max_id)] if max_id is not None else []) + [self.SCENARIO_KIND, per_turbine]
+        resume = {turbine_id: lower for turbine_id in turbines}   # 每台機組從哪一刻接著找
+        deleted = 0
+        while resume:
+            try:
+                for turbine_id in list(resume):
+                    rows = conn.execute(select, [turbine_id, resume[turbine_id], upper] + tail).fetchall()
+                    if rows:
+                        conn.executemany("DELETE FROM turbine_data WHERE id = ?", [(int(row[0]),) for row in rows])
+                        deleted += len(rows)
+                    if len(rows) < per_turbine:
+                        del resume[turbine_id]                    # 這台在這一段沒有可刪的了
+                    else:
+                        resume[turbine_id] = str(rows[-1][1])     # 含這一刻：同一刻可能還有沒刪到的列
+                conn.commit()
+            except Exception:
+                conn.rollback()   # 不留著開到一半的交易佔住寫入鎖；已經 commit 的批次不受影響
+                raise
+        return deleted
+
     def delete_archived_live_readings(self, ranges: List[Tuple[str, str, int]]) -> int:
         """刪掉已經在每日歸檔裡的 Live 讀值（情境 session 的不動）。
 
         分層儲存的清理用（WMOM-20261125-03-c）。每一段只刪 id 不大於 ``max_id`` 的列——那一天後來才寫進來、
-        還沒進日檔的列留著。逐台機組一個交易：走 ``(turbine_id, timestamp)`` 索引，而且每個交易都短，
-        不會讓 Live 的寫入等到逾時。
+        還沒進日檔的列留著。分批刪（``_delete_live_readings``）：每個交易都短，不會讓 Live 的寫入等到逾時，
+        WAL 也不會跟著整段刪除的量長大（WMOM-20261126-11）。
 
         Args:
             ranges: ``[(時間下限（含）, 時間上限（不含）, 最大 id), ...]``（``LiveArchive.delete_ranges`` 的結果）。
@@ -2235,23 +2295,15 @@ class Storage:
         """
         if not ranges:
             return 0
-        conn = self._get_conn()
-        deleted = 0
-        for turbine_id in self.reading_turbine_ids():
-            for lower, upper, max_id in ranges:
-                deleted += conn.execute(
-                    "DELETE FROM turbine_data WHERE id IN (SELECT id FROM turbine_data INDEXED BY idx_turbine_time "
-                    f"WHERE turbine_id = ? AND timestamp >= ? AND timestamp < ? AND id <= ? "
-                    f"AND {self._NOT_SCENARIO_SQL})",
-                    (turbine_id, normalize_iso(lower), normalize_iso(upper), int(max_id),
-                     self.SCENARIO_KIND)).rowcount
-            conn.commit()
-        return deleted
+        turbines = self.reading_turbine_ids()
+        return sum(self._delete_live_readings(turbines, normalize_iso(lower), normalize_iso(upper), int(max_id))
+                   for lower, upper, max_id in ranges)
 
     def delete_live_readings_before(self, cutoff: str) -> int:
-        """刪掉時間早於 ``cutoff`` 的 Live 讀值（情境 session 的不動），不管有沒有歸檔；逐台機組一個交易。
+        """刪掉時間早於 ``cutoff`` 的 Live 讀值（情境 session 的不動），不管有沒有歸檔；分批刪。
 
-        分層儲存用它清掉超過總保留期的列（那時對應的日檔也刪了）。
+        分層儲存用它清掉超過總保留期的列（那時對應的日檔也刪了）；不分層時（``run_cleanup``）用它刪超過
+        保留天數的列。
 
         Args:
             cutoff: 只刪時間早於這一刻的列（任何 ISO 格式）。
@@ -2259,16 +2311,7 @@ class Storage:
         Returns:
             刪掉的列數。
         """
-        conn = self._get_conn()
-        moment = normalize_iso(cutoff)
-        deleted = 0
-        for turbine_id in self.reading_turbine_ids():
-            deleted += conn.execute(
-                "DELETE FROM turbine_data WHERE id IN (SELECT id FROM turbine_data INDEXED BY idx_turbine_time "
-                f"WHERE turbine_id = ? AND timestamp < ? AND {self._NOT_SCENARIO_SQL})",
-                (turbine_id, moment, self.SCENARIO_KIND)).rowcount
-            conn.commit()
-        return deleted
+        return self._delete_live_readings(self.reading_turbine_ids(), "", normalize_iso(cutoff), None)
 
     def last_live_reading_timestamp(self, turbine_id: str, max_sessions: int = 20) -> Optional[str]:
         """一台機組**最近一次寫入**的 Live 讀值的時間戳（依寫入順序，不是最大的時間）。

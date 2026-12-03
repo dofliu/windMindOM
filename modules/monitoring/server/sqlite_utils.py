@@ -8,12 +8,21 @@ SQLite 預設 ``journal_mode=DELETE`` + ``busy_timeout=0``，遇到鎖立刻 rai
 + DataBroker write + maintenance downsampling + simulator）很容易撞鎖。
 
 解法：每個 connection 開時就設好 WAL mode 與 5 秒 busy_timeout。
+
+WAL 檔的大小（WMOM-20261126-11）：SQLite 不會自己把 WAL 截短——checkpoint 之後它從頭重複使用同一個檔，
+檔案停在歷來最大的那一次。一次大量刪除之後 WAL 可以和 DB 一樣大（72 小時長跑：DB 1.07 GB、WAL 932 MB），
+之後就一直是那個大小。``journal_size_limit`` 讓 WAL 每次從頭重用時截到上限以內。
 """
 
 from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+
+# WAL 檔留在磁碟上的大小上限（位元組）。不是 WAL 能長到多大的上限：一個交易寫多少它就長多少，
+# 上限只管「從頭重用之後還留多大」。保留期的刪除是分批的（``Storage.LIVE_DELETE_BATCH_ROWS``），
+# 平常的 WAL 只有幾 MB；64 MB 留給偶爾的大交易（刪一個情境、舊 DB 轉換的一批），不必每次都重新配置
+WAL_SIZE_LIMIT_BYTES = 64 * 1024 * 1024
 
 
 def open_sqlite(db_path: str | Path, *, timeout: float = 10.0) -> sqlite3.Connection:
@@ -35,6 +44,8 @@ def open_sqlite(db_path: str | Path, *, timeout: float = 10.0) -> sqlite3.Connec
           且仍然 crash-safe。
         - ``busy_timeout=5000`` 給 SQLite 自己 5 秒重試空間，比 ``timeout``
           參數更早發揮作用。
+        - ``journal_size_limit`` 只對設定它的那條 connection 有效（不存在 DB 裡），所以每條都要設：
+          截短發生在「把 WAL 從頭重用的那個寫入」commit 時，那個寫入可能來自任何一條 connection。
     """
     conn = sqlite3.connect(str(db_path), timeout=timeout)
     conn.row_factory = sqlite3.Row
@@ -50,3 +61,4 @@ def configure_sqlite_pragmas(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute(f"PRAGMA journal_size_limit={int(WAL_SIZE_LIMIT_BYTES)}")
