@@ -443,14 +443,18 @@ def test_cleanup_without_the_archive_deletes_raw_readings_in_batches(tmp_path, m
 
 
 def test_trimming_a_long_stretch_keeps_the_wal_far_below_what_was_deleted(tmp_path, sample) -> None:
-    """刪掉約 25 MB 的讀值（預設的批次大小）：WAL 只有幾 MB——一個大交易的話 WAL 會和刪掉的量一樣大。"""
+    """刪掉約 60 MB 的讀值（預設的批次大小）：WAL 只有一兩批的大小——一個大交易的話 WAL 會和刪掉的量一樣大。
+
+    一批 2000 列約 8 MB；WAL 在交易之間從頭重用，所以它的大小跟著一批走、不跟著刪掉的總量走
+    （各版 SQLite 從頭重用的時機差一點：3.53 量到 5.7 MB，CI 的版本 8.5 MB）。
+    """
     storage = Storage(db_path=str(tmp_path / "farm.db"))
-    _fill(storage, sample, 2000)                                          # 6000 列
+    _fill(storage, sample, 5000)                                          # 15000 列
     conn = storage._get_conn()
     conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     size_before = Path(storage.db_path).stat().st_size
-    assert size_before > 20 * MB and _wal(storage) == 0
+    assert size_before > 50 * MB and _wal(storage) == 0
 
-    assert storage.delete_live_readings_before(iso_utc(T0 + 2000 * STEP)) == 6000
+    assert storage.delete_live_readings_before(iso_utc(T0 + 5000 * STEP)) == 15000
     assert _wal(storage) < size_before / 3, f"WAL {_wal(storage) / MB:.1f} MB，DB {size_before / MB:.1f} MB"
     assert _count(storage) == 0
