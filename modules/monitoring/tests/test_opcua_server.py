@@ -243,6 +243,7 @@ def test_replay_nodes_match_the_real_reader_and_the_ws_stream(generated: Dict[st
                     assert await node.read_data_type_as_variant_type() == ou._VARIANTS[column.tag.data_type]
                     text = (await node.read_description()).Text
                     assert ("synthetic" in text) == (not sp.is_real_plc_tag(column.name)), column.name
+                    assert ("no gearbox" in text) == (column.tag.id in sp.GEARBOX_TAGS), column.name
                 group, tag = columns[0].tag.opc_tag.split(".", 1)
                 browsed = await client.nodes.objects.get_child([f"{idx}:Z72", f"{idx}:H01", f"{idx}:{group}",
                                                                 f"{idx}:{tag}"])

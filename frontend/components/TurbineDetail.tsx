@@ -41,6 +41,7 @@ import {
 import { useTheme } from '../theme/ThemeProvider';
 import TrendChartPanel from './TrendChartPanel';
 import { useScenarioMount } from '../contexts/ScenarioMountContext';
+import { useHasGearbox } from '../hooks/useHasGearbox';
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
 
@@ -620,11 +621,14 @@ function score(value: number | undefined, opts: { warn: number; alert: number; o
   return 90 - ((value - ok) / (warn - ok)) * 10;
 }
 
-const useSubsystemScores = (t: TurbineData) =>
+/** 直驅機型（Z72）沒有齒輪箱：那一項不列（WMOM-20261202-02）。 */
+const useSubsystemScores = (t: TurbineData, hasGearbox: boolean) =>
   useMemo(
     () => [
       { label_en: 'Generator', label_zh: '發電機', s: score(t.genStatorTemp1, { warn: 90, alert: 130, ok: 60 }) },
-      { label_en: 'Gearbox', label_zh: '齒輪箱', s: score(t.temperature, { warn: 75, alert: 95, ok: 45 }) },
+      ...(hasGearbox
+        ? [{ label_en: 'Gearbox', label_zh: '齒輪箱', s: score(t.temperature, { warn: 75, alert: 95, ok: 45 }) }]
+        : []),
       { label_en: 'Pitch', label_zh: '變槳', s: score(Math.abs(t.bladeAngle ?? 0), { warn: 25, alert: 45, ok: 0 }) },
       { label_en: 'Yaw', label_zh: '偏航', s: score(Math.abs(t.yawError ?? 0), { warn: 8, alert: 15, ok: 0 }) },
       { label_en: 'Tower', label_zh: '塔筒', s: score(t.delTowerFa, { warn: 4000, alert: 6000, ok: 1000 }) },
@@ -632,7 +636,7 @@ const useSubsystemScores = (t: TurbineData) =>
       { label_en: 'Converter', label_zh: '變頻器', s: score(t.cnvCabinetTemp, { warn: 40, alert: 50, ok: 25 }) },
       { label_en: 'Cooling', label_zh: '冷卻', s: score(t.igctWaterTemp, { warn: 35, alert: 45, ok: 25 }) },
     ],
-    [t],
+    [t, hasGearbox],
   );
 
 // ─── Live trends (4 channels) ─────────────────────────────────
@@ -795,7 +799,9 @@ const SubsystemSection: React.FC<{
 const SubsystemDetailCard: React.FC<{
   t: TurbineData;
   tr: (en: string, zh: string) => string;
-}> = ({ t, tr }) => {
+  /** 機型有沒有齒輪箱；直驅（Z72）時齒輪嚙合頻帶與齒輪診斷不顯示。 */
+  hasGearbox: boolean;
+}> = ({ t, tr, hasGearbox }) => {
   const { C } = useTheme();
   const [tab, setTab] = useState<DetailTab>('overview');
 
@@ -1028,7 +1034,7 @@ const SubsystemDetailCard: React.FC<{
         return (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
             <SubsystemSection title={tr('Spectral Bands (RMS X / Y)', '頻帶 RMS（X / Y）')}>
-              {VIB_BANDS.map(b => {
+              {VIB_BANDS.filter(b => hasGearbox || b.key !== 'gear').map(b => {
                 const info = vibAlarmInfo(tags?.[b.alarm]);
                 return (
                   <DataRow
@@ -1078,8 +1084,11 @@ const SubsystemDetailCard: React.FC<{
               />
             </SubsystemSection>
             {/* 軸承 / 齒輪診斷（WMOM-20260505-25-c）：BPFO/BPFI 缺陷頻率與振幅、GMF 與邊帶；
-                後端未對外提供這些項目的警報等級，僅顯示數值，缺值顯示「—」。 */}
-            <SubsystemSection title={tr('Bearing & Gear Diagnostics', '軸承 / 齒輪診斷')}>
+                後端未對外提供這些項目的警報等級，僅顯示數值，缺值顯示「—」。
+                直驅機型沒有齒輪箱，GMF 與邊帶不顯示（WMOM-20261202-02）。 */}
+            <SubsystemSection
+              title={hasGearbox ? tr('Bearing & Gear Diagnostics', '軸承 / 齒輪診斷') : tr('Bearing Diagnostics', '軸承診斷')}
+            >
               <DataRow
                 label={tr('BPFO (outer race)', 'BPFO（外環）')}
                 value={`${fmt(tags?.WVIB_BpfoFreq, 2)} Hz / ${fmt(tags?.WVIB_BpfoAmp, 3)} mm/s`}
@@ -1088,18 +1097,22 @@ const SubsystemDetailCard: React.FC<{
                 label={tr('BPFI (inner race)', 'BPFI（內環）')}
                 value={`${fmt(tags?.WVIB_BpfiFreq, 2)} Hz / ${fmt(tags?.WVIB_BpfiAmp, 3)} mm/s`}
               />
-              <DataRow
-                label={tr('Gear mesh freq (GMF)', '齒輪嚙合頻率（GMF）')}
-                value={`${fmt(tags?.WVIB_GmfFreq, 1)} Hz`}
-              />
-              <DataRow
-                label={tr('Sideband 1st / 2nd', '邊帶 一階 / 二階')}
-                value={`${fmt(tags?.WVIB_Sideband1Amp, 3)} / ${fmt(tags?.WVIB_Sideband2Amp, 3)} mm/s`}
-              />
-              <DataRow
-                label={tr('Sideband energy ratio', '邊帶能量比')}
-                value={fmt(tags?.WVIB_SidebandRatio, 3)}
-              />
+              {hasGearbox && (
+                <>
+                <DataRow
+                  label={tr('Gear mesh freq (GMF)', '齒輪嚙合頻率（GMF）')}
+                  value={`${fmt(tags?.WVIB_GmfFreq, 1)} Hz`}
+                />
+                <DataRow
+                  label={tr('Sideband 1st / 2nd', '邊帶 一階 / 二階')}
+                  value={`${fmt(tags?.WVIB_Sideband1Amp, 3)} / ${fmt(tags?.WVIB_Sideband2Amp, 3)} mm/s`}
+                />
+                <DataRow
+                  label={tr('Sideband energy ratio', '邊帶能量比')}
+                  value={fmt(tags?.WVIB_SidebandRatio, 3)}
+                />
+                </>
+              )}
             </SubsystemSection>
           </div>
         );
@@ -1364,7 +1377,8 @@ const TurbineDetail: React.FC<TurbineDetailProps> = ({
       : turStateLabel.en
     : `State ${turbine.turState}`;
   const hasFaults = turbine.activeFaults && turbine.activeFaults.length > 0;
-  const subScores = useSubsystemScores(turbine);
+  const hasGearbox = useHasGearbox();
+  const subScores = useSubsystemScores(turbine, hasGearbox);
 
   // PageHeader「限載」（WMOM-20260507-02 sub-task c）：開 inline modal 收 kW 值後打
   // 同一支 `/api/control/curtail` endpoint，是右欄「操作控制」卡片限載輸入的重複入口。
@@ -1589,7 +1603,7 @@ const TurbineDetail: React.FC<TurbineDetailProps> = ({
             </div>
           </Card>
 
-          <SubsystemDetailCard t={turbine} tr={tr} />
+          <SubsystemDetailCard t={turbine} tr={tr} hasGearbox={hasGearbox} />
 
           {/* 四通道即時趨勢（降級到最下方；發電量/風速已在頂端主圖 + hero 數字呈現） */}
           <LiveTrendsCard t={turbine} tr={tr} />

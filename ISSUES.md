@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 8 |
+| open | 7 |
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 188 |
+| done | 189 |
 | **total** | **200** |
 
-最後更新：2026-12-06（**WMOM-20261202-05 done**：回答文字的評分用真的 API 跑過——`--self-check 3` 12/12 通過（12 次呼叫約 80 秒）；範例資料包的基準回答 26 份（64 題）要點答對率 19.6 %、依事件碼平均 20.8 %，沒有講錯、沒有評不出來的、沒有動用 fallback；不用快取重評一次，239 個要點的判定 237 個相同、答對率一樣；26 份輸入 90,451、輸出約 20,500–20,900 token，一份平均輸入約 3,480、輸出約 800；照 `claude-opus-5-5` 每百萬 token 輸入 4 美元、輸出 20 美元算，一份約 0.03 美元、100 份不同的回答約 3 美元。和人的判定對照另開 **WMOM-20261206-01**。open 8 / in_progress 2 / deferred 2 / done 188 = 200。詳見 `work-logs/2026-12/2026-12-06-llm-grading-live.md`）。
+最後更新：2026-12-06（**WMOM-20261202-02 done**（DEC-20261206-01）：Z72 是直驅、沒有齒輪箱：資料包 / 回放 / OPC UA / 對外 API 的 8 個齒輪箱欄位留著（刪欄位要升合約主版本），tag 字典的 `note` 與 OPC UA 節點的說明註明不帶資訊、下一個主版本拿掉；前端機組詳情頁在直驅機型不顯示齒輪箱的健康分數、齒輪嚙合頻帶、GMF 與邊帶。範例資料包重建（讀值逐欄相同）。open 7 / in_progress 2 / deferred 2 / done 189 = 200。詳見 `work-logs/2026-12/2026-12-06-gearbox-tags.md`）。
+
+前次最後更新：2026-12-06（**WMOM-20261202-05 done**：回答文字的評分用真的 API 跑過——`--self-check 3` 12/12 通過（12 次呼叫約 80 秒）；範例資料包的基準回答 26 份（64 題）要點答對率 19.6 %、依事件碼平均 20.8 %，沒有講錯、沒有評不出來的、沒有動用 fallback；不用快取重評一次，239 個要點的判定 237 個相同、答對率一樣；26 份輸入 90,451、輸出約 20,500–20,900 token，一份平均輸入約 3,480、輸出約 800；照 `claude-opus-5-5` 每百萬 token 輸入 4 美元、輸出 20 美元算，一份約 0.03 美元、100 份不同的回答約 3 美元。和人的判定對照另開 **WMOM-20261206-01**。open 8 / in_progress 2 / deferred 2 / done 188 = 200。詳見 `work-logs/2026-12/2026-12-06-llm-grading-live.md`）。
 
 前次最後更新：2026-12-03（**WMOM-20261126-11 done**（WAL 不縮，DEC-20261203-02）：保留期的刪除改成分批——每個交易每台機組各刪最舊的幾列、全部機組一起往前走、合計最多 2000 列；開風場 DB 的每條 connection 設 `journal_size_limit`＝64 MB；儲存統計多列 `wal_size_mb`。重現的 WAL 峰值 1108 MB → 6.4 MB。open 8 / in_progress 2 / deferred 2 / done 187 = 199。詳見 `work-logs/2026-12/2026-12-03-wal-size.md`）。
 
@@ -2170,7 +2172,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261202-02 — 直驅的 Z72 輸出齒輪箱的 tag（資料包、OPC UA、前端）
 
-- **Status**: open
+- **Status**: done（2026-12-06，DEC-20261206-01。Z72 是直驅、沒有齒輪箱：資料包 / 回放 / OPC UA / 對外 API 的 8 個齒輪箱欄位留著（刪欄位要升合約主版本），tag 字典的 `note` 與 OPC UA 節點的說明註明不帶資訊、下一個主版本拿掉；前端機組詳情頁在直驅機型不顯示齒輪箱的健康分數、齒輪嚙合頻帶、GMF 與邊帶〔`useHasGearbox` 讀 `/api/config/turbine-spec` 的 `gear_ratio`〕。盤點時多找到 4 個齒輪的欄位（GMF、邊帶一階 / 二階 / 能量比），一共 8 個，列在 `scenario_pack.GEARBOX_TAGS`；故障情境的 `key_signals` 不能選它們、註冊表新增名稱像齒輪箱的 tag 要加進去〔測試會擋〕。`CONTRACT_VERSION` 不變。沒有動：`storage` / `models` 的 `gearbox_temp`〔舊的管理端 API〕，留到機型設定檔一起整理。紀錄 `work-logs/2026-12/2026-12-06-gearbox-tags.md`）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 0.5 天（決定之後）

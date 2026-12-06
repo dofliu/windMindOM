@@ -187,7 +187,9 @@ def _variant(column: sp.PackColumn) -> ua.VariantType:
 def _description(column: sp.PackColumn) -> str:
     unit = f" [{column.tag.unit}]" if column.tag.unit else ""
     source = "" if sp.is_real_plc_tag(column.name) else " (synthetic: not a tag on a real Z72 PLC)"
-    return f"{column.tag.label_en}{unit}{source}"
+    gearbox = " (the direct-drive Z72 has no gearbox: placeholder, carries no information)" \
+        if column.tag.id in sp.GEARBOX_TAGS else ""
+    return f"{column.tag.label_en}{unit}{source}{gearbox}"
 
 
 def _data_value(value: Optional[ua.Variant] = None, status: Optional[int] = None,
