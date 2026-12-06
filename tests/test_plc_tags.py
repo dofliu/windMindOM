@@ -28,14 +28,16 @@ def test_known_real_and_synthetic_tags() -> None:
     assert len(real_plc_tags()) >= 1500
 
 
-def test_simulator_tags_split_into_50_real_and_71_synthetic() -> None:
-    """121 個 tag：50 個真實 Bachmann tag（含 -03-a 補的 5 個、-08-a 補的軸承 / 定子溫度 2、-08-c 補的變槳馬達
-    電流 3 個）、71 個依命名規則自創。"""
+def test_simulator_tags_split_into_58_real_and_80_synthetic() -> None:
+    """138 個 tag：58 個真實 Bachmann tag（含 -03-a 補的 5 個、-08-a 補的軸承 / 定子溫度 2、-08-c 補的變槳馬達
+    電流 3 個、WMOM-20260505-26 補的變頻器狀態 4 個 / 併網側電流 3 個 / 電網頻率）、80 個依命名規則自創。"""
     real = [t.id for t in SCADA_REGISTRY.all_tags if is_real_plc_tag(t.opc_tag)]
-    assert len(SCADA_REGISTRY.all_tags) == 121
-    assert len(real) == 50
+    assert len(SCADA_REGISTRY.all_tags) == 138
+    assert len(real) == 58
     for tag_id in ("WYAW_YwVn2AlgnAvg5s", "WCNV_VtgMsCnvGd1", "WYAW_YwBrkSealsLeak", "WGEN_GnBrgTmp1",
-                   "WGEN_GnBrgTmp2", "WGEN_GnStaTmp2", "WROT_PtMotCurBl1", "WROT_PtMotCurBl2", "WROT_PtMotCurBl3"):
+                   "WGEN_GnBrgTmp2", "WGEN_GnStaTmp2", "WROT_PtMotCurBl1", "WROT_PtMotCurBl2", "WROT_PtMotCurBl3",
+                   "WCNV_CnvBrkClsd", "WCNV_CnvDClChrgd", "WCNV_CnvRdy2Strt", "WCNV_CnvPwrRed",
+                   "WCNV_CurMsCnvGd1", "WCNV_CurMsCnvGd2", "WCNV_CurMsCnvGd3", "WCNV_CnvGdFrq"):
         assert tag_id in real
 
 

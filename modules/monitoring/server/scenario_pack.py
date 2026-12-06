@@ -85,6 +85,10 @@ MODEL_INTERNAL_TAGS: FrozenSet[str] = frozenset({
     "WLOD_AlmTwr", "WLOD_AlmBld",
     # 由機組個體差異參數算出的不平衡力（現場只看得到 1P 振動）、齒面磨耗累積狀態
     "WROT_ImbForce", "WDRV_GbxToothWear",
+    # 併網點保護電驛的狀態（WMOM-20260505-27）：真實 Z72 的 tag 表沒有；電驛動作在 PLC 事件裡已經看得到
+    "WGDC_Rly27St", "WGDC_Rly59St", "WGDC_Rly81St", "WGDC_Rly51St", "WGDC_Rly51Trv", "WGDC_RlyTripCnt",
+    # 單齒缺陷（WMOM-20260505-28）：只有齒輪箱機型有值，嚴重度與包絡譜線直接透露故障
+    "WDRV_TthDefSev", "WVIB_GearEnvFreq", "WVIB_GearEnvAmp",
 })
 # 0–360° 方位角：10 分鐘 avg 用圓平均、std 用 Yamartino（min / max 仍為線性值）
 CIRCULAR_TAGS: FrozenSet[str] = frozenset({"WMET_WDirAbs"})

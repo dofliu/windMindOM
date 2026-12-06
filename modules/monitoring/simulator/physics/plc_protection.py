@@ -54,6 +54,7 @@ if str(_REPO_ROOT) not in sys.path:
 from shared.alarm_codes import AlarmDef, get_alarm  # noqa: E402
 
 if TYPE_CHECKING:  # pragma: no cover
+    from .protection_relay import RelayTrip
     from .turbine_physics import TurbineSpec
 
 # 每碼一小時內跳機次數的統計窗（手冊「Max #/hr」）
@@ -86,7 +87,15 @@ _PT100_SIGNALS: Tuple[Tuple[str, str], ...] = (
     ("nacelle_cab_temp", "WNAC_NacCabTmp"),
 )
 # 物理層保護停機可能補上的跳機碼（超速、ARU 欠壓 / 過壓、電網頻率、變頻器跳機要求）
-PROTECTION_TRIP_CODES: Tuple[int, ...] = (351, 320, 475, 481, 482, 489, _CONVERTER_TRIP_REQUEST)
+PROTECTION_TRIP_CODES: Tuple[int, ...] = (351, 320, 465, 475, 476, 481, 482, 489, _CONVERTER_TRIP_REQUEST)
+# 併網點保護電驛（WMOM-20260505-27）的動作 → 事件碼：(ANSI 元件, 段) → ARU 的事件。27 低電壓 low / very low、
+# 59 過電壓 high / very high、81 頻率越界（低頻、過頻、變化率同一個碼）、51 過電流（機組端與饋線端後備）
+RELAY_TRIP_CODES: Dict[Tuple[str, int], int] = {
+    ("27", 1): 481, ("27", 2): 482,
+    ("59", 1): 475, ("59", 2): 476,
+    ("81U", 1): 489, ("81U", 2): 489, ("81O", 1): 489, ("81O", 2): 489, ("81R", 1): 489,
+    ("51", 1): 465, ("51B", 1): 465,
+}
 # 變槳馬達電流的平均窗（手冊 Appendix D CDOvrCurr5s / 60s / 10m；以同時間常數的一階濾波近似）
 _PITCH_CURRENT_WINDOWS: Tuple[Tuple[str, float], ...] = (("5s", 5.0), ("60s", 60.0), ("10m", 600.0))
 # 延時比較的浮點容差（子步 dt 累加誤差）
@@ -731,13 +740,15 @@ class PlcProtection:
 
     # ── 物理層保護、操作員 ──────────────────────────────────────────────────
 
-    def note_protection_stop(self, cause: str, sim_time: float) -> List[int]:
+    def note_protection_stop(self, cause: str, sim_time: float, relay: Optional["RelayTrip"] = None) -> List[int]:
         """物理層既有保護要求停機時，補上對應事件碼。
 
         Args:
             cause: ``TurbinePhysicsModel`` 的停機原因（``overspeed_software`` / ``cut_out`` /
                 ``ride_through:lvrt_band1`` / ``grid_protection`` ...）。
             sim_time: 機組模擬時間（秒）。
+            relay: 要求停機的保護電驛動作（電網保護停機時；WMOM-20260505-27）。有給就依電驛的元件與段定事件碼，
+                沒給（舊的呼叫方式）依量測電壓分類。
 
         Returns:
             新產生的跳機碼（I 類不算）。
@@ -751,7 +762,7 @@ class PlcProtection:
                 self._cut_out_noted = True
                 self._emit(sim_time, "info", _CUT_OUT_CODE, None, None, source="protection")
             return []
-        codes = self._protection_codes(cause)
+        codes = self._protection_codes(cause, relay)
         new_codes = [c for c in codes if c not in self._protection_latched]
         for code in new_codes:
             self._protection_latched[code] = sim_time
@@ -765,7 +776,9 @@ class PlcProtection:
         self._pending_trip_codes.extend(new_codes)
         return new_codes
 
-    def _protection_codes(self, cause: str) -> List[int]:
+    def _protection_codes(self, cause: str, relay: Optional["RelayTrip"] = None) -> List[int]:
+        if relay is not None and (relay.function, relay.stage) in RELAY_TRIP_CODES:
+            return [RELAY_TRIP_CODES[(relay.function, relay.stage)], _CONVERTER_TRIP_REQUEST]
         if cause in _OVERSPEED_CODES:
             return [_OVERSPEED_CODES[cause]]
         if cause.startswith("ride_through:lvrt_band"):
@@ -773,7 +786,9 @@ class PlcProtection:
             band = int(cause.rsplit("band", 1)[1] or 1)
             return [481 if band <= 1 else 482, _CONVERTER_TRIP_REQUEST]
         if cause.startswith("ride_through:hvrt"):
-            return [475, _CONVERTER_TRIP_REQUEST]
+            # band 1 = 1.10–1.20 p.u. → high；band 2 > 1.20 p.u. → very high
+            band = int(cause.rsplit("band", 1)[1] or 1)
+            return [475 if band <= 1 else 476, _CONVERTER_TRIP_REQUEST]
         if cause in ("grid_protection", "grid_trip"):
             # 前一步的量測電壓（本步訊號尚未更新）；電網電壓變化慢，差一步不影響分類
             v_pu = self.signals.get("grid_voltage_pu", 1.0)

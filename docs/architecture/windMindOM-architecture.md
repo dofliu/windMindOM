@@ -41,7 +41,7 @@ flowchart TB
         Rep["reporting ✅<br/>月報 PDF・年度預算"]
         Know["knowledge 🟡 75%<br/>警報查 Z72 手冊"]
         Auth["auth ✅<br/>JWT + RBAC"]
-        Mon["monitoring ✅ / EPIC-DS 🟡<br/>14 台 Z72 物理模擬・121 tag<br/>PLC 保護層（315 碼）・23 故障 + 1 nuisance 情境・風場事件<br/>情境・標準答案・回放・OPC UA"]
+        Mon["monitoring ✅ / EPIC-DS 🟡<br/>14 台 Z72 物理模擬・138 tag<br/>PLC 保護層（315 碼）・23 故障 + 1 nuisance 情境・風場事件<br/>情境・標準答案・回放・OPC UA"]
     end
 
     subgraph Data["💾 資料（SQLite WAL）與外部系統"]
@@ -145,7 +145,7 @@ graph LR
     end
     PLCP -->|跳機 / T1・T2 停機| Phy
     PLCP -->|PLC 事件| Ev["事件：警報・跳機・解除・復位"]
-    Sensor --> Out["121 個 SCADA tag"]
+    Sensor --> Out["138 個 SCADA tag"]
     PLCP -->|跳機碼| FE
 ```
 

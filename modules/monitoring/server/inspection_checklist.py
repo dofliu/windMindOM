@@ -45,9 +45,11 @@ CHECKLIST: Tuple[InspectionItem, ...] = (
                     "WCNV_CnvCabinTmp"),
                    ("converter_cooling_system",)),
     InspectionItem("transformer", "變壓器", "Transformer", ("WGDC_TrfCoreTmp",), ("transformer",)),
+    # 465（併網側過電流）與 489（電網頻率）的相關訊號是併網側電流與電網頻率（WMOM-20260505-26 / -27），清單的量測
+    # 不加它們（電流隨功率變、和同場比會多出誤報），事件碼直接歸在這一項
     InspectionItem("grid", "電網連接與併網量測", "Grid connection",
                    ("WCNV_VtgMsCnvGd1", "WCNV_VtgMsCnvGd2", "WCNV_VtgMsCnvGd3", "WCNV_CnvGnFrq"),
-                   ("grid_connection",)),
+                   ("grid_connection",), extra_codes=(465, 489)),
     InspectionItem("yaw", "偏航系統（煞車液壓）", "Yaw system (brake hydraulics)", ("WYAW_YwBrkHyPrs",),
                    ("yaw_brake_hydraulics",), extra_codes=(223,)),
     InspectionItem("nacelle_ventilation", "機艙通風與溫度", "Nacelle ventilation", ("WNAC_NacTmp", "WNAC_NacCabTmp"),

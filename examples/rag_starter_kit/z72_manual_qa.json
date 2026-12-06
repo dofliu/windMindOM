@@ -6936,6 +6936,148 @@
    "uncertain_zh": "手冊沒有變壓器溫度跳機的設定值或延時，模擬器用的 90 °C、5 s 無法由手冊確認；手冊沒說明是哪一台變壓器，也沒有變壓器冷卻的檢查步驟；手冊沒說 444 是否伴隨 021（模擬器不送）。Appendix C 對本碼的 Max #/hr 寫 1，但 11.3 說每個跳機的標準自動重啟設定為 0，現場實際值要看 Auto Restart Settings 畫面；手冊沒有說明本碼是否會造成轉換器 start blocking（9.10 只說「部分」轉換器跳機會）。原因與處置只寫 See [ABB]，ABB ACS1000 手冊不在本文件內；手冊沒有明說這類事件由轉換器偵測，這是從 See [ABB] 與 6.8.1.5（以 CAN 監測轉換器資料）推論。"
   },
   {
+   "code": 465,
+   "level": "T1",
+   "text": "Overcurrent ARU",
+   "event_list_page": 125,
+   "review": "draft",
+   "relevant_sections": [
+    {
+     "section": "C",
+     "pages": [
+      104,
+      125
+     ],
+     "why_zh": "465 的條目（See [ABB]、T1、Max #/hr 1）與 T1 的定義。"
+    },
+    {
+     "section": "C",
+     "pages": [
+      105,
+      126
+     ],
+     "why_zh": "021 會與 400–700 範圍的跳機一起出現；Appendix C 另列各相的 ARU 過電流跳機 466–474 與 INU 過電流 449–454。"
+    },
+    {
+     "section": "9.8",
+     "pages": [
+      78,
+      79
+     ],
+     "why_zh": "手動開啟轉換器時會亮「ARU active」等指示燈，是手冊中唯一出現 ARU 的功能描述；並警告運轉中不得手動關轉換器。"
+    },
+    {
+     "section": "8.6",
+     "pages": [
+      65,
+      66
+     ],
+     "why_zh": "轉換器以電網電壓下垂（droop）控制無效功率，可設定標稱電網電壓與 static（%），細節見 [ABB]。"
+    },
+    {
+     "section": "8.3",
+     "pages": [
+      63
+     ],
+     "why_zh": "說明跳機後自動停機、每小時自動重啟上限、超過上限進 SHUTDOWN 與 TURBINE RESET 復位。"
+    },
+    {
+     "section": "9.10",
+     "pages": [
+      80
+     ],
+     "why_zh": "轉換器跳機可能造成 start blocking，事件消失後在 Converter Service Reset 畫面解除。"
+    },
+    {
+     "section": "10.2",
+     "pages": [
+      90
+     ],
+     "why_zh": "跳機 / 警報的標準排除程序：找到原因前不要復位。"
+    },
+    {
+     "section": "4.1",
+     "pages": [
+      9
+     ],
+     "why_zh": "轉換器相關作業的安全規定指向 [ABB]。"
+    }
+   ],
+   "answer_points": [
+    {
+     "kind": "meaning",
+     "point_zh": "465 為轉換器 ARU 的過電流跳機（不分相；466–474 是各相的 hardware / high / very high），Appendix C 的原因與處置欄都只寫 See [ABB]（ABB ACS1000 轉換器手冊）。",
+     "section": "C",
+     "page": 125,
+     "quote_en": "465 Overcurrent ARU See [ABB] See [ABB] T1 1"
+    },
+    {
+     "kind": "system_response",
+     "point_zh": "T1 表示控制系統判定為嚴重故障，用一般伺服控制系統（變槳 inverter）把機組停下來，不是電池緊急順槳。",
+     "section": "C",
+     "page": 104,
+     "quote_en": "T1: Turbine trip by normal servo control system. Th is an event that indicates a severe malfunction"
+    },
+    {
+     "kind": "related_function",
+     "point_zh": "ARU 是轉換器的一部分：手動開啟轉換器時，MCB closed、INU active、DC link charged、ARU active 指示燈會亮。",
+     "section": "9.8",
+     "page": 79,
+     "quote_en": "The following indicators should now lit: MCB closed , INU active, DC link charged, ARU active."
+    },
+    {
+     "kind": "related_function",
+     "point_zh": "轉換器依電網電壓下垂控制產生或吸收無效功率；標稱電網電壓與 static 可設定（細節見 [ABB]）。",
+     "section": "8.6",
+     "page": 65,
+     "quote_en": "Reactive power control is achieved based on grid voltage droop control."
+    },
+    {
+     "kind": "safety",
+     "point_zh": "永磁轉子持續激磁，轉換器關閉時 IGCT 承受高電壓、可能損壞；不得在運轉中手動關閉轉換器。",
+     "section": "9.8",
+     "page": 78,
+     "quote_en": "THE IGCT’S ARE EXPOSED TO HIGH VOLTAGES WHILE SWITCHED OFF. THIS CAN DESTROY IGCT’S !"
+    },
+    {
+     "kind": "actions",
+     "point_zh": "標準排除程序：原因未找到前不要復位故障；先辨識故障，再嘗試排除。",
+     "section": "10.2",
+     "page": 90,
+     "quote_en": "Do not reset the fault, unless the reason has been located ! • Identify the fault. • Try to rectify the fault."
+    },
+    {
+     "kind": "reset_restart",
+     "point_zh": "跳機條件在無人介入下消失時，機組可自動重啟，但同一跳機每小時次數達到上限就不再自動重啟；Appendix C 對 465 的 Max #/hr 為 1。",
+     "section": "C",
+     "page": 104,
+     "quote_en": "If the event disap pears without operator intervention, the turbine can restart automatically , unless a preset maximum number of identical trips / hour has been reached."
+    },
+    {
+     "kind": "reset_restart",
+     "point_zh": "進入 SHUTDOWN 後只能在 Local Operator Panel 按 TURBINE RESET 復位，用意是確保有人到現場調查。",
+     "section": "8.3",
+     "page": 63,
+     "quote_en": "Only by pressing the TURBINE RESET button on the Lo cal Operator Panel, the turbine can be reset. This will assure that somebody is at the turbine"
+    },
+    {
+     "kind": "reset_restart",
+     "point_zh": "部分轉換器跳機會讓轉換器進入 start blocking；造成 blocking 的事件消失後，可在 Zoom/Converter/Converter Service Reset 畫面按 RESET 解除。",
+     "section": "9.10",
+     "page": 80,
+     "quote_en": "If the event causing the start blocking has disappeared, it is possible to reset this start blocking condition by pressing the RESET button."
+    },
+    {
+     "kind": "safety",
+     "point_zh": "在轉換器上或與轉換器相關的作業，其安全規定在 ABB 手冊 [ABB]；開工前也須遵守第 4 章一般安全規定。",
+     "section": "4.1",
+     "page": 9,
+     "quote_en": "Safety instructions related to work on or with the power converter are found in [ABB]"
+    }
+   ],
+   "uncertain_zh": "手冊沒有展開 ARU 的縮寫，也沒有過電流的設定值、延時或動作特性（模擬器的併網點過電流電驛用反時限曲線、始動值 1.25 p.u. 是假設值）；模擬器把它當物理層保護跳機（physics-layer protection trip），手冊沒有說明此碼是電網電壓或轉換器內部所致，8.6 電網電壓控制與本碼的關聯是推論；手冊沒說 465 是否伴隨 021。另 3.1 寫併網電壓 3.5 kV、Appendix B 寫 22.8 kV，兩者量測點不明。Appendix C 對本碼的 Max #/hr 寫 1，但 11.3 說每個跳機的標準自動重啟設定為 0，現場實際值要看 Auto Restart Settings 畫面；手冊沒有說明本碼是否會造成轉換器 start blocking（9.10 只說「部分」轉換器跳機會）。原因與處置只寫 See [ABB]，ABB ACS1000 手冊不在本文件內；手冊沒有明說這類事件由轉換器偵測，這是從 See [ABB] 與 6.8.1.5（以 CAN 監測轉換器資料）推論。"
+  },
+  {
    "code": 475,
    "level": "T1",
    "text": "Overvoltage ARU phase R-S high",
@@ -7076,6 +7218,148 @@
     }
    ],
    "uncertain_zh": "手冊沒有展開 ARU 的縮寫，也沒有 R-S 相過電壓的設定值或延時；模擬器把它當物理層保護跳機（physics-layer protection trip），手冊沒有說明此碼是電網電壓或轉換器內部所致，8.6 電網電壓控制與本碼的關聯是推論；手冊沒說 475 是否伴隨 021。另 3.1 寫併網電壓 3.5 kV、Appendix B 寫 22.8 kV，兩者量測點不明。Appendix C 對本碼的 Max #/hr 寫 1，但 11.3 說每個跳機的標準自動重啟設定為 0，現場實際值要看 Auto Restart Settings 畫面；手冊沒有說明本碼是否會造成轉換器 start blocking（9.10 只說「部分」轉換器跳機會）。原因與處置只寫 See [ABB]，ABB ACS1000 手冊不在本文件內；手冊沒有明說這類事件由轉換器偵測，這是從 See [ABB] 與 6.8.1.5（以 CAN 監測轉換器資料）推論。"
+  },
+  {
+   "code": 476,
+   "level": "T1",
+   "text": "Overvoltage ARU phase R-S very high",
+   "event_list_page": 126,
+   "review": "draft",
+   "relevant_sections": [
+    {
+     "section": "C",
+     "pages": [
+      104,
+      126
+     ],
+     "why_zh": "476 的條目（See [ABB]、T1、Max #/hr 1）與 T1 的定義。"
+    },
+    {
+     "section": "C",
+     "pages": [
+      105,
+      126
+     ],
+     "why_zh": "021 會與 400–700 範圍的跳機一起出現；Appendix C 另列 high 段（475）與各相（S-T、T-R）的 ARU 過電壓跳機 477–480。"
+    },
+    {
+     "section": "9.8",
+     "pages": [
+      78,
+      79
+     ],
+     "why_zh": "手動開啟轉換器時會亮「ARU active」等指示燈，是手冊中唯一出現 ARU 的功能描述；並警告運轉中不得手動關轉換器。"
+    },
+    {
+     "section": "8.6",
+     "pages": [
+      65,
+      66
+     ],
+     "why_zh": "轉換器以電網電壓下垂（droop）控制無效功率，可設定標稱電網電壓與 static（%），細節見 [ABB]。"
+    },
+    {
+     "section": "8.3",
+     "pages": [
+      63
+     ],
+     "why_zh": "說明跳機後自動停機、每小時自動重啟上限、超過上限進 SHUTDOWN 與 TURBINE RESET 復位。"
+    },
+    {
+     "section": "9.10",
+     "pages": [
+      80
+     ],
+     "why_zh": "轉換器跳機可能造成 start blocking，事件消失後在 Converter Service Reset 畫面解除。"
+    },
+    {
+     "section": "10.2",
+     "pages": [
+      90
+     ],
+     "why_zh": "跳機 / 警報的標準排除程序：找到原因前不要復位。"
+    },
+    {
+     "section": "4.1",
+     "pages": [
+      9
+     ],
+     "why_zh": "轉換器相關作業的安全規定指向 [ABB]。"
+    }
+   ],
+   "answer_points": [
+    {
+     "kind": "meaning",
+     "point_zh": "476 為轉換器 ARU 的 R-S 相過電壓（very high）跳機，是 475（high）的更高一段；Appendix C 的原因與處置欄都只寫 See [ABB]（ABB ACS1000 轉換器手冊）。",
+     "section": "C",
+     "page": 126,
+     "quote_en": "476 Overvoltage ARU phase RLS very high See [ABB] See [ABB] T1 1"
+    },
+    {
+     "kind": "system_response",
+     "point_zh": "T1 表示控制系統判定為嚴重故障，用一般伺服控制系統（變槳 inverter）把機組停下來，不是電池緊急順槳。",
+     "section": "C",
+     "page": 104,
+     "quote_en": "T1: Turbine trip by normal servo control system. Th is an event that indicates a severe malfunction"
+    },
+    {
+     "kind": "related_function",
+     "point_zh": "ARU 是轉換器的一部分：手動開啟轉換器時，MCB closed、INU active、DC link charged、ARU active 指示燈會亮。",
+     "section": "9.8",
+     "page": 79,
+     "quote_en": "The following indicators should now lit: MCB closed , INU active, DC link charged, ARU active."
+    },
+    {
+     "kind": "related_function",
+     "point_zh": "轉換器依電網電壓下垂控制產生或吸收無效功率；標稱電網電壓與 static 可設定（細節見 [ABB]）。",
+     "section": "8.6",
+     "page": 65,
+     "quote_en": "Reactive power control is achieved based on grid voltage droop control."
+    },
+    {
+     "kind": "safety",
+     "point_zh": "永磁轉子持續激磁，轉換器關閉時 IGCT 承受高電壓、可能損壞；不得在運轉中手動關閉轉換器。",
+     "section": "9.8",
+     "page": 78,
+     "quote_en": "THE IGCT’S ARE EXPOSED TO HIGH VOLTAGES WHILE SWITCHED OFF. THIS CAN DESTROY IGCT’S !"
+    },
+    {
+     "kind": "actions",
+     "point_zh": "標準排除程序：原因未找到前不要復位故障；先辨識故障，再嘗試排除。",
+     "section": "10.2",
+     "page": 90,
+     "quote_en": "Do not reset the fault, unless the reason has been located ! • Identify the fault. • Try to rectify the fault."
+    },
+    {
+     "kind": "reset_restart",
+     "point_zh": "跳機條件在無人介入下消失時，機組可自動重啟，但同一跳機每小時次數達到上限就不再自動重啟；Appendix C 對 476 的 Max #/hr 為 1。",
+     "section": "C",
+     "page": 104,
+     "quote_en": "If the event disap pears without operator intervention, the turbine can restart automatically , unless a preset maximum number of identical trips / hour has been reached."
+    },
+    {
+     "kind": "reset_restart",
+     "point_zh": "進入 SHUTDOWN 後只能在 Local Operator Panel 按 TURBINE RESET 復位，用意是確保有人到現場調查。",
+     "section": "8.3",
+     "page": 63,
+     "quote_en": "Only by pressing the TURBINE RESET button on the Lo cal Operator Panel, the turbine can be reset. This will assure that somebody is at the turbine"
+    },
+    {
+     "kind": "reset_restart",
+     "point_zh": "部分轉換器跳機會讓轉換器進入 start blocking；造成 blocking 的事件消失後，可在 Zoom/Converter/Converter Service Reset 畫面按 RESET 解除。",
+     "section": "9.10",
+     "page": 80,
+     "quote_en": "If the event causing the start blocking has disappeared, it is possible to reset this start blocking condition by pressing the RESET button."
+    },
+    {
+     "kind": "safety",
+     "point_zh": "在轉換器上或與轉換器相關的作業，其安全規定在 ABB 手冊 [ABB]；開工前也須遵守第 4 章一般安全規定。",
+     "section": "4.1",
+     "page": 9,
+     "quote_en": "Safety instructions related to work on or with the power converter are found in [ABB]"
+    }
+   ],
+   "uncertain_zh": "手冊沒有展開 ARU 的縮寫，也沒有 R-S 相過電壓 high 與 very high 兩段各自的設定值或延時（模擬器的併網點過電壓電驛用 1.10 / 1.15 p.u. 兩段是假設值）；模擬器把它當物理層保護跳機（physics-layer protection trip），手冊沒有說明此碼是電網電壓或轉換器內部所致，8.6 電網電壓控制與本碼的關聯是推論；手冊沒說 476 是否伴隨 021。另 3.1 寫併網電壓 3.5 kV、Appendix B 寫 22.8 kV，兩者量測點不明。Appendix C 對本碼的 Max #/hr 寫 1，但 11.3 說每個跳機的標準自動重啟設定為 0，現場實際值要看 Auto Restart Settings 畫面；手冊沒有說明本碼是否會造成轉換器 start blocking（9.10 只說「部分」轉換器跳機會）。原因與處置只寫 See [ABB]，ABB ACS1000 手冊不在本文件內；手冊沒有明說這類事件由轉換器偵測，這是從 See [ABB] 與 6.8.1.5（以 CAN 監測轉換器資料）推論。"
   },
   {
    "code": 481,

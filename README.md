@@ -21,7 +21,7 @@
 
 | Module | 內容 | 狀態 |
 |---|---|---|
-| **monitoring** | 14 台 Z72 物理模擬（121 個 SCADA tag）、PLC 保護層（Z72 真實警報目錄 315 碼，設定值依手冊 Appendix D）、23 種故障情境（真故障 14〔含 1 種沒有警報〕、感測器故障 9）＋ nuisance 情境與風場事件（電網擾動、風向快速變化）；即時模擬 / 產生情境 / 調閱三種資料來源；WS 即時推播、Modbus TCP；EPIC-DS 的標準答案、資料包、WS 回放、OPC UA | ✅（EPIC-DS 進行中） |
+| **monitoring** | 14 台 Z72 物理模擬（138 個 SCADA tag）、PLC 保護層（Z72 真實警報目錄 315 碼，設定值依手冊 Appendix D）、23 種故障情境（真故障 14〔含 1 種沒有警報〕、感測器故障 9）＋ nuisance 情境與風場事件（電網擾動、風向快速變化）；即時模擬 / 產生情境 / 調閱三種資料來源；WS 即時推播、Modbus TCP；EPIC-DS 的標準答案、資料包、WS 回放、OPC UA | ✅（EPIC-DS 進行中） |
 | **workflow** | 工單狀態機 + 多階簽核 + 庫存 + 領料派工（雙寫交易模型） | ✅ M3–M4 |
 | **cost** | ECN 移植：K13 成本模型、LCOE、Monte Carlo、20 年變動，依風場切換資料集 | ✅ M2 |
 | **reporting** | 月報 PDF + 年度預算，KPI + HTML 預覽 | ✅ M4 |

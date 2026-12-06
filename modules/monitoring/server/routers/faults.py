@@ -12,7 +12,7 @@ from modules.auth.dependencies import require_authenticated, require_role
 from modules.auth.roles import Role
 from server import batch_state
 from server.batch_state import reject_during_batch
-from server.models import FaultInjectionRequest, FaultClearRequest
+from server.models import FaultInjectionRequest, FaultClearRequest, GearToothDefectRequest
 from simulator.bulk_events import BulkEvent
 from simulator.physics.fault_engine import TEST_PLANS, TestPlanStep
 from simulator.time_utils import iso_utc
@@ -134,6 +134,56 @@ async def clear_faults(req: FaultClearRequest):
 
 
 # ─── Test Plans ───────────────────────────────────────────────────────
+
+def _tooth_defect_row(turbine_id: str, model) -> dict:  # type: ignore[no-untyped-def]  # TurbinePhysicsModel
+    defect = model.drivetrain.tooth_defect
+    return {
+        "turbineId": turbine_id,
+        "stage": defect.stage, "tooth": defect.tooth, "severity": defect.severity, "mode": defect.mode,
+        "shaftOrder": round(model.drivetrain.tooth_defect_shaft_order(), 3),
+    }
+
+
+@router.get(
+    "/gear-tooth-defect",
+    # 單齒缺陷的嚴重度等於答案：只給主管
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
+)
+async def list_gear_tooth_defects():
+    """目前有單齒缺陷的機組（WMOM-20260505-28）。"""
+    b = get_broker()
+    if not b.simulator:
+        return []
+    return [_tooth_defect_row(tid, model) for tid, model in b.simulator.turbines.items()
+            if model.drivetrain.tooth_defect is not None]
+
+
+@router.put(
+    "/gear-tooth-defect",
+    dependencies=[Depends(reject_during_batch), Depends(require_role(Role.SUPERVISOR))],
+)
+async def set_gear_tooth_defect(req: GearToothDefectRequest):
+    """設定或清除一台機組的單齒缺陷（點蝕 → 剝落；WMOM-20260505-28）。
+
+    只對有齒輪箱的機型有作用——直驅的 Z72 回 409。這是模型層的狀態，不是故障情境：沒有標準答案、
+    不記故障紀錄、工單修不掉；``severity`` 0 清除。
+    """
+    b = get_broker()
+    if not b.simulator:
+        raise HTTPException(400, "Simulator not running")
+    model = b.simulator.turbines.get(req.turbineId)
+    if model is None:
+        raise HTTPException(404, f"Unknown turbine: {req.turbineId}")
+    if not model.drivetrain.is_geared:
+        raise HTTPException(409, "This turbine type is direct-drive: it has no gearbox")
+    try:
+        defect = model.drivetrain.set_tooth_defect(req.stage, req.tooth, req.severity)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if defect is None:
+        return {"status": "ok", "turbineId": req.turbineId, "cleared": True}
+    return {"status": "ok", "cleared": False, **_tooth_defect_row(req.turbineId, model)}
+
 
 @router.get(
     "/test-plans",

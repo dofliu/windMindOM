@@ -2296,6 +2296,32 @@ DEC-20261202-03：手冊 QA 答案檔給了學生，「找到的頁」可以照�
 - **守則**：故障情境的 `key_signals` 不能選 `GEARBOX_TAGS`；註冊表裡新增名稱像齒輪箱的 tag 要加進 `GEARBOX_TAGS` 或不對外（`test_every_gearbox_tag_is_flagged_and_never_a_key_signal`）。
 - **沒有動的**：`storage` / `models` 的 `gearbox_temp` 欄位（舊的管理端 API，填機艙溫度）與即時讀值的 `vibBandGear*`——管理端自己的介面，不給受測端；有齒輪箱的機型的「齒輪箱」分數讀的仍不是油溫。留到機型設定檔一起整理。
 
+## DEC-20261206-02 — 電網保護改由併網點的保護電驛判定（27 / 59 / 81 / 51）；事件碼只用 Z72 真實的 ARU 碼；電驛狀態不對外；SCADA tag 只補真實清單裡有的
+
+- **日期**：2026-12-06（WMOM-20260505-27、WMOM-20260505-26；劉老師 2026-12-06 指定做這三個 issue）
+- **問題**：電網保護原本是 `turbine_physics._check_grid_trip` 的兩個累加器——每步加一格，所以動作時間隨步長變（Live 1 s 與批次子步 5 s 不同），也沒有過電流、頻率變化率、主保護與後備的概念。issue -27 要四類保護電驛（51 / 27 / 59 / 81）與協調；issue -26 要 20–30 個新 tag（protection / cooling loop / converter internal / service-state），其中多數（三通閥位置、IGBT 接面溫度、觸發角、諧波失真、共模電壓、韌體版本……）真實的 Z72 PLC 沒有。
+- **決定**：
+  1. **保護電驛**：`simulator/physics/protection_relay.py`——27（欠壓兩段）、59（過壓兩段）、81U / 81O（頻率兩段）＋ 81R（頻率變化率）是定時限，51 是反時限（IEC 60255-151 的 SI / VI / EI / LTI 與 IEEE C37.112 的 MI / VI / EI，`t = TMS × (A / (M^p − 1) + B)`，圓盤式復歸）；另有饋線的後備 51B（始動值與 TMS 較大，和機組的 51 差一個協調時間間隔 ≥ 0.3 s）。累積的是**時間**，不是步數——動作時間和步長無關。每台機組一組（`TurbinePhysicsModel.relays`），取代原本的累加器；`ElectricalModel` 的 LVRT / HVRT 穿越判定不動。
+  2. **設定值**沿用原本累加器的門檻與延時（欠壓 0.87 / 0.81 p.u.、過壓 1.10 / 1.15 p.u.、頻率 ±1.0 / ±1.4 Hz，一段 4.5 s、二段 1.4 s，含每台機組原本的個體差），所以 dt＝1 s 時動作的時刻和原本一樣；批次（子步 5 s）比原本早最多一個子步。健康機組的輸出逐位元不變。
+  3. **事件碼只用警報目錄裡的真實碼**：27 一段 / 二段 → 481 / 482，59 → 475 / 476，81U / 81O / 81R → 489，51 / 51B → 465（Overcurrent ARU），都再加 021。原本用不到的 476（過壓 very high）與 465 現在會出現；手冊 QA 答案檔補這兩題。不自創「保護電驛」的碼。
+  4. **電驛只對連網中的機組要求停機**；電網異常期間擋起動（`relays.grid_abnormal`）。原本已停機的機組在電網異常時會被反覆要求停機、在 SHUTDOWN 與 NORMAL STOP 之間來回，這次一併修掉。
+  5. **電驛狀態不對外**：`WGDC_Rly27St` / `59St` / `81St` / `51St`、`WGDC_Rly51Trv`（51 的累積行程）、`WGDC_RlyTripCnt` 是模擬器內部量（真實 PLC 沒有、而且直接說出哪個保護在計時），進 `MODEL_INTERNAL_TAGS`，只給管理端。
+  6. **-26 的範圍縮成「真實 tag 清單（`z72_plc_tags.json`）裡有、模擬器有對應物理量的」**：變頻器狀態 `WCNV_CnvBrkClsd` / `CnvDClChrgd` / `CnvRdy2Strt` / `CnvPwrRed`、併網側三相電流 `WCNV_CurMsCnvGd1-3`、電網側頻率 `WCNV_CnvGdFrq`，共 8 個，全部進資料包（合約 1.7 → 1.8）。電網頻率原本在資料包裡看不到（`CnvGnFrq` 是發電機側），頻率事件的受測端沒有訊號可看——這次補上。issue 列的其他 tag 真實清單裡沒有，依「不自創」的方向不做；冷卻回路已有的真實 tag 都已經輸出。
+- **新感測器的亂數**：併網側電流與電網頻率的雜訊走自己的 `_grid_rng`；狀態 tag 是整數、不抽樣。
+- **守則**：電網保護的判定只在 `ProtectionRelaySet`；新增保護功能時事件碼要在警報目錄裡、要列進 `plc_protection.RELAY_TRIP_CODES` 與 `farm_events` 的 `event_codes`、手冊 QA 要有答案；電驛的狀態 tag 不對外。
+- **沒有做的**：接地故障（51N / 64）、相序 / 欠相、方向性元件、三相不平衡的故障電流（模型只有正序量）；`grid_protection_trip` 沒有另外登記成故障情境——電網擾動是風場事件（干擾），已經在 `farm_events`，不是機組的故障。
+
+## DEC-20261206-03 — 單齒缺陷（pitting / spalling）只做模型層與主管端點，不登記成故障情境
+
+- **日期**：2026-12-06（WMOM-20260505-28）
+- **問題**：issue 要 `gear_tooth_defect` 故障情境。但 Z72 是直驅、沒有齒輪箱；題庫、警報目錄、手冊都只支援 Z72，齒輪箱的欄位在資料包裡已註明不帶資訊（DEC-20261206-01）、`key_signals` 不能選它們。登記成故障情境的話，這個情境在 Z72 上沒有作用、沒有真實的事件碼、也沒有可以對外的重點訊號。
+- **決定**：只做物理與管理端的入口。
+  - `DrivetrainModel.set_tooth_defect(stage, tooth, severity)`（直驅丟 `ValueError`）：嚴重度 < 0.5 是 pitting、≥ 0.5 是 spalling；受損的齒每轉嚙合一次，所以特徵頻率＝受損齒輪所在軸的轉頻。
+  - `vibration_spectral`：GMF 兩側以那根軸的轉頻為間隔的邊帶升起（單齒缺陷的邊帶族平坦，和均勻磨耗的一階為主不同）、crest factor / kurtosis 升高、包絡譜在軸轉頻出現譜線；不加亂數抽樣，健康輸出逐位元不變。
+  - `GET` / `PUT /api/faults/gear-tooth-defect`（主管；`PUT` 掛 `reject_during_batch`；直驅機型回 409）。
+  - 3 個內部 tag `WDRV_TthDefSev`、`WVIB_GearEnvFreq`、`WVIB_GearEnvAmp` 進 `MODEL_INTERNAL_TAGS`，不對外。
+- **之後**：有齒輪箱的機型進來（機型設定檔 WMOM-20261202-03）、有那個機型的警報目錄時，再登記成故障情境並補標準答案欄位。
+
 ## DEC-{YYYYMMDD}-{NN} — 一句話描述
 
 **Date**: YYYY-MM-DD

@@ -542,7 +542,7 @@ def test_baseline_scores_on_the_starter_packs(tmp_path: Path) -> None:
     assert report.latency_median_s == 0.0
     # 健康負樣本（z72-starter-05）：全場一起跳的電網事件，第一台當故障、之後的判干擾；Pt100 接點鬆動當故障；
     # 偏航逾時的警報文字猜不到元件，第一台不出判斷（v1.5）
-    assert (report.nuisance_cases, report.nuisance_recognized, report.nuisance_misread_as_fault) == (12, 8, 3)
+    assert (report.nuisance_cases, report.nuisance_recognized, report.nuisance_misread_as_fault) == (11, 7, 3)
     assert (report.false_alarm_predictions, report.false_alarm_episodes, report.false_alarms_during_nuisance) == (4, 4, 4)
     missed = {(r.turbine_id, r.nuisance_cause) for r in report.nuisance_case_results if not r.recognized}
     assert missed == {("WT001", "grid_disturbance"), ("WT003", "loose_contact"), ("WT002", "wind_direction_change")}

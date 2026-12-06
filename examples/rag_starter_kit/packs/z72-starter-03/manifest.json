@@ -1,5 +1,5 @@
 {
- "contract_version": "1.7",
+ "contract_version": "1.8",
  "pack_id": "z72-starter-03",
  "turbine_model": "Z72",
  "turbines": [
@@ -59,25 +59,25 @@
  },
  "files": {
   "tag_dictionary.json": {
-   "sha256": "ea88ed6e4fda6743211f44845a7cad4b39edb97997ff33ec7f25e1119e0a1cd2",
-   "bytes": 38311
+   "sha256": "c3cafebfb952c13cb04134f98c9e2574249bda874e94cc561125e5933cc16945",
+   "bytes": 41104
   },
   "alarm_catalog.json": {
    "sha256": "e27aa37ff13d5630476e41ffd32a056c82daed24a9f47509ea7be89b8be4a19d",
    "bytes": 101937
   },
   "timeseries_raw.parquet": {
-   "sha256": "9e5900624ada5be5e6f937ca150e09c547b2b4b6858763e565eabe06441fd583",
-   "bytes": 1299700
+   "sha256": "a19ecaab0c1e8293220a0b1db6659e5ad1a3ff7d986ed59416eef39a2bf4e2db",
+   "bytes": 1398775
   },
   "stats_10min.parquet": {
-   "sha256": "d2de5812c9eccbc02aff34140454065cdd5fbe0af9164c7727bee79454736699",
-   "bytes": 366469
+   "sha256": "ab89634ea44ad155be150b737ac84cb4b5412fe86d84fea0d069ff431ea6d50a",
+   "bytes": 387507
   },
   "events.jsonl": {
    "sha256": "4c766c731e682691717c1e920cec25e99d3e8ef8e759a1251c9cda6ced18411a",
    "bytes": 89305
   }
  },
- "exported_at": "2026-12-06T14:32:08.020447Z"
+ "exported_at": "2026-12-06T15:25:32.694167Z"
 }
