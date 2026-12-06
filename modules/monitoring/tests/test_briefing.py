@@ -278,7 +278,7 @@ def test_related_signals_come_from_plc_logic_not_from_the_answer() -> None:
     # 手寫的對應只給「PLC 沒有訊號判定規則」的碼（物理層保護停機）：有規則的碼一律從規則來
     rule_codes = {rule.code for rule in build_rules(TurbineSpec())}
     assert not set(briefing.CODE_TAGS) & rule_codes, "有判定規則的碼不要手寫對應"
-    assert set(briefing.CODE_TAGS) == {351, 320, 475, 481, 482, 489}
+    assert set(briefing.CODE_TAGS) == {351, 320, 465, 475, 476, 481, 482, 489}
     import inspect
 
     source = inspect.getsource(briefing.build_fault_card) + inspect.getsource(briefing.related_tags)

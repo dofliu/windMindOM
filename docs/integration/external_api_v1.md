@@ -2,7 +2,7 @@
 
 > **版本**：1.2（2026-11-26；初版 1.0 是 WMOM-20261125-02，EPIC-SF 第 1 項，[DEC-20261126-01](../product/decision_log.md)；1.1 加 `raw_retention_days`、歷史延伸到半年，WMOM-20261125-03-c，[DEC-20261126-03](../product/decision_log.md)；1.2 加工單與出發前準備卡兩個端點，WMOM-20261125-05，[DEC-20261126-05](../product/decision_log.md)）
 > **對象**：要像外部監控一樣，向持續運轉的仿真風場取 SCADA 資料與警報的外部系統——例如 RAG 運維助理。
-> **資料格式**跟著 [資料介面合約 v1.7](rag_assistant_data_contract_v1.md)：讀值欄位、事件、10 分鐘統計與盲測版資料包、回放訊息是同一套。本文只規定端點、金鑰與翻頁方式。
+> **資料格式**跟著 [資料介面合約 v1.8](rag_assistant_data_contract_v1.md)：讀值欄位、事件、10 分鐘統計與盲測版資料包、回放訊息是同一套。本文只規定端點、金鑰與翻頁方式。
 
 ---
 
@@ -10,7 +10,7 @@
 
 給的是真實 SCADA 也看得到的東西：
 
-- 每台機組的讀值（105 個 tag，同資料包的欄位）。
+- 每台機組的讀值（113 個 tag，同資料包的欄位）。
 - 警報、跳機與運轉狀態轉換的事件（真實 Z72 警報碼）。
 - 目前成立的警報與鎖存中的跳機碼。
 - tag 字典、Z72 警報目錄、風場的固定資訊。
@@ -81,7 +81,7 @@ DELETE /api/auth/api-keys/{id}
 ```json
 {
   "api_version": "1.2",
-  "contract_version": "1.7",
+  "contract_version": "1.8",
   "server_time": "2026-11-25T17:29:02.606956Z",
   "live": true,
   "live_epoch": 0,

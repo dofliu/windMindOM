@@ -32,7 +32,7 @@
 | 警報目錄 | `shared/data/z72_alarm_catalog.json`、`shared/alarm_codes.py` | 資料 | 315 筆 | PLC、標準答案、準備卡、資料包、對外 API |
 | PLC 保護規則 | `plc_protection.py` 的 `build_rules` | 程式 | 72 條規則、49 個碼；另有 9 個碼由物理層保護停機、切出風速、操作員復位、A039 送出 | 準備卡的相關訊號、巡檢清單的歸屬、手冊 QA 的範圍都由它推出來 |
 | 保護設定值 | `TurbineSpec` 的 58 個欄位（`Z72_PLC_SETPOINT_FIELDS`） | 程式的預設值 | 58 個 | 四組機型參數共用 Z72 的值 |
-| SCADA tag | `scada_registry.py`；真實名稱清單 `shared/data/z72_plc_tags.json` | 程式＋資料 | 121 個 tag（50 個真實、71 個合成）；真實名稱 1811 個 | 物理輸出、資料包欄位、OPC UA 節點、Modbus、前端 |
+| SCADA tag | `scada_registry.py`；真實名稱清單 `shared/data/z72_plc_tags.json` | 程式＋資料 | 138 個 tag（58 個真實、80 個合成）；真實名稱 1811 個 | 物理輸出、資料包欄位、OPC UA 節點、Modbus、前端 |
 | 故障情境 | `fault_engine.py` 的 `FAULT_SCENARIOS` | 程式 | 24 個情境、37 個預期碼、36 個重點訊號、14 個元件 | 跳機後的鎖定、標準答案、成本、故障產生器 |
 | 故障的物理 | `turbine_physics._get_fault_physics`、`vibration_spectral.py` | 程式 | 以情境名稱分支：24＋10 處，照 Z72 的設定值校正 | — |
 | 準備卡的對應 | `briefing.py` 的 `SIGNAL_TAGS`、`CODE_TAGS`、偏航死區等 | 程式 | 43＋6 筆 | 故障出勤卡、例行巡檢卡 |

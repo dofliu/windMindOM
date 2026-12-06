@@ -25,6 +25,10 @@ from dataclasses import dataclass
 from typing import Dict, Optional, List
 
 
+# 單齒缺陷：嚴重度到這裡從點蝕變成剝落（和 drivetrain_model.TOOTH_SPALLING_SEVERITY 一致，測試會擋）
+_SPALLING_SEVERITY = 0.5
+
+
 @dataclass
 class AlarmThresholds:
     """振動頻帶警報門檻輸出 — ISO 10816 啟發"""
@@ -63,6 +67,9 @@ class VibrationBands:
     sideband_1_amp: float = 0.0  # mm/s — 1st order sideband amplitude (GMF ± 1×shaft)
     sideband_2_amp: float = 0.0  # mm/s — 2nd order sideband amplitude (GMF ± 2×shaft)
     sideband_ratio: float = 0.0  # sideband energy / GMF energy (0→healthy, >0.3→defect)
+    # Local tooth defect (WMOM-20260505-28): envelope-spectrum line at the damaged gear's shaft frequency
+    tooth_defect_freq: float = 0.0  # Hz — shaft frequency of the damaged gear (sideband spacing); 0 = none
+    gear_envelope_amp: float = 0.0  # mm/s — envelope (demodulated) amplitude of the once-per-rev impact
 
     def to_dict(self) -> Dict[str, float]:
         """Serialize all spectral band amplitudes and statistical indicators to a flat dict."""
@@ -181,6 +188,8 @@ class SpectralVibrationModel:
         imbalance_force_kn: float = 0.0,
         tooth_wear_index: float = 0.0,
         mesh_stiffness_ripple: float = 0.0,
+        tooth_defect_severity: float = 0.0,
+        tooth_defect_shaft_order: float = 0.0,
     ) -> VibrationBands:
         """Compute spectral vibration bands for current conditions.
 
@@ -193,6 +202,8 @@ class SpectralVibrationModel:
             dt: Timestep
             active_faults: List of active fault dicts with scenario_id and severity
             imbalance_force_kn: Centrifugal imbalance force from blade mass offsets
+            tooth_defect_severity: 單齒缺陷的嚴重度 0–1（點蝕 → 剝落；WMOM-20260505-28）。只對有齒輪箱的機型有作用
+            tooth_defect_shaft_order: 受損齒輪那支軸的轉速 ÷ 轉子轉速（邊帶的間隔＝這支軸的轉頻）
 
         Returns:
             VibrationBands with per-band amplitudes
@@ -289,6 +300,11 @@ class SpectralVibrationModel:
         bands.crest_factor = 3.0 + speed_ratio * 0.3 + self._rng.normal(0, 0.15)
         bands.kurtosis = 3.0 + speed_ratio * 0.2 + self._rng.normal(0, 0.10)
 
+        # ── Local tooth defect: pitting → spalling (WMOM-20260505-28) ──
+        defect = max(0.0, min(1.0, tooth_defect_severity)) if self._is_geared else 0.0
+        if defect > 0.0:
+            self._apply_tooth_defect(bands, defect, tooth_defect_shaft_order, rotor_speed_rpm, load_factor)
+
         # ── Fault-specific signatures ──
         if active_faults:
             self._apply_fault_signatures(bands, active_faults, speed_ratio, power_ratio, load_factor)
@@ -311,6 +327,7 @@ class SpectralVibrationModel:
         bands.bpfi_amp = self._smooth(self._prev.bpfi_amp, bands.bpfi_amp, alpha)
         bands.sideband_1_amp = self._smooth(self._prev.sideband_1_amp, bands.sideband_1_amp, alpha)
         bands.sideband_2_amp = self._smooth(self._prev.sideband_2_amp, bands.sideband_2_amp, alpha)
+        bands.gear_envelope_amp = self._smooth(self._prev.gear_envelope_amp, bands.gear_envelope_amp, alpha)
         # Recompute ratio after smoothing
         if self._is_geared and bands.gmf_freq > 0:
             gmf_amp = max(bands.band_gear_x, bands.band_gear_y)
@@ -513,6 +530,50 @@ class SpectralVibrationModel:
                 # Yaw brake pressure loss → yaw oscillation → broadband
                 bands.band_bb_x += 0.20 * sev * load_factor
                 bands.band_bb_y += 0.25 * sev * load_factor
+
+    @staticmethod
+    def tooth_defect_response(severity: float, load_factor: float) -> float:
+        """單齒缺陷的衝擊強度（0–1）：嚴重度與載荷的函數。
+
+        點蝕階段（嚴重度 < 0.5）坑還小、接觸線大多完好，衝擊隨嚴重度的平方長、而且要有載荷才打得出來——
+        基準附近幾乎看不到；剝落之後整塊齒面掉了，衝擊隨嚴重度線性快速上升。
+
+        Args:
+            severity: 0–1。
+            load_factor: 0–1（功率比與轉速比取大者）。
+
+        Returns:
+            衝擊強度 0–1。
+        """
+        sev = max(0.0, min(1.0, severity))
+        if sev < _SPALLING_SEVERITY:
+            growth = 0.25 * (sev / _SPALLING_SEVERITY) ** 2
+        else:
+            growth = 0.25 + 0.75 * (sev - _SPALLING_SEVERITY) / (1.0 - _SPALLING_SEVERITY)
+        return growth * (0.25 + 0.75 * max(0.0, min(1.0, load_factor)))
+
+    def _apply_tooth_defect(self, bands: VibrationBands, severity: float, shaft_order: float,
+                            rotor_speed_rpm: float, load_factor: float) -> None:
+        """單齒缺陷的頻譜特徵（Randall 2011 §6.4 的局部齒缺陷）。沒有亂數抽樣。
+
+        - 受損的齒每轉一圈進入嚙合一次：對 GMF 做調幅，邊帶間隔是那支軸的轉頻。局部缺陷的調變是窄脈衝，
+          邊帶一整族高度相近（均勻磨耗則是 1 階明顯大於 2 階）——2 階邊帶 ÷ 1 階邊帶趨近 1。
+        - GMF 本身只升一點（其餘的齒還是好的）。
+        - 衝擊激起結構共振：高頻帶上升，包絡解調後在軸轉頻出現譜線（``gear_envelope_amp``）。
+        - 時域是週期性衝擊：峰值因數與峭度升高。
+        """
+        impact = self.tooth_defect_response(severity, load_factor)
+        carrier = max(bands.band_gear_x, bands.band_gear_y)
+        bands.band_gear_x += 0.20 * impact * carrier
+        bands.band_gear_y += 0.16 * impact * carrier
+        bands.sideband_1_amp += 1.10 * impact * carrier
+        bands.sideband_2_amp += 0.95 * impact * carrier
+        bands.band_hf_x += 0.30 * impact
+        bands.band_hf_y += 0.24 * impact
+        bands.crest_factor += 4.5 * impact
+        bands.kurtosis += 7.0 * impact
+        bands.tooth_defect_freq = rotor_speed_rpm / 60.0 * max(0.0, shaft_order)
+        bands.gear_envelope_amp = 0.55 * impact
 
     @staticmethod
     def _smooth(prev: float, target: float, alpha: float) -> float:

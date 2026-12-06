@@ -178,14 +178,19 @@ for _blade in (1, 2, 3):
     for _suffix in ("current_5s", "current_60s", "current_10m", "i2t"):
         SIGNAL_TAGS[f"pitch{_blade}_{_suffix}"] = (f"WROT_PtMotCurBl{_blade}", f"WROT_PtAngValBl{_blade}")
 # 物理層保護停機補上的碼——PLC 沒有訊號判定規則，量測依警報目錄的事件文字：351 / 320 是超速，
-# 475 / 481 / 482 / 489 是電網電壓與頻率。有判定規則的碼不要寫在這裡（從規則來），測試會擋
+# 475 / 476 / 481 / 482 / 489 是電網電壓與頻率、465 是併網側過電流（併網點保護電驛的動作，WMOM-20260505-27）。
+# 頻率看電網側的 WCNV_CnvGdFrq（WMOM-20260505-26 加的真實 tag；原本列的 WCNV_CnvGnFrq 是發電機側的頻率，
+# 直驅機組上它跟著轉速走、看不到電網頻率）。有判定規則的碼不要寫在這裡（從規則來），測試會擋
+_GRID_VOLTAGE_TAGS: Tuple[str, ...] = ("WCNV_VtgMsCnvGd1", "WCNV_VtgMsCnvGd2", "WCNV_VtgMsCnvGd3", "WCNV_CnvGdFrq")
 CODE_TAGS: Dict[int, Tuple[str, ...]] = {
     351: ("WROT_RotSpd", "WGEN_GnSpd"),
     320: ("WROT_RotSpd", "WGEN_GnSpd"),
-    475: ("WCNV_VtgMsCnvGd1", "WCNV_VtgMsCnvGd2", "WCNV_VtgMsCnvGd3", "WCNV_CnvGnFrq"),
-    481: ("WCNV_VtgMsCnvGd1", "WCNV_VtgMsCnvGd2", "WCNV_VtgMsCnvGd3", "WCNV_CnvGnFrq"),
-    482: ("WCNV_VtgMsCnvGd1", "WCNV_VtgMsCnvGd2", "WCNV_VtgMsCnvGd3", "WCNV_CnvGnFrq"),
-    489: ("WCNV_CnvGnFrq", "WCNV_VtgMsCnvGd1"),
+    465: ("WCNV_CurMsCnvGd1", "WCNV_CurMsCnvGd2", "WCNV_CurMsCnvGd3", "WCNV_VtgMsCnvGd1"),
+    475: _GRID_VOLTAGE_TAGS,
+    476: _GRID_VOLTAGE_TAGS,
+    481: _GRID_VOLTAGE_TAGS,
+    482: _GRID_VOLTAGE_TAGS,
+    489: ("WCNV_CnvGdFrq", "WCNV_VtgMsCnvGd1"),
 }
 
 

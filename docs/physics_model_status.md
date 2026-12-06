@@ -352,8 +352,10 @@ Newly implemented:
 - torsion (LSS / HSS) and generator speed integrated with internal sub-steps of at most 1 s (WMOM-20261023-01): explicit Euler at the 5 s batch sub-step went unstable for the stiffer individuality draws and locked into a period-2 cycle (generator 0 / 60 rpm against a 22 rpm rotor); dt ≤ 1 s is bit-identical to before; the geared spec was worse (28–98 rpm oscillation at the default individuality, divergence to 1e72 at the stiff end), so batch data for the non-Z72 presets was unusable before this change
 - geared sync gate changed from a ±0.25 Hz synchronous window to a DFIG slip band (0.7–1.3 × grid frequency): the V90 preset at its 16.7 rpm rotor cap is 58.2 Hz against 60 Hz and could only sync while the old instability swung the speed through the window
 
+- single-tooth defect (WMOM-20260505-28, DEC-20261206-03): `DrivetrainModel.set_tooth_defect(stage, tooth, severity)` — pitting below severity 0.5, spalling above; the damaged tooth meshes once per revolution of its shaft, so `vibration_spectral` raises a flat family of GMF sidebands spaced at that shaft's rotation frequency, lifts crest factor / kurtosis, and adds an envelope-spectrum line at the shaft frequency (`WVIB_GearEnvFreq` / `WVIB_GearEnvAmp`, `WDRV_TthDefSev` — model-internal, not in packs). Geared presets only (the Z72 is direct drive: `set_tooth_defect` raises); injected through `PUT /api/faults/gear-tooth-defect`, not registered as a fault scenario until a geared turbine type has its own alarm catalogue
+
 Still missing:
-- per-tooth pitting/spalling frequency model (individual tooth defect)
+- tooth-root crack (stiffness drop without surface damage), multiple damaged teeth
 
 ### 2.3 Vibration Spectral Model
 File: `simulator/physics/vibration_spectral.py`
@@ -427,11 +429,12 @@ Implemented:
 - synthetic inertia response (virtual H constant, df/dt → power injection)
 - converter operating mode tracking (idle/starting/normal/freq_response/voltage_support/ride_through)
 - per-turbine individuality for droop sensitivity and reactive power bias
+- protection relays at the point of connection (WMOM-20260505-27, DEC-20261206-02, `simulator/physics/protection_relay.py`): ANSI 27 (two stages), 59 (two stages), 81U / 81O (two stages) + 81R (ROCOF) as definite-time elements, 51 as an inverse-time element (IEC 60255-151 SI / VI / EI / LTI and IEEE C37.112 MI / VI / EI, disc-emulating reset), plus a feeder backup 51B graded above the turbine's 51 (coordination interval ≥ 0.3 s). The relays accumulate time, not steps, so operating time no longer depends on the step size; they replace the two per-step accumulators in `turbine_physics` (same thresholds and delays, same per-turbine margins — identical at dt 1 s). A relay operation stops a connected turbine and raises the real Z72 ARU codes (481 / 482, 475 / 476, 489, 465, plus 021); restart is held while the grid is abnormal. Relay state tags (`WGDC_Rly*`) are model-internal. The LVRT / HVRT ride-through logic above is unchanged
 
 Still missing:
 - full reactive power dispatch curve by grid code
-- protection coordination relay model
 - detailed sub-transient behavior
+- earth-fault (51N / 64), phase-loss and directional relay elements; unbalanced fault currents (the model is positive-sequence only)
 
 ### 2.6 Wind Event Realism
 File: `simulator/physics/wind_field.py`
@@ -604,11 +607,9 @@ Implemented:
 - multi-turbine event comparison view with timeline, summary, and severity badges
 
 ### 3.5 Expanded SCADA Tag Set
-Not yet implemented:
-- deeper protection tags
-- deeper cooling loop tags
-- more converter internal tags
-- more service / maintenance state tags
+Partly implemented (WMOM-20260505-26, DEC-20261206-02): only tags that exist in the real Z72 PLC tag list (`shared/data/z72_plc_tags.json`) and that the simulator has a physical quantity for — converter state (`WCNV_CnvBrkClsd`, `CnvDClChrgd`, `CnvRdy2Strt`, `CnvPwrRed`), grid-side phase currents (`WCNV_CurMsCnvGd1-3`), grid-side frequency (`WCNV_CnvGdFrq`). Registry: 138 tags (58 real, 80 synthetic).
+
+Not implemented, on purpose: tags the real PLC does not have (3-way valve position, IGBT junction temperature, firing angle, harmonic distortion, common-mode voltage, firmware version…).
 
 ## 4. Suggested Next Priorities
 

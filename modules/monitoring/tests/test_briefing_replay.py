@@ -136,7 +136,7 @@ def test_answer_windows_follow_the_contract() -> None:
 
 def test_flags_on_the_disturbance_own_signals_are_not_false_escalations() -> None:
     names = {c.tag.id: c.name for c in sp.pack_columns()}
-    temp, freq, power = names["WGEN_GnBrgTmp1"], names["WCNV_CnvGnFrq"], names["WTUR_TotPwrAt"]
+    temp, freq, power = names["WGEN_GnBrgTmp1"], names["WCNV_CnvGdFrq"], names["WTUR_TotPwrAt"]
 
     def card(*flagged: str) -> dict:
         return {"signals": {"items": [{"name": n, "role": "primary", "deviation": "high"} for n in flagged]}}

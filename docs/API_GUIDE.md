@@ -413,6 +413,17 @@ requests.post("http://localhost:8100/api/faults/clear", json={
 > (with `turbineId` it also resets the turbine model; without, the engine clears the PLC's hourly
 > trip count and restart block on the next step).
 
+> **Single-tooth gear defect (WMOM-20260505-28).** `GET /api/faults/gear-tooth-defect` lists the defect on
+> each turbine; `PUT /api/faults/gear-tooth-defect` with `{"turbineId", "stage" (1–3, default 3),
+> "tooth" (default 0), "severity" (0–1; 0 clears)}` sets it (manager roles; rejected during a batch).
+> Geared turbine presets only — the Z72 is direct drive and returns 409. It is a physics hook, not a
+> fault scenario: no ground truth, no alarm codes, and the tags it drives are not in packs.
+
+> **Grid protection relays (WMOM-20260505-27).** Grid under/over-voltage, frequency and overcurrent trips
+> are decided by relay elements (27 / 59 / 81 / 51) and show up as the real Z72 codes 481 / 482, 475 /
+> 476, 489, 465 (+ 021). Relay state is in the admin readings only (`WGDC_Rly27St` / `59St` / `81St` /
+> `51St`, `WGDC_Rly51Trv`, `WGDC_RlyTripCnt`).
+
 > **Batch scenarios: observable events and ground truth (WMOM-20261021-04).** `POST
 > /api/config/simulation/generate-bulk` (and `POST /api/faults/test-plans/{plan_id}/run`) now record the
 > batch's observable events on the simulated timeline: PLC events (`source="plc"`, same format as live)

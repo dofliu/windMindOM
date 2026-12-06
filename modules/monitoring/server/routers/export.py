@@ -26,6 +26,8 @@ SCADA_CSV_COLUMNS = [
     "WCNV_CnvGnPwr", "WCNV_IGCTWtrCond", "WCNV_IGCTWtrPres1", "WCNV_IGCTWtrPres2", "WCNV_IGCTWtrTmp",
     "WCNV_ReactPwr", "WCNV_PwrFactor", "WCNV_AppPwr",
     "WCNV_FreqWattDerate", "WCNV_InertiaPwr", "WCNV_CnvMode", "WCNV_RtBand",
+    "WCNV_CnvBrkClsd", "WCNV_CnvDClChrgd", "WCNV_CnvRdy2Strt", "WCNV_CnvPwrRed",
+    "WCNV_CurMsCnvGd1", "WCNV_CurMsCnvGd2", "WCNV_CurMsCnvGd3", "WCNV_CnvGdFrq",
     "WGDC_TrfCoreTmp",
     "WMET_WSpeedNac", "WMET_WDirAbs", "WMET_TmpOutside",
     "WNAC_NacTmp", "WNAC_NacCabTmp", "WNAC_VibMsNacXDir", "WNAC_VibMsNacYDir",

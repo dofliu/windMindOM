@@ -101,6 +101,33 @@ class DrivetrainSpec:
         )
 
 
+@dataclass(frozen=True)
+class ToothDefect:
+    """單顆齒的局部缺陷（點蝕 pitting → 剝落 spalling；WMOM-20260505-28）。
+
+    和 ``tooth_wear_index``（整圈齒面均勻磨耗）不同：只有一顆齒受損，受損的齒每轉一圈進入嚙合一次，
+    在嚙合頻率（GMF）兩側產生間隔為「那支軸的轉頻」的邊帶，時域上是每轉一次的衝擊。
+
+    Attributes:
+        stage: 受損齒輪在第幾級的輸出軸上（1 起算；3 級齒輪箱的第 3 級＝高速軸小齒輪）。
+        tooth: 第幾顆齒（0 起算；只是標示，頻譜特徵和是哪一顆無關）。
+        severity: 0–1。約 0.5 以下是點蝕（齒面小坑，載荷低時幾乎看不到），以上是剝落（整塊齒面掉落）。
+    """
+
+    stage: int
+    tooth: int
+    severity: float
+
+    @property
+    def mode(self) -> str:
+        """``pitting`` 或 ``spalling``。"""
+        return "spalling" if self.severity >= TOOTH_SPALLING_SEVERITY else "pitting"
+
+
+# 嚴重度到這裡視為剝落
+TOOTH_SPALLING_SEVERITY = 0.5
+
+
 class DrivetrainModel:
     """
     Multi-stage drivetrain model with torsional dynamics and brake hydraulics.
@@ -154,6 +181,8 @@ class DrivetrainModel:
         ) if "gear_mesh_ripple_scale" in ind else 1.0
         # gmf_excitation output (kNm) — contributes to HSS torsion excitation
         self.gmf_excitation_knm = 0.0
+        # 單齒缺陷（WMOM-20260505-28）：和磨耗一樣是設備狀態，停機 / reset 不會消失
+        self._tooth_defect: Optional[ToothDefect] = None
 
     @property
     def generator_speed(self) -> float:
@@ -176,6 +205,57 @@ class DrivetrainModel:
         return self._tooth_wear_index
 
     @property
+    def tooth_defect(self) -> Optional[ToothDefect]:
+        """目前的單齒缺陷；沒有是 None。"""
+        return self._tooth_defect
+
+    @property
+    def tooth_defect_severity(self) -> float:
+        """單齒缺陷的嚴重度（0–1）；沒有缺陷或直驅是 0。"""
+        defect = self._tooth_defect   # 只讀一次：API 執行緒可能在這中間清掉它
+        return defect.severity if defect is not None and self.is_geared else 0.0
+
+    def set_tooth_defect(self, stage: int, tooth: int = 0, severity: float = 0.0) -> Optional[ToothDefect]:
+        """設定單齒缺陷。
+
+        Args:
+            stage: 受損齒輪在第幾級的輸出軸上（1 到齒輪級數）。
+            tooth: 第幾顆齒（0 起算；高速軸小齒輪要小於 ``hss_pinion_teeth``）。
+            severity: 0–1；0 等於清除。
+
+        Returns:
+            設定後的缺陷；嚴重度 0 回 None。
+
+        Raises:
+            ValueError: 直驅機型（沒有齒輪箱）、級數或齒號超出範圍、嚴重度不在 0–1。
+        """
+        if not self.is_geared:
+            raise ValueError("direct-drive drivetrain has no gearbox: no tooth defect to set")
+        stages = len(self.spec.gearbox_stages)
+        if not 1 <= stage <= stages:
+            raise ValueError(f"stage must be 1..{stages}")
+        if not 0.0 <= severity <= 1.0:
+            raise ValueError("severity must be within 0..1")
+        if tooth < 0 or (stage == stages and tooth >= self.spec.hss_pinion_teeth):
+            raise ValueError(f"tooth must be 0..{self.spec.hss_pinion_teeth - 1} on the high-speed pinion")
+        self._tooth_defect = ToothDefect(stage, tooth, severity) if severity > 0.0 else None
+        return self._tooth_defect
+
+    def clear_tooth_defect(self) -> None:
+        """清除單齒缺陷（換齒輪 / 大修）。"""
+        self._tooth_defect = None
+
+    def tooth_defect_shaft_order(self) -> float:
+        """受損齒輪那支軸的轉速 ÷ 轉子轉速（每轉子一圈受損的齒進入嚙合幾次）；沒有缺陷是 0。"""
+        defect = self._tooth_defect   # 只讀一次（同上）
+        if defect is None or not self.is_geared:
+            return 0.0
+        order = 1.0
+        for stage in self.spec.gearbox_stages[:defect.stage]:
+            order *= stage.ratio
+        return order
+
+    @property
     def mesh_stiffness_variation(self) -> float:
         """Current ΔK/K ripple amplitude at gear mesh frequency (0 if ungeared)."""
         if not self.is_geared:
@@ -186,6 +266,9 @@ class DrivetrainModel:
         s = self.spec
         envelope = max(0.0, 2.0 - s.contact_ratio)
         wear_gain = 1.0 + 3.0 * self._tooth_wear_index
+        # 單齒缺陷：受損的齒進入嚙合時局部剛度下降。平均到整圈的漣波只增加一點（主要特徵是每轉一次的
+        # 衝擊與邊帶，在頻譜振動模型裡）
+        wear_gain += 0.6 * self.tooth_defect_severity
         return s.mesh_stiffness_ripple_base * envelope * wear_gain * self._ripple_individuality
 
     def step(
@@ -459,3 +542,4 @@ class DrivetrainModel:
     def reset_wear(self):
         """Explicit reset for cumulative tooth wear (e.g. after gearbox overhaul)."""
         self._tooth_wear_index = 0.0
+        self._tooth_defect = None

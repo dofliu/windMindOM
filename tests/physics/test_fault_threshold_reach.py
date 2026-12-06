@@ -421,6 +421,24 @@ def test_pitch_motor_currents_have_their_own_rng_stream() -> None:
     assert differs
 
 
+def test_grid_side_measurements_have_their_own_rng_stream() -> None:
+    """併網側電流與電網頻率的雜訊走 ``_grid_rng``（WMOM-20260505-26）：換掉它只改變這四個 tag。"""
+    a = TurbinePhysicsModel(seed=5)
+    b = TurbinePhysicsModel(seed=5)
+    b._grid_rng = np.random.RandomState(999)
+    grid = TurbinePhysicsModel._GRID_SENSOR_TAGS
+    assert not grid & (TurbinePhysicsModel._AUX_SENSOR_TAGS | TurbinePhysicsModel._RTD_SENSOR_TAGS
+                       | TurbinePhysicsModel._EXT_SENSOR_TAGS)
+    differs = False
+    for i in range(300):
+        wind = 11.0 + (i % 40) * 0.05
+        oa = a.step(wind_speed=wind, wind_direction=180.0, ambient_temp=20.0, dt=1.0)
+        ob = b.step(wind_speed=wind, wind_direction=180.0, ambient_temp=20.0, dt=1.0)
+        assert {k: v for k, v in oa.items() if k not in grid} == {k: v for k, v in ob.items() if k not in grid}
+        differs = differs or any(oa[k] != ob[k] for k in grid)
+    assert differs
+
+
 def test_pitch_motor_fault_raises_only_blade_1_current_and_total_current_follows_load() -> None:
     """變槳驅動劣化只抬高葉片 1 的電流（固定多出一段），葉片角度與另外兩支不變；負載高時總電流較高。"""
     healthy, _ = _run(None, 0.0, 14.0, 25.0)

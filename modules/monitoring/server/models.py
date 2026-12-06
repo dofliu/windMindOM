@@ -216,6 +216,15 @@ class FaultClearRequest(BaseModel):
     scenarioId: Optional[str] = None
 
 
+class GearToothDefectRequest(BaseModel):
+    """單齒缺陷（WMOM-20260505-28）：只對有齒輪箱的機型有作用。severity 0＝清除。"""
+
+    turbineId: str
+    stage: int = Field(default=3, ge=1, le=3, description="受損齒輪在第幾級的輸出軸上（3＝高速軸小齒輪）")
+    tooth: int = Field(default=0, ge=0, description="第幾顆齒（0 起算）")
+    severity: float = Field(ge=0.0, le=1.0, description="0–1；約 0.5 以下是點蝕、以上是剝落")
+
+
 class AppConfig(BaseModel):
     dataSource: DataSourceConfig
     simulation: SimulationConfig

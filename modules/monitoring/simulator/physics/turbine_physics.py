@@ -27,6 +27,7 @@ from simulator.physics.electrical_model import ElectricalModel, ElectricalSpec
 from simulator.physics.vibration_spectral import SpectralVibrationModel
 from simulator.physics.fatigue_model import FatigueModel, FatigueSpec
 from simulator.physics.plc_protection import PlcProtection
+from simulator.physics.protection_relay import ProtectionRelaySet, RelaySettings, RelayTrip
 
 # 各葉片變槳的健康誤差（WMOM-20261021-12）：零點校正誤差 σ、伺服死區與編碼器雜訊；起動（狀態 5）/
 # 緊急順槳（狀態 7）的追蹤誤差較大，其餘狀態用小的值。健康機組葉片間差異須遠小於手冊的 1° 設定值
@@ -100,6 +101,10 @@ LOOSE_CONTACT_INTERVAL_S = (900.0, 2700.0)
 ANEMOMETER_SEIZE_SEVERITY = 0.8
 # 變槳直流馬達電流模型（WMOM-20261021-08-c，assumed）：通電時的基本電流、在額定推力下抵抗氣動扭矩的電流、
 # 每 °/s 變槳速度的電流。健康機組 10 分鐘平均遠低於手冊的 18 A（CDOvrCurr10m）
+# 算併網側電流時電壓的下限（p.u.）：電壓接近 0 時 S ÷ V 會發散
+_MIN_CURRENT_VOLTAGE_PU = 0.05
+# 直流鏈視為「已充電」的電壓（V）：發電時 1100 V，起動時從 900 V 充上來
+_DC_LINK_CHARGED_V = 1000.0
 _PITCH_MOTOR_IDLE_A = 2.0
 _PITCH_MOTOR_AERO_A = 7.0
 _PITCH_MOTOR_RATE_A = 1.2
@@ -440,6 +445,9 @@ class TurbinePhysicsModel:
         self._ext_rng = np.random.RandomState(None if seed is None else (seed + 15485863) % (2 ** 32))
         self._pitch_current_scale = [1.0 + float(self._ext_rng.uniform(-0.06, 0.06)) for _ in range(3)]
         self._conductivity_base = float(self._ext_rng.uniform(*_CONDUCTIVITY_BASE_US_CM))
+        # 併網側電流與頻率（WMOM-20260505-26）自己的 stream：三相的個體差在這裡抽，量測雜訊在 _apply_sensor_model
+        self._grid_rng = np.random.RandomState(None if seed is None else (seed + 32452843) % (2 ** 32))
+        self._grid_current_phase_scale = [1.0 + float(self._grid_rng.normal(0.0, 0.006)) for _ in range(3)]
         # 卡住的感測器（sensor_faults 的 hold 模式）：tag → (注入編號, 卡住時的讀值)
         self._held_sensor: Dict[str, Tuple[float, float]] = {}
 
@@ -591,8 +599,13 @@ class TurbinePhysicsModel:
         self._grid_local_phase = self._rng.uniform(0.0, math.tau)
         self._grid_voltage_ref = self.spec.nominal_voltage + self._individuality["grid_voltage_bias"] * self._volt_scale()
         self._grid_frequency_ref = self.spec.grid_frequency_nominal
-        self._grid_normal_trip_accum = 0.0
-        self._grid_emergency_trip_accum = 0.0
+        # 併網點的保護電驛（27 / 59 / 81 / 51，WMOM-20260505-27）：設定值帶這台機組的個體差；沒有亂數
+        self.relays = ProtectionRelaySet(
+            RelaySettings.for_turbine(
+                hz_margin=self._individuality["grid_trip_margin_hz"],
+                volt_margin_pu=self._individuality["grid_trip_margin_v"] / Z72_NOMINAL_VOLTAGE_V,
+                ride_through_scale=self._individuality["grid_ride_through_scale"]),
+            nominal_frequency_hz=self.spec.grid_frequency_nominal)
         # 葉片零點校正誤差（WMOM-20261021-12）：真實機組試車時把葉片間差異校到約 ±0.1–0.2°。原 σ 0.12°
         # 讓兩片相差可達 0.6°，加上追蹤誤差就碰到手冊的葉片差異設定值（5 s > 1° → T2 335–337），
         # 健康機組長時間會偶發誤跳。只改 σ、不改抽樣次數：主 _rng 序列不位移
@@ -642,13 +655,18 @@ class TurbinePhysicsModel:
             dt_spec = DrivetrainSpec.for_geared(overall_ratio=spec.gear_ratio)
         else:
             dt_spec = DrivetrainSpec.for_direct_drive()
+        tooth_defect = self.drivetrain.tooth_defect
         self.drivetrain = DrivetrainModel(spec=dt_spec, individuality=self._individuality)
+        if tooth_defect is not None and self.drivetrain.is_geared:   # 單齒缺陷是注入的狀態，換規格不等於換齒輪
+            stage = min(tooth_defect.stage, len(dt_spec.gearbox_stages))
+            self.drivetrain.set_tooth_defect(stage, tooth_defect.tooth, tooth_defect.severity)
         # 建構時依機型參數定的其他子模型也要跟著換（WMOM-20261202-01）。伺服器套用機型參數只走這裡：
         # 視在功率上限沒跟著換的話還是 Z72 的 2.3 MVA，3 MW 以上的機型變頻器過熱、跳 420 → 437 ＋ 021。
         # 只改數值、不重建物件：累積的疲勞損傷、振動的平滑狀態與各自的亂數都留著（Z72 重套同樣的規格時輸出不變）
         self.electrical.set_apparent_power_max(spec.rated_power_kw / 1000.0 * 1.15)
         self.vib_spectral.set_gear_ratio(spec.gear_ratio)
         self.fatigue.set_rating(spec.rated_power_kw, spec.rotor_diameter, spec.hub_height)
+        self.relays.set_nominal_frequency(spec.grid_frequency_nominal)
         plc_enabled = self.plc.enabled
         self.plc = PlcProtection(spec)
         self.plc.enabled = plc_enabled
@@ -703,7 +721,7 @@ class TurbinePhysicsModel:
             wind_speed * fault_physics["wind_scale"] * self._individuality["wind_sensor_scale"]
         )
         grid_derate = self._get_grid_derate()
-        grid_trip = self._check_grid_trip()
+        grid_trip = self._check_grid_trip(dt)
 
         self._update_state(effective_wind_speed, dt)
         is_producing = self.tur_state == 6
@@ -711,14 +729,18 @@ class TurbinePhysicsModel:
         is_normal_stop = self.tur_state == 9
         is_emergency_stop = self.tur_state == 7
 
-        if grid_trip == "emergency":
-            self.cmd_emergency_stop(cause="grid_trip")
+        # 電驛動作只對還連著電網的機組要求停機；已經停下來的機組由「電網異常不起動」擋著（_update_state），
+        # 不再每隔一個延時要求一次停機——那會讓停著的機組在 SHUTDOWN 與 NORMAL STOP 之間來回、事件流多出
+        # 一串狀態轉換
+        if grid_trip is not None and grid_trip.action == "emergency" and self.tur_state in (4, 5, 6, 8, 9):
+            self.operator_start_pending = False
+            self._request_stop("emergency", "grid_trip", relay=grid_trip)
             is_producing = self.tur_state == 6
             is_starting = self.tur_state in (4, 5)
             is_normal_stop = self.tur_state == 9
             is_emergency_stop = self.tur_state == 7
-        elif grid_trip == "normal":
-            self._request_stop("normal", "grid_protection")
+        elif grid_trip is not None and self.tur_state in (4, 5, 6, 8):
+            self._request_stop("normal", "grid_protection", relay=grid_trip)
 
         aero_rotor_speed = self.rotor_model.step(
             self.rotor_speed, effective_wind_speed, s.cut_in_speed,
@@ -927,6 +949,12 @@ class TurbinePhysicsModel:
             apparent_power_kva * 1000 / (gen_voltage * math.sqrt(3))
             if gen_voltage > 0 and apparent_power_kva > 0 else 0.0
         )
+        # 過電流電驛（51，後備）：主保護（電壓 / 頻率電驛、穿越曲線）這一步已經要求停機時不再判定
+        grid_current_pu = self._grid_current_pu(apparent_power_kva)
+        oc_trip = self.relays.step_current(grid_current_pu if not self._stop_requested else 0.0, dt, self._sim_time)
+        if oc_trip is not None and self.tur_state not in (7, 9, 1):
+            self.operator_start_pending = False
+            self._request_stop("emergency", "grid_trip", relay=oc_trip)
         if is_producing:
             cnv_dc_vtg = 1100.0
         elif is_starting:
@@ -1035,6 +1063,8 @@ class TurbinePhysicsModel:
             imbalance_force_kn=self._imbalance_force_kn,
             tooth_wear_index=self.drivetrain.tooth_wear_index,
             mesh_stiffness_ripple=self.drivetrain.mesh_stiffness_variation,
+            tooth_defect_severity=self.drivetrain.tooth_defect_severity,
+            tooth_defect_shaft_order=self.drivetrain.tooth_defect_shaft_order(),
         )
 
         # Vibration alarm thresholds (local feature)
@@ -1145,6 +1175,16 @@ class TurbinePhysicsModel:
         nac_vane_raw = (wind_direction + vane_bias_deg) % 360.0
 
         grid_ln_kv = self._grid_voltage_ref / math.sqrt(3.0) / 1000.0
+        # 併網側電流（A）：p.u. × 額定電流（變頻器視在功率上限 ÷ √3 ÷ 額定電壓）
+        rated_grid_current_a = (self.electrical.spec.apparent_power_max_mva * 1.0e6
+                                / (math.sqrt(3.0) * s.nominal_voltage) if s.nominal_voltage > 0.0 else 0.0)
+        grid_current_a = grid_current_pu * rated_grid_current_a
+        converter_on = self.tur_state in (4, 5, 6)
+        relay_out = self.relays.outputs()
+        start_blocked = (self._restart_inhibited() or self.relays.grid_abnormal or self.operator_stop
+                         or self.service_mode or self._storm_stop)
+        power_reduced = self.tur_state == 6 and (
+            grid_derate < 1.0 or elec_out["freq_watt_derate"] < 0.99 or self.curtailment_kw is not None)
 
         output: Dict[str, float] = {
             "WTUR_TurSt": float(self.tur_state),
@@ -1181,6 +1221,22 @@ class TurbinePhysicsModel:
             "WCNV_CnvGdPwrAt": round(cnv_gd_pwr, 2),
             "WCNV_CnvGnFrq": round(gen_freq, 3),
             "WCNV_CnvGnPwr": round(cnv_gn_pwr, 2),
+            # ── 變頻器 / 併網側狀態（WMOM-20260505-26，真實 tag）──
+            "WCNV_CnvBrkClsd": 1.0 if converter_on else 0.0,
+            "WCNV_CnvDClChrgd": 1.0 if cnv_dc_vtg >= _DC_LINK_CHARGED_V else 0.0,
+            "WCNV_CnvRdy2Strt": 1.0 if self.tur_state in (1, 2, 3) and not start_blocked else 0.0,
+            "WCNV_CnvPwrRed": 1.0 if power_reduced else 0.0,
+            "WCNV_CurMsCnvGd1": round(grid_current_a * self._grid_current_phase_scale[0], 2),
+            "WCNV_CurMsCnvGd2": round(grid_current_a * self._grid_current_phase_scale[1], 2),
+            "WCNV_CurMsCnvGd3": round(grid_current_a * self._grid_current_phase_scale[2], 2),
+            "WCNV_CnvGdFrq": round(self._grid_frequency_ref, 4),
+            # ── 保護電驛狀態（WMOM-20260505-27，模擬器內部）──
+            "WGDC_Rly27St": float(relay_out.status_27),
+            "WGDC_Rly59St": float(relay_out.status_59),
+            "WGDC_Rly81St": float(relay_out.status_81),
+            "WGDC_Rly51St": float(relay_out.status_51),
+            "WGDC_Rly51Trv": relay_out.oc_travel_pct,
+            "WGDC_RlyTripCnt": float(relay_out.trip_count),
             "WCNV_IGCTWtrCond": round(max(0.0, igct_cond), 3),
             "WCNV_IGCTWtrPres1": round(igct_pres1, 2),
             "WCNV_IGCTWtrPres2": round(igct_pres2, 2),
@@ -1218,6 +1274,10 @@ class TurbinePhysicsModel:
             # ── Drivetrain tags ──
             "WDRV_GbxOilTmp": round(self.drivetrain.oil_temperature, 2),
             "WDRV_GbxToothWear": round(self.drivetrain.tooth_wear_index * 100.0, 3),
+            # 單齒缺陷（WMOM-20260505-28；只有齒輪箱機型有值，模擬器內部）
+            "WDRV_TthDefSev": round(self.drivetrain.tooth_defect_severity * 100.0, 2),
+            "WVIB_GearEnvFreq": round(vib_bands.tooth_defect_freq, 3),
+            "WVIB_GearEnvAmp": round(vib_bands.gear_envelope_amp, 4),
             # ── Electrical response tags ──
             "WCNV_ReactPwr": round(reactive_power_kvar, 2),
             "WCNV_PwrFactor": round(power_factor, 4),
@@ -1402,7 +1462,8 @@ class TurbinePhysicsModel:
         # 從 "plc:<碼>" 蓋成內部機制名稱
         if self.maintenance_lock and self.lock_blocks_restart and st in (4, 5, 6, 8) and not self._stop_requested:
             self._request_stop("normal", "maintenance_lock")
-        inhibit = self._restart_inhibited()
+        # 電壓 / 頻率電驛始動中（電網還沒回到正常範圍）不起動
+        inhibit = self._restart_inhibited() or self.relays.grid_abnormal
         # 暴風停機走正常停機（事件 201 是 I 類資訊事件，不是跳機）；已有停機要求時不改寫原因
         if self._storm_stop and st in (4, 5, 6, 8) and not self._stop_requested:
             self._request_stop("normal", "cut_out")
@@ -1586,8 +1647,7 @@ class TurbinePhysicsModel:
         self._grid_frequency = 0.0
         self._sync_progress = 0.0
         self._drivetrain_twist = 0.0
-        self._grid_normal_trip_accum = 0.0
-        self._grid_emergency_trip_accum = 0.0
+        self.relays.reset()
         self.fault_modifiers.clear()
         self.drivetrain.reset()
         if self.tur_state in (3, 7, 8, 9):
@@ -1664,8 +1724,7 @@ class TurbinePhysicsModel:
         self._grid_local_phase = self._rng.uniform(0.0, math.tau)
         self._grid_voltage_ref = self.spec.nominal_voltage
         self._grid_frequency_ref = self.spec.grid_frequency_nominal
-        self._grid_normal_trip_accum = 0.0
-        self._grid_emergency_trip_accum = 0.0
+        self.relays.reset()
         self.operator_stop = False
         self.service_mode = False
         self.operator_start_pending = False
@@ -1706,7 +1765,7 @@ class TurbinePhysicsModel:
         if state in (7, 9):
             self._restart_block_timer = max(self._restart_block_timer, 20.0 if state == 7 else 10.0)
 
-    def _request_stop(self, mode: str, cause: Optional[str] = None):
+    def _request_stop(self, mode: str, cause: Optional[str] = None, relay: Optional[RelayTrip] = None):
         cause = cause or mode
         if self._stop_requested and self._stop_mode == "emergency" and mode != "emergency":
             # A pending emergency stop is never downgraded by a later normal request
@@ -1715,7 +1774,7 @@ class TurbinePhysicsModel:
         if not self._stop_requested or cause != self._shutdown_cause:
             # Existing physics protections (overspeed, LVRT / grid, cut-out) get their
             # Z72 event code; other causes are ignored by the PLC.
-            self.plc.note_protection_stop(cause, self._sim_time)
+            self.plc.note_protection_stop(cause, self._sim_time, relay=relay)
         self._stop_requested = True
         self._stop_mode = mode
         self._shutdown_cause = cause
@@ -1759,51 +1818,30 @@ class TurbinePhysicsModel:
         volt_scale = 1.0 if volt_pct_dev < 0.03 else max(0.68, 1.0 - (volt_pct_dev - 0.03) * 3.5 * sensitivity)
         return min(freq_scale, volt_scale)
 
-    def _check_grid_trip(self) -> Optional[str]:
-        freq = self._grid_frequency_ref
-        volt = self._grid_voltage_ref
-        hz_margin = self._individuality["grid_trip_margin_hz"]
-        volt_margin = self._individuality["grid_trip_margin_v"] * self._volt_scale()
-        nom_freq = self.spec.grid_frequency_nominal
-        nom_volt = self.spec.nominal_voltage
+    def _check_grid_trip(self, dt: float) -> Optional[RelayTrip]:
+        """併網點的電壓 / 頻率電驛（27 / 59 / 81）推進一步。
 
-        # Grid protection limits relative to nominal (works for 50Hz/690V and 60Hz/3500V)
-        severe_limit = (
-            freq < nom_freq - 1.4 + hz_margin        # e.g. 60 Hz → < 58.6 Hz
-            or freq > nom_freq + 1.4 - hz_margin      # e.g. 60 Hz → > 61.4 Hz
-            or volt < nom_volt * 0.81 + volt_margin    # e.g. 3500V → < 2835V
-            or volt > nom_volt * 1.15 - volt_margin    # e.g. 3500V → > 4025V
-        )
-        normal_limit = (
-            freq < nom_freq - 1.0 + hz_margin
-            or freq > nom_freq + 1.0 - hz_margin
-            or volt < nom_volt * 0.87 + volt_margin
-            or volt > nom_volt * 1.10 - volt_margin
-        )
+        原本這裡是兩個「每步加一格」的累加器（一般 / 嚴重限值），動作時間跟著步長變；改成以秒計時的電驛
+        （WMOM-20260505-27）。步長 1 秒時動作的時刻和原本一樣。
 
-        severe_tau = max(0.6, 1.4 / max(0.65, self._individuality["grid_ride_through_scale"]))
-        normal_tau = max(1.5, 4.5 / max(0.65, self._individuality["grid_ride_through_scale"]))
-        decay_normal = 0.55
-        decay_severe = 0.45
+        Args:
+            dt: 步長（秒）。
 
-        if severe_limit:
-            self._grid_emergency_trip_accum += 1.0 / severe_tau
-        else:
-            self._grid_emergency_trip_accum = max(0.0, self._grid_emergency_trip_accum - decay_severe)
+        Returns:
+            這一步動作的電驛；沒有動作回 None。
+        """
+        nominal = self.spec.nominal_voltage
+        voltage_pu = self._grid_voltage_ref / nominal if nominal > 0.0 else 1.0
+        return self.relays.step_grid(voltage_pu, self._grid_frequency_ref, dt, self._sim_time)
 
-        if normal_limit:
-            self._grid_normal_trip_accum += 1.0 / normal_tau
-        else:
-            self._grid_normal_trip_accum = max(0.0, self._grid_normal_trip_accum - decay_normal)
-
-        if self._grid_emergency_trip_accum >= 1.0:
-            self._grid_emergency_trip_accum = 0.0
-            self._grid_normal_trip_accum = 0.0
-            return "emergency"
-        if self._grid_normal_trip_accum >= 1.0:
-            self._grid_normal_trip_accum = 0.0
-            return "normal"
-        return None
+    def _grid_current_pu(self, apparent_power_kva: float) -> float:
+        """併網側電流（p.u.，以變頻器的視在功率上限與額定電壓為基準）：S ÷ V。"""
+        base_kva = self.electrical.spec.apparent_power_max_mva * 1000.0
+        nominal = self.spec.nominal_voltage
+        if base_kva <= 0.0 or nominal <= 0.0 or apparent_power_kva <= 0.0:
+            return 0.0
+        voltage_pu = max(_MIN_CURRENT_VOLTAGE_PU, self._grid_voltage_ref / nominal)
+        return apparent_power_kva / base_kva / voltage_pu
 
     # Sensors whose noise comes from self._aux_rng (see __init__)
     _AUX_SENSOR_TAGS = frozenset({
@@ -1815,6 +1853,8 @@ class TurbinePhysicsModel:
     _RTD_SENSOR_TAGS = frozenset({"WGEN_GnStaTmp2", "WGEN_GnBrgTmp2"})
     # Pitch motor currents (WMOM-20261021-08-c): noise from self._ext_rng
     _EXT_SENSOR_TAGS = frozenset({"WROT_PtMotCurBl1", "WROT_PtMotCurBl2", "WROT_PtMotCurBl3"})
+    # Grid-side currents and frequency (WMOM-20260505-26): noise from self._grid_rng
+    _GRID_SENSOR_TAGS = frozenset({"WCNV_CurMsCnvGd1", "WCNV_CurMsCnvGd2", "WCNV_CurMsCnvGd3", "WCNV_CnvGdFrq"})
 
     def _apply_sensor_faults(self, output: Dict[str, float],
                              sensor_faults: Dict[str, Tuple[str, float]]) -> Dict[str, float]:
@@ -1902,6 +1942,9 @@ class TurbinePhysicsModel:
                          "WROT_RotLckd", "WROT_SrvcBrkAct", "WROT_LckngPnPos",
                          "WSRV_SrvOn", "WSRV_ManualOverride", "WSRV_LockoutState",
                          "MBUS_Contact2", "WYAW_YwBrkSealsLeak",
+                         # Converter states (WMOM-20260505-26) and protection relay states (-27)
+                         "WCNV_CnvBrkClsd", "WCNV_CnvDClChrgd", "WCNV_CnvRdy2Strt", "WCNV_CnvPwrRed",
+                         "WGDC_Rly27St", "WGDC_Rly59St", "WGDC_Rly81St", "WGDC_Rly51St", "WGDC_RlyTripCnt",
                          # Vibration alarm levels (discrete integers)
                          "WVIB_Alarm1p", "WVIB_Alarm3p", "WVIB_AlarmGear",
                          "WVIB_AlarmHf", "WVIB_AlarmBb",
@@ -1914,12 +1957,14 @@ class TurbinePhysicsModel:
                              "WLOD_DelTwrFa", "WLOD_DelTwrSs",
                              "WLOD_DelBldFlap", "WLOD_DelBldEdge",
                              "WVIB_Thresh1pWarn", "WVIB_Thresh1pAlrm",
-                             "WLOD_RulHours"}
+                             "WLOD_RulHours", "WGDC_Rly51Trv",
+                             "WDRV_TthDefSev", "WVIB_GearEnvFreq", "WVIB_GearEnvAmp"}
         sensorized: Dict[str, float] = {}
         for tag, value in output.items():
             rng = (self._rtd_rng if tag in self._RTD_SENSOR_TAGS
                    else self._aux_rng if tag in self._AUX_SENSOR_TAGS
-                   else self._ext_rng if tag in self._EXT_SENSOR_TAGS else self._rng)
+                   else self._ext_rng if tag in self._EXT_SENSOR_TAGS
+                   else self._grid_rng if tag in self._GRID_SENSOR_TAGS else self._rng)
             if tag in _integer_tags:
                 # round(inf/nan) → OverflowError；非有限值歸零（WMOM-20260718-10）。
                 sensorized[tag] = round(value) if math.isfinite(value) else 0
@@ -1971,6 +2016,10 @@ class TurbinePhysicsModel:
         # so the main stream stays aligned
         if tag == "WCNV_IGCTWtrCond":
             return {"noise": 0.004, "drift": 0.00005, "bias_limit": 0.02, "resolution": 0.001, "stuck_prob": 0.0, "min": 0.0, "max": 20.0}
+        if tag == "WCNV_CnvGdFrq":
+            return {"noise": 0.004, "drift": 0.00005, "bias_limit": 0.01, "resolution": 0.001, "stuck_prob": 0.0, "min": 0.0, "max": 70.0}
+        if tag.startswith("WCNV_CurMsCnvGd"):
+            return {"noise": 0.6, "drift": 0.005, "bias_limit": 2.0, "resolution": 0.1, "stuck_prob": 0.00005, "min": 0.0, "max": 5000.0}
         if tag.startswith("WROT_PtMotCur"):
             return {"noise": 0.25, "drift": 0.002, "bias_limit": 0.4, "resolution": 0.1, "stuck_prob": 0.00005, "min": 0.0, "max": 60.0}
         # Electrical response tags — small noise, no stuck

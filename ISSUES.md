@@ -20,7 +20,7 @@
 | done | 190 |
 | **total** | **200** |
 
-最後更新：2026-12-06（**WMOM-20260505-25 done**：機組詳情頁「載荷 / 疲勞」分頁加上疲勞警報時間軸：塔架 / 葉片的警報等級什麼時候變的、前後等級、當時估的剩餘壽命，新的在前；新端點 `GET /api/turbines/{id}/fatigue-alarms`（任何登入者，只給管理端）、`query_events` 多一個 `event_type` 篩選。母 issue 的 Part A / B / C 與時間軸都做了；各頻帶的 A–D 區門檻曲線與 crest / kurtosis 趨勢沒做（後端只給 1P 的門檻）。open 6 / in_progress 2 / deferred 2 / done 190 = 200。詳見 `work-logs/2026-12/2026-12-06-fatigue-alarm-timeline.md`）。
+最後更新：2026-12-06（**WMOM-20260505-27 / -26 / -28 done**（DEC-20261206-02 / -03）：電網保護改由併網點的保護電驛判定（27 / 59 / 81 / 51＋後備 51B，動作時間和步長無關，事件碼用真實的 ARU 碼，多了 465 / 476）；資料包多 8 個真實 tag（變頻器狀態、併網側電流、電網頻率），合約 1.8；單齒缺陷只做模型層與主管端點。前次：**WMOM-20260505-25 done**：機組詳情頁「載荷 / 疲勞」分頁加上疲勞警報時間軸：塔架 / 葉片的警報等級什麼時候變的、前後等級、當時估的剩餘壽命，新的在前；新端點 `GET /api/turbines/{id}/fatigue-alarms`（任何登入者，只給管理端）、`query_events` 多一個 `event_type` 篩選。母 issue 的 Part A / B / C 與時間軸都做了；各頻帶的 A–D 區門檻曲線與 crest / kurtosis 趨勢沒做（後端只給 1P 的門檻）。open 6 / in_progress 2 / deferred 2 / done 190 = 200。詳見 `work-logs/2026-12/2026-12-06-fatigue-alarm-timeline.md`）。
 
 前次最後更新：2026-12-06（**WMOM-20261202-02 done**（DEC-20261206-01）：Z72 是直驅、沒有齒輪箱：資料包 / 回放 / OPC UA / 對外 API 的 8 個齒輪箱欄位留著（刪欄位要升合約主版本），tag 字典的 `note` 與 OPC UA 節點的說明註明不帶資訊、下一個主版本拿掉；前端機組詳情頁在直驅機型不顯示齒輪箱的健康分數、齒輪嚙合頻帶、GMF 與邊帶。範例資料包重建（讀值逐欄相同）。open 7 / in_progress 2 / deferred 2 / done 189 = 200。詳見 `work-logs/2026-12/2026-12-06-gearbox-tags.md`）。
 
@@ -6407,7 +6407,7 @@ Depends on: WMOM-20260509-03；Blocks: WMOM-20260509-08
 
 ### WMOM-20260505-26 — SCADA tag 深度擴充（protection / cooling loop / converter internal / service-state）
 
-- **Status**: open
+- **Status**: done（2026-12-06，DEC-20261206-02：範圍縮成真實 Z72 tag 清單裡有的 8 個——變頻器狀態 4 個、併網側電流 3 個、電網頻率；真實 PLC 沒有的 tag 不自創。合約 1.8。work-log `2026-12-06-relays-tags-tooth-defect.md`）
 - **Milestone**: M3 後續 / M5 RAG 之前必須做
 - **Priority**: medium（P1 — M5 RAG 警報多樣性的素材庫）
 - **Estimate**: 3-5 工作天（可拆 4 個 sub-issue 分批）
@@ -6502,7 +6502,7 @@ Depends on: WMOM-20260509-03；Blocks: WMOM-20260509-08
 
 ### WMOM-20260505-27 — 保護電驛協調模型（51 / 27 / 59 / 81）
 
-- **Status**: open
+- **Status**: done（2026-12-06，DEC-20261206-02：`protection_relay.py` 的 27 / 59 / 81 / 51＋後備 51B，取代原本的累加器；事件碼用真實的 ARU 碼 481 / 482 / 475 / 476 / 489 / 465；電驛狀態 tag 不對外；`grid_protection_trip` 不另外登記成故障情境——電網擾動是風場事件）
 - **Milestone**: M3 後續 / 也可 park 到 M5 後
 - **Priority**: medium-low（P2 — academic paper 章節價值高，demo 直接價值中等）
 - **Estimate**: 1-2 週
@@ -6532,7 +6532,7 @@ Depends on: WMOM-20260509-03；Blocks: WMOM-20260509-08
 
 ### WMOM-20260505-28 — 單齒 pitting / spalling defect signature
 
-- **Status**: open
+- **Status**: done（2026-12-06，DEC-20261206-03：模型層＋`PUT /api/faults/gear-tooth-defect`，只對有齒輪箱的機型；Z72 是直驅，不登記成故障情境，等機型設定檔 WMOM-20261202-03）
 - **Milestone**: park 到 M5 後（學術強化用）
 - **Priority**: low（P2 — paper value 高，商業 demo value 低）
 - **Estimate**: 1 工作週

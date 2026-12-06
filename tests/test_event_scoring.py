@@ -373,8 +373,8 @@ def test_baseline_only_reads_the_event_list(se: ModuleType, kit: Dict[str, Modul
     report = se.score_events(questions, answers, components, manual=se.load_manual_qa(MANUAL_QA),
                              ground_truths=truths, invalid=invalid)
     manual = report.manual
-    assert invalid == [] and report.unknown_events == [] and report.questions == report.answered == 64
-    assert manual.questions == 64 and manual.only_event_list == 64 and manual.no_passages == 0
+    assert invalid == [] and report.unknown_events == [] and report.questions == report.answered == 62
+    assert manual.questions == 62 and manual.only_event_list == 62 and manual.no_passages == 0
     assert manual.beyond_coverage == 0.0 and manual.precision == 1.0 and manual.mrr == 1.0
     assert 0.1 < manual.point_coverage < 0.4 and manual.required_complete_rate < 0.2
     assert manual.kind_coverage["meaning"] == 1.0 and manual.kind_coverage["safety"] == 0.0

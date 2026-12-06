@@ -70,8 +70,9 @@ FARM_EVENT_KINDS: Dict[str, FarmEventKind] = {
         id="grid_voltage_dip",
         nuisance_cause="grid_disturbance",
         origin="external_grid",
-        # 欠壓（481 / 482）＋ 變頻器跳機要求（021）；過壓（475）在電壓恢復的暫態也可能出現
-        event_codes=(481, 482, 475, 21),
+        # 欠壓（481 / 482）＋ 變頻器跳機要求（021）；過壓（475 / 476）在電壓恢復的暫態也可能出現；電壓驟降的
+        # 瞬間功率還沒降下來，併網側電流升高，主保護沒先動作時由過電流電驛接手（465，WMOM-20260505-27）
+        event_codes=(481, 482, 475, 476, 465, 21),
         key_signals=("WCNV_VtgMsCnvGd1", "WCNV_VtgMsCnvGd2", "WCNV_VtgMsCnvGd3"),
         difficulty="easy",
         magnitude_unit="p.u.（電網電壓，額定 = 1.0）",
@@ -98,7 +99,8 @@ FARM_EVENT_KINDS: Dict[str, FarmEventKind] = {
         nuisance_cause="grid_disturbance",
         origin="external_grid",
         event_codes=(489, 21),
-        key_signals=("WCNV_CnvGnFrq",),
+        # 電網側的頻率（WMOM-20260505-26 加的真實 tag）；發電機側的 WCNV_CnvGnFrq 在直驅機組上看不到電網頻率
+        key_signals=("WCNV_CnvGdFrq",),
         difficulty="easy",
         magnitude_unit="Hz（相對額定頻率的偏移，可正可負）",
         magnitude_range=(-3.0, 3.0),

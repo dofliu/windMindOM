@@ -906,7 +906,7 @@ accelerated 模式 stop() 響應性收尾（PR #158 merged）；session #1：WMO
   **Part A（RUL 倒數 + 疲勞警報 badge + 累積損傷比例）已於 2026-09-28 完成
   （`WMOM-20260505-25-a`）**；剩 SpectralAlarmPanel（5-band 頻譜）/
   BearingDiagPanel（BPFO/BPFI）/ RUL 觸發時間軸
-- [ ] WMOM-20260505-26/27/28 — SCADA tag 擴充 / 保護電驛協調 / 單齒 defect signature
+- [x] WMOM-20260505-26/27/28 — SCADA tag 擴充 / 保護電驛協調 / 單齒 defect signature（2026-12-06 done，範圍有縮，DEC-20261206-02 / -03）
 
 ---
 
