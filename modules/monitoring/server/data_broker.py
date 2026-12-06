@@ -1434,7 +1434,8 @@ class DataBroker:
     def get_history_events(self, turbine_id: Optional[str] = None, start: Optional[str] = None,
                            end: Optional[str] = None, limit: int = 500,
                            session_id: Optional[int] = None,
-                           source: Optional[str] = None) -> List[dict]:
+                           source: Optional[str] = None,
+                           event_type: Optional[str] = None) -> List[dict]:
         """Query stored history events (faults, grid, operator actions) with optional filters.
 
         ``session_id`` / ``source``：只回該 session / 該來源的事件（情境調閱用，WMOM-20261021-04）。
@@ -1443,7 +1444,8 @@ class DataBroker:
         """
         return self.storage.query_events(turbine_id, start, end, limit,
                                          session_id=session_id, source=source,
-                                         exclude_scenario_sessions=session_id is None)
+                                         exclude_scenario_sessions=session_id is None,
+                                         event_type=event_type)
 
     def record_event(self, event_type: str, source: str, title: str,
                      turbine_id: Optional[str] = None, detail: Optional[str] = None,

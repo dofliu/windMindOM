@@ -796,12 +796,97 @@ const SubsystemSection: React.FC<{
   );
 };
 
+/** `GET /api/turbines/:id/fatigue-alarms` 的一筆：疲勞警報等級的一次變化。 */
+interface FatigueAlarmChange {
+  timestamp: string;
+  component: 'tower' | 'blade';
+  fromLevel: number;
+  toLevel: number;
+  rulHours: number | null;
+}
+
+/** 事件時間（風場時鐘，UTC）→ `YYYY-MM-DD HH:mm`；格式不對就原樣顯示。 */
+const formatEventTime = (ts: string): string =>
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(ts) ? `${ts.slice(0, 10)} ${ts.slice(11, 16)}` : ts;
+
+/**
+ * 疲勞警報的觸發時間軸（WMOM-20260505-25）：這台機組的塔架 / 葉片疲勞警報等級什麼時候變的、
+ * 當時估的剩餘壽命。資料來自歷史事件（`event_type="fatigue"`），新的在前。
+ *
+ * `turbineApiId` 沒給（情境掛載中：畫面上是情境的資料，歷史事件是即時風場的）時不讀、顯示說明。
+ * 目前的等級一變就重讀一次，新的那筆才會出現。
+ */
+const FatigueAlarmTimeline: React.FC<{
+  turbineApiId?: string;
+  towerLevel: number | undefined;
+  bladeLevel: number | undefined;
+  tr: (en: string, zh: string) => string;
+}> = ({ turbineApiId, towerLevel, bladeLevel, tr }) => {
+  const { C } = useTheme();
+  const [changes, setChanges] = useState<FatigueAlarmChange[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!turbineApiId) return undefined;
+    let cancelled = false;
+    authFetch(`${API_BASE}/api/turbines/${turbineApiId}/fatigue-alarms?limit=20`)
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((body: { events?: unknown }) => {
+        if (cancelled) return;
+        setChanges(Array.isArray(body?.events) ? (body.events as FatigueAlarmChange[]) : []);
+        setFailed(false);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [turbineApiId, towerLevel, bladeLevel]);
+
+  const note = (text: string) => <div style={{ fontSize: 12, color: C.sub, padding: '6px 0' }}>{text}</div>;
+  let body: React.ReactNode;
+  if (!turbineApiId) {
+    body = note(tr('Not available while a scenario is mounted.', '情境掛載中不顯示（紀錄屬於即時風場）。'));
+  } else if (failed && changes === null) {
+    body = note(tr('Could not load the alarm history.', '讀不到警報紀錄。'));
+  } else if (changes === null) {
+    body = note(tr('Loading…', '讀取中…'));
+  } else if (changes.length === 0) {
+    body = note(tr('No fatigue alarm changes recorded.', '還沒有疲勞警報的紀錄。'));
+  } else {
+    body = changes.map((c, i) => {
+      const from = fatigueAlarmInfo(c.fromLevel);
+      const to = fatigueAlarmInfo(c.toLevel);
+      const part = c.component === 'tower' ? tr('Tower', '塔架') : tr('Blade', '葉片');
+      return (
+        <DataRow
+          key={`${c.timestamp}-${c.component}-${i}`}
+          label={formatEventTime(c.timestamp)}
+          value={
+            <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <span>{`${part} ${tr(from.en, from.zh)} →`}</span>
+              <StatusPill tone={to.tone}>{tr(to.en, to.zh)}</StatusPill>
+              <span style={{ color: C.sub, fontWeight: 400 }}>
+                {`RUL ${formatRul(c.rulHours ?? undefined, tr)}`}
+              </span>
+            </span>
+          }
+        />
+      );
+    });
+  }
+  return <SubsystemSection title={tr('Fatigue Alarm Timeline', '疲勞警報時間軸')}>{body}</SubsystemSection>;
+};
+
 const SubsystemDetailCard: React.FC<{
   t: TurbineData;
   tr: (en: string, zh: string) => string;
   /** 機型有沒有齒輪箱；直驅（Z72）時齒輪嚙合頻帶與齒輪診斷不顯示。 */
   hasGearbox: boolean;
-}> = ({ t, tr, hasGearbox }) => {
+  /** 即時風場裡這台機組的 API ID；情境掛載中不給（疲勞警報時間軸不讀即時風場的紀錄）。 */
+  turbineApiId?: string;
+}> = ({ t, tr, hasGearbox, turbineApiId }) => {
   const { C } = useTheme();
   const [tab, setTab] = useState<DetailTab>('overview');
 
@@ -1023,6 +1108,12 @@ const SubsystemDetailCard: React.FC<{
                 alert={rulHours != null && rulHours >= 0 && rulHours < 720}
               />
             </SubsystemSection>
+            <FatigueAlarmTimeline
+              turbineApiId={turbineApiId}
+              towerLevel={t.scadaTags?.WLOD_AlmTwr}
+              bladeLevel={t.scadaTags?.WLOD_AlmBld}
+              tr={tr}
+            />
           </div>
         );
       }
@@ -1603,7 +1694,12 @@ const TurbineDetail: React.FC<TurbineDetailProps> = ({
             </div>
           </Card>
 
-          <SubsystemDetailCard t={turbine} tr={tr} hasGearbox={hasGearbox} />
+          <SubsystemDetailCard
+            t={turbine}
+            tr={tr}
+            hasGearbox={hasGearbox}
+            turbineApiId={mounted ? undefined : turbineApiId}
+          />
 
           {/* 四通道即時趨勢（降級到最下方；發電量/風速已在頂端主圖 + hero 數字呈現） */}
           <LiveTrendsCard t={turbine} tr={tr} />

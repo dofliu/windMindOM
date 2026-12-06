@@ -132,8 +132,19 @@ interface ControlStatus {
 let specGearRatio = 1;
 const GEARED_RATIO = 104.5;
 
+/**
+ * `GET /api/turbines/:id/fatigue-alarms` 回的內容（WMOM-20260505-25 的時間軸）。
+ * `null`＝回 500。`beforeEach` 會設回空的紀錄。
+ */
+let fatigueAlarms: unknown[] | null = [];
+
 function stubFetch(status: ControlStatus = {}): ReturnType<typeof vi.fn> {
   const spy = vi.fn((url: string) => {
+    if (typeof url === 'string' && url.includes('/fatigue-alarms')) {
+      return fatigueAlarms === null
+        ? Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) })
+        : Promise.resolve({ ok: true, json: () => Promise.resolve({ turbineId: 'WT001', events: fatigueAlarms }) });
+    }
     if (typeof url === 'string' && url.endsWith('/api/config/turbine-spec')) {
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ gear_ratio: specGearRatio }) });
     }
@@ -198,6 +209,7 @@ async function renderDetail(
 
 beforeEach(() => {
   specGearRatio = 1;
+  fatigueAlarms = [];
   stubFetch();
   mockAnalyze.mockReset();
   mockAnalyze.mockResolvedValue('診斷結果：建議檢查 NDE 側軸承潤滑。');
@@ -610,6 +622,92 @@ describe('TurbineDetail — 子系統健康與明細', () => {
     await renderDetail({ lang: 'en' });
     expect(screen.getByRole('button', { name: 'Overview' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Load/Fatigue' })).toBeInTheDocument();
+  });
+});
+
+// ─── 載荷/疲勞 tab：疲勞警報時間軸（WMOM-20260505-25）──────────────────────
+
+describe('TurbineDetail — Load/Fatigue tab 疲勞警報時間軸', () => {
+  const openFatigue = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '載荷/疲勞' }));
+    });
+  };
+
+  it('列出等級變化：時間、部位、前後等級、當時的 RUL，新的在前', async () => {
+    fatigueAlarms = [
+      { timestamp: '2026-03-02T05:30:00.000000+00:00', component: 'tower', fromLevel: 1, toLevel: 2, rulHours: 4000 },
+      { timestamp: '2026-03-01T22:10:00.000000+00:00', component: 'blade', fromLevel: 0, toLevel: 1, rulHours: null },
+    ];
+    const spy = stubFetch();
+    await renderDetail({ turbine: makeTurbine({ id: 3 }) });
+    await openFatigue();
+    const first = (await screen.findByText('2026-03-02 05:30')).closest('div') as HTMLElement;
+    expect(within(first).getByText('塔架 注意 →')).toBeInTheDocument();
+    expect(within(first).getByText('警告')).toBeInTheDocument();
+    expect(within(first).getByText('RUL 5月 16天')).toBeInTheDocument();
+    const second = screen.getByText('2026-03-01 22:10').closest('div') as HTMLElement;
+    expect(within(second).getByText('葉片 正常 →')).toBeInTheDocument();
+    expect(within(second).getByText('注意')).toBeInTheDocument();
+    expect(within(second).getByText('RUL —')).toBeInTheDocument();
+    const rows = screen.getAllByText(/^2026-03-0\d \d\d:\d\d$/).map(n => n.textContent);
+    expect(rows).toEqual(['2026-03-02 05:30', '2026-03-01 22:10']);
+    expect(spy.mock.calls.some(c => String(c[0]).includes('/api/turbines/WT003/fatigue-alarms'))).toBe(true);
+  });
+
+  it('沒有紀錄 → 顯示說明，不多出警報 badge', async () => {
+    await renderDetail({ turbine: makeTurbine({}) });
+    await openFatigue();
+    expect(await screen.findByText('還沒有疲勞警報的紀錄。')).toBeInTheDocument();
+    expect(screen.getAllByText('正常')).toHaveLength(2);
+  });
+
+  it('讀取失敗 → 顯示讀不到，不拋錯', async () => {
+    fatigueAlarms = null;
+    stubFetch();
+    await renderDetail({ turbine: makeTurbine({}) });
+    await openFatigue();
+    expect(await screen.findByText('讀不到警報紀錄。')).toBeInTheDocument();
+  });
+
+  it('目前的警報等級變了 → 重讀一次紀錄', async () => {
+    const spy = stubFetch();
+    const calls = () => spy.mock.calls.filter(c => String(c[0]).includes('/fatigue-alarms')).length;
+    const { rerender } = await renderDetail({ turbine: makeTurbine({ scadaTags: { WLOD_AlmTwr: 0 } }) });
+    await openFatigue();
+    await waitFor(() => expect(calls()).toBe(1));
+    await act(async () => {
+      rerender(
+        <ThemeProvider>
+          <ScenarioMountProvider initialMounted={null}>
+            <TurbineDetail turbine={makeTurbine({ scadaTags: { WLOD_AlmTwr: 1 } })} onBack={() => {}} onDispatch={() => {}} />
+          </ScenarioMountProvider>
+        </ThemeProvider>,
+      );
+    });
+    await waitFor(() => expect(calls()).toBe(2));
+  });
+
+  it('情境掛載中 → 不讀即時風場的紀錄，顯示說明', async () => {
+    const spy = stubFetch();
+    await renderDetail({ mountedScenario: { id: 7, name: '颱風測試' } });
+    await openFatigue();
+    expect(screen.getByText('情境掛載中不顯示（紀錄屬於即時風場）。')).toBeInTheDocument();
+    expect(spy.mock.calls.some(c => String(c[0]).includes('/fatigue-alarms'))).toBe(false);
+  });
+
+  it('lang=en → 英文標籤', async () => {
+    fatigueAlarms = [
+      { timestamp: '2026-03-02T05:30:00.000000+00:00', component: 'blade', fromLevel: 2, toLevel: 3, rulHours: 100 },
+    ];
+    stubFetch();
+    await renderDetail({ turbine: makeTurbine({}), lang: 'en' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load/Fatigue' }));
+    });
+    expect(screen.getByText('Fatigue Alarm Timeline')).toBeInTheDocument();
+    const row = (await screen.findByText('2026-03-02 05:30')).closest('div') as HTMLElement;
+    expect(within(row).getByText('RUL 4d')).toBeInTheDocument();
   });
 });
 

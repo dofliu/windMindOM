@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 7 |
+| open | 6 |
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 189 |
+| done | 190 |
 | **total** | **200** |
 
-最後更新：2026-12-06（**WMOM-20261202-02 done**（DEC-20261206-01）：Z72 是直驅、沒有齒輪箱：資料包 / 回放 / OPC UA / 對外 API 的 8 個齒輪箱欄位留著（刪欄位要升合約主版本），tag 字典的 `note` 與 OPC UA 節點的說明註明不帶資訊、下一個主版本拿掉；前端機組詳情頁在直驅機型不顯示齒輪箱的健康分數、齒輪嚙合頻帶、GMF 與邊帶。範例資料包重建（讀值逐欄相同）。open 7 / in_progress 2 / deferred 2 / done 189 = 200。詳見 `work-logs/2026-12/2026-12-06-gearbox-tags.md`）。
+最後更新：2026-12-06（**WMOM-20260505-25 done**：機組詳情頁「載荷 / 疲勞」分頁加上疲勞警報時間軸：塔架 / 葉片的警報等級什麼時候變的、前後等級、當時估的剩餘壽命，新的在前；新端點 `GET /api/turbines/{id}/fatigue-alarms`（任何登入者，只給管理端）、`query_events` 多一個 `event_type` 篩選。母 issue 的 Part A / B / C 與時間軸都做了；各頻帶的 A–D 區門檻曲線與 crest / kurtosis 趨勢沒做（後端只給 1P 的門檻）。open 6 / in_progress 2 / deferred 2 / done 190 = 200。詳見 `work-logs/2026-12/2026-12-06-fatigue-alarm-timeline.md`）。
+
+前次最後更新：2026-12-06（**WMOM-20261202-02 done**（DEC-20261206-01）：Z72 是直驅、沒有齒輪箱：資料包 / 回放 / OPC UA / 對外 API 的 8 個齒輪箱欄位留著（刪欄位要升合約主版本），tag 字典的 `note` 與 OPC UA 節點的說明註明不帶資訊、下一個主版本拿掉；前端機組詳情頁在直驅機型不顯示齒輪箱的健康分數、齒輪嚙合頻帶、GMF 與邊帶。範例資料包重建（讀值逐欄相同）。open 7 / in_progress 2 / deferred 2 / done 189 = 200。詳見 `work-logs/2026-12/2026-12-06-gearbox-tags.md`）。
 
 前次最後更新：2026-12-06（**WMOM-20261202-05 done**：回答文字的評分用真的 API 跑過——`--self-check 3` 12/12 通過（12 次呼叫約 80 秒）；範例資料包的基準回答 26 份（64 題）要點答對率 19.6 %、依事件碼平均 20.8 %，沒有講錯、沒有評不出來的、沒有動用 fallback；不用快取重評一次，239 個要點的判定 237 個相同、答對率一樣；26 份輸入 90,451、輸出約 20,500–20,900 token，一份平均輸入約 3,480、輸出約 800；照 `claude-opus-5-5` 每百萬 token 輸入 4 美元、輸出 20 美元算，一份約 0.03 美元、100 份不同的回答約 3 美元。和人的判定對照另開 **WMOM-20261206-01**。open 8 / in_progress 2 / deferred 2 / done 188 = 200。詳見 `work-logs/2026-12/2026-12-06-llm-grading-live.md`）。
 
@@ -6178,8 +6180,12 @@ Depends on: WMOM-20260509-03；Blocks: WMOM-20260509-08
 
 ### WMOM-20260505-25 — Frontend：RUL 顯示 + 多 band alarm 視覺化（#57/#58 收尾）
 
-- **Status**: open（🟢 Part A 已完成，見下方 `WMOM-20260505-25-a`；`SpectralAlarmPanel`/
-  `BearingDiagPanel`/獨立 RUL 觸發時間軸仍待做）
+- **Status**: done（2026-12-06。Part A〔RUL、累積損傷、疲勞警報 badge，-25-a〕、Part B〔振動頻譜，-25-b〕、
+  Part C〔軸承 / 齒輪診斷，-25-c〕之後，剩下的 RUL 觸發時間軸這次補上：機組詳情頁「載荷 / 疲勞」分頁加上疲勞警報時間軸：塔架 / 葉片的警報等級什麼時候變的、前後等級、當時估的剩餘壽命，新的在前；新端點 `GET /api/turbines/{id}/fatigue-alarms`（任何登入者，只給管理端）、`query_events` 多一個 `event_type` 篩選；
+  情境掛載中不讀〔紀錄屬於即時風場〕；目前的等級一變就重讀。**沒做、不再留在這個 issue**：各頻帶的 A–D 區
+  門檻曲線與 crest / kurtosis 趨勢——後端只對外給 1P 的門檻，其餘在 `vibration_spectral.py` 內部，要做得先
+  把門檻放進 SCADA tag，需要時另開；獨立的三個 panel 元件檔沒有拆，照 Part A–C 就地放在 `TurbineDetail.tsx`。
+  畫面沒有在瀏覽器裡人工看過。紀錄 `work-logs/2026-12/2026-12-06-fatigue-alarm-timeline.md`）
 - **✅ 2026-10-06 劉老師核准 Part B/C 開工**（autonomous 可直接認領，一 session 一個 Part）：
   Part B = `SpectralAlarmPanel`（5-band 頻譜 + crest/kurtosis）、Part C = `BearingDiagPanel`
   （BPFO/BPFI + GMF sideband）；RUL 觸發時間軸可併入其一或另拆。

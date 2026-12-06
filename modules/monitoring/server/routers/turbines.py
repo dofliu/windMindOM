@@ -1,7 +1,7 @@
 import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Query
 from modules.auth.dependencies import require_authenticated
-from typing import Optional, List
+from typing import Dict, Optional, List
 from datetime import timedelta
 from server.models import TurbineReading, FarmStatus
 from simulator.time_utils import iso_utc, utc_now
@@ -171,6 +171,56 @@ async def get_turbine_history(
     rows = broker.get_history(turbine_id, start, end, limit)
     events = broker.get_history_events(turbine_id, start, end, min(limit, 1000))
     return {"turbineId": turbine_id, "count": len(rows), "data": rows, "events": events}
+
+
+# 疲勞警報事件的 payload 用中文記部位（data_broker 的 ``_record_fatigue_alarm_events``）
+_FATIGUE_COMPONENTS: Dict[str, str] = {"塔架": "tower", "葉片": "blade"}
+
+
+def fatigue_alarm_history(events: List[dict], turbine_id: str) -> List[Dict[str, object]]:
+    """歷史事件 → 這台機組的疲勞警報等級變化（新的在前）。
+
+    Args:
+        events: ``get_history_events(..., event_type="fatigue")`` 的結果（含風場層事件）。
+        turbine_id: 機組 ID。
+
+    Returns:
+        每筆：時間、部位（``tower`` / ``blade``）、前後等級（0–4）、當時的 RUL（小時；沒有估計值是 None）。
+        payload 不完整的事件略過。
+    """
+    out: List[Dict[str, object]] = []
+    for event in events:
+        payload = event.get("payload")
+        if event.get("turbine_id") != turbine_id or not isinstance(payload, dict):
+            continue
+        component = _FATIGUE_COMPONENTS.get(str(payload.get("component")))
+        from_level, to_level, rul = payload.get("fromLevel"), payload.get("toLevel"), payload.get("rulHours")
+        if component is None or not isinstance(from_level, int) or not isinstance(to_level, int):
+            continue
+        has_rul = isinstance(rul, (int, float)) and not isinstance(rul, bool) and rul >= 0
+        out.append({
+            "timestamp": event.get("timestamp"),
+            "component": component,
+            "fromLevel": from_level,
+            "toLevel": to_level,
+            "rulHours": float(rul) if has_rul else None,
+        })
+    return out
+
+
+@router.get(
+    "/{turbine_id}/fatigue-alarms",
+    # 和歷史頁同一個門檻：任何登入者。疲勞警報是模擬器內部量，只給管理端的畫面，不進對外 API。
+    dependencies=[Depends(require_authenticated())],
+)
+async def get_fatigue_alarm_history(
+    turbine_id: str,
+    limit: int = Query(20, ge=1, le=200),
+):
+    """這台機組的疲勞警報等級變化紀錄（新的在前；WMOM-20260505-25 的觸發時間軸）。"""
+    events = await asyncio.to_thread(
+        get_broker().get_history_events, turbine_id, None, None, limit, None, None, "fatigue")
+    return {"turbineId": turbine_id, "events": fatigue_alarm_history(events, turbine_id)}
 
 
 @router.get(
