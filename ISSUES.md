@@ -13,14 +13,20 @@
 
 | Status | Count |
 |--------|------|
-| open | 8 |
+| open | 6 |
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 187 |
-| **total** | **199** |
+| done | 190 |
+| **total** | **200** |
 
-最後更新：2026-12-03（**WMOM-20261126-11 done**（WAL 不縮，DEC-20261203-02）：保留期的刪除改成分批——每個交易每台機組各刪最舊的幾列、全部機組一起往前走、合計最多 2000 列；開風場 DB 的每條 connection 設 `journal_size_limit`＝64 MB；儲存統計多列 `wal_size_mb`。重現的 WAL 峰值 1108 MB → 6.4 MB。open 8 / in_progress 2 / deferred 2 / done 187 = 199。詳見 `work-logs/2026-12/2026-12-03-wal-size.md`）。
+最後更新：2026-12-06（**WMOM-20260505-25 done**：機組詳情頁「載荷 / 疲勞」分頁加上疲勞警報時間軸：塔架 / 葉片的警報等級什麼時候變的、前後等級、當時估的剩餘壽命，新的在前；新端點 `GET /api/turbines/{id}/fatigue-alarms`（任何登入者，只給管理端）、`query_events` 多一個 `event_type` 篩選。母 issue 的 Part A / B / C 與時間軸都做了；各頻帶的 A–D 區門檻曲線與 crest / kurtosis 趨勢沒做（後端只給 1P 的門檻）。open 6 / in_progress 2 / deferred 2 / done 190 = 200。詳見 `work-logs/2026-12/2026-12-06-fatigue-alarm-timeline.md`）。
+
+前次最後更新：2026-12-06（**WMOM-20261202-02 done**（DEC-20261206-01）：Z72 是直驅、沒有齒輪箱：資料包 / 回放 / OPC UA / 對外 API 的 8 個齒輪箱欄位留著（刪欄位要升合約主版本），tag 字典的 `note` 與 OPC UA 節點的說明註明不帶資訊、下一個主版本拿掉；前端機組詳情頁在直驅機型不顯示齒輪箱的健康分數、齒輪嚙合頻帶、GMF 與邊帶。範例資料包重建（讀值逐欄相同）。open 7 / in_progress 2 / deferred 2 / done 189 = 200。詳見 `work-logs/2026-12/2026-12-06-gearbox-tags.md`）。
+
+前次最後更新：2026-12-06（**WMOM-20261202-05 done**：回答文字的評分用真的 API 跑過——`--self-check 3` 12/12 通過（12 次呼叫約 80 秒）；範例資料包的基準回答 26 份（64 題）要點答對率 19.6 %、依事件碼平均 20.8 %，沒有講錯、沒有評不出來的、沒有動用 fallback；不用快取重評一次，239 個要點的判定 237 個相同、答對率一樣；26 份輸入 90,451、輸出約 20,500–20,900 token，一份平均輸入約 3,480、輸出約 800；照 `claude-opus-5-5` 每百萬 token 輸入 4 美元、輸出 20 美元算，一份約 0.03 美元、100 份不同的回答約 3 美元。和人的判定對照另開 **WMOM-20261206-01**。open 8 / in_progress 2 / deferred 2 / done 188 = 200。詳見 `work-logs/2026-12/2026-12-06-llm-grading-live.md`）。
+
+前次最後更新：2026-12-03（**WMOM-20261126-11 done**（WAL 不縮，DEC-20261203-02）：保留期的刪除改成分批——每個交易每台機組各刪最舊的幾列、全部機組一起往前走、合計最多 2000 列；開風場 DB 的每條 connection 設 `journal_size_limit`＝64 MB；儲存統計多列 `wal_size_mb`。重現的 WAL 峰值 1108 MB → 6.4 MB。open 8 / in_progress 2 / deferred 2 / done 187 = 199。詳見 `work-logs/2026-12/2026-12-03-wal-size.md`）。
 
 前次最後更新：2026-12-03（**WMOM-20261126-08 done**（彙整表，DEC-20261203-01）：1 分鐘 / 10 分鐘彙整表改成只收即時風場、依資料時鐘、只彙整已收齊的時段、一台機組一個時段一列（覆寫）；舊的彙整資料開檔時丟掉重建。做的時候發現風場總覽的長時間趨勢圖把全場功率放大了幾十倍——新開 **WMOM-20261203-01** 並一起修掉（改讀彙整表、視窗依風場時鐘、6H / 7D 問對範圍）。open 9 / in_progress 2 / deferred 2 / done 186 = 199。詳見 `work-logs/2026-12/2026-12-03-aggregates-and-farm-trend.md`）。
 
@@ -2122,9 +2128,20 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Description**: `routers/turbines.py` 的 `farm_trend` 在 12h / 1d 時直接對 `turbine_data` 下 `SUM(power_output) … GROUP BY 時段`：(1) 時段裡每一筆的功率都加進去，全場功率＝真正的值 × 每台機組在時段裡的筆數（12h 約 29 倍、1d 約 58 倍）；(2) 視窗用 `utc_now()`，回填、時間倍率、伺服器停過之後風場時鐘和實際時間對不上，圖是空的或不是最近的；(3) 沒有帶機組的時間範圍查詢，掃整張原始讀值表；(4) 前端 6H 送 `range=12h`、7D 送 `range=1d`。
 - **Depends on**: WMOM-20261126-08
 
-### WMOM-20261202-05 — 回答文字的評分：用真的 API 驗證、量費用、抽查校準
+### WMOM-20261206-01 — 回答文字的評分：和人的判定對照（抽查校準）
 
 - **Status**: open
+- **Milestone**: EPIC-SF（對外驗證）
+- **Priority**: medium
+- **Estimate**: 0.5 天（不含老師對照的時間）
+- **Owner**: -
+- **Source**: WMOM-20261202-05 的第 (5) 點，拆出來——要有學生的回答才能做。
+- **Description**: 有學生的 `event_answers.jsonl` 之後，用 `grade_event_answers.py --detail` 出逐份的判定，請劉老師抽 30 個以上的要點判定對照（學生的回答會有講錯、部分對的，基準回答沒有）。一致的比例明顯低於九成就改提示、升 `GRADER_VERSION`，再跑 `--self-check` 與基準（基準應該在兩成上下）。量到幾千份以上時再評估 Batches API。
+- **Depends on**: 學生的回答；正式的要等 WMOM-20261129-02（手冊答案確認）
+
+### WMOM-20261202-05 — 回答文字的評分：用真的 API 驗證、量費用、抽查校準
+
+- **Status**: done（2026-12-06。(1) `--self-check 3` 12/12 通過；(2) 基準回答 26 份要點答對率 19.6 %〔依事件碼 20.8 %〕，`--detail` 抽看的判定合理，不用快取重評 237/239 個判定相同；(3) `fallbacks: "default"` 與結構化輸出可以一起用，沒有 400；(4) 26 份輸入 90,451、輸出約 20,500–20,900 token，一份平均輸入約 3,480、輸出約 800；照 `claude-opus-5-5` 每百萬 token 輸入 4 美元、輸出 20 美元算，一份約 0.03 美元、100 份不同的回答約 3 美元，補進 `event_questions_v1.md` §4.1；(5) 抽查校準要有學生的回答，拆到 **WMOM-20261206-01**；(6) Batches API 先不加〔一班差十幾美元，換來不即時、沒有 fallback〕。提示與 `GRADER_VERSION` 沒有改。紀錄 `work-logs/2026-12/2026-12-06-llm-grading-live.md`）
 - **Milestone**: EPIC-SF（對外驗證）
 - **Priority**: medium
 - **Estimate**: 0.5 天（驗證與量費用）；抽查校準要等有學生的回答
@@ -2157,7 +2174,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261202-02 — 直驅的 Z72 輸出齒輪箱的 tag（資料包、OPC UA、前端）
 
-- **Status**: open
+- **Status**: done（2026-12-06，DEC-20261206-01。Z72 是直驅、沒有齒輪箱：資料包 / 回放 / OPC UA / 對外 API 的 8 個齒輪箱欄位留著（刪欄位要升合約主版本），tag 字典的 `note` 與 OPC UA 節點的說明註明不帶資訊、下一個主版本拿掉；前端機組詳情頁在直驅機型不顯示齒輪箱的健康分數、齒輪嚙合頻帶、GMF 與邊帶〔`useHasGearbox` 讀 `/api/config/turbine-spec` 的 `gear_ratio`〕。盤點時多找到 4 個齒輪的欄位（GMF、邊帶一階 / 二階 / 能量比），一共 8 個，列在 `scenario_pack.GEARBOX_TAGS`；故障情境的 `key_signals` 不能選它們、註冊表新增名稱像齒輪箱的 tag 要加進去〔測試會擋〕。`CONTRACT_VERSION` 不變。沒有動：`storage` / `models` 的 `gearbox_temp`〔舊的管理端 API〕，留到機型設定檔一起整理。紀錄 `work-logs/2026-12/2026-12-06-gearbox-tags.md`）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 0.5 天（決定之後）
@@ -6163,8 +6180,12 @@ Depends on: WMOM-20260509-03；Blocks: WMOM-20260509-08
 
 ### WMOM-20260505-25 — Frontend：RUL 顯示 + 多 band alarm 視覺化（#57/#58 收尾）
 
-- **Status**: open（🟢 Part A 已完成，見下方 `WMOM-20260505-25-a`；`SpectralAlarmPanel`/
-  `BearingDiagPanel`/獨立 RUL 觸發時間軸仍待做）
+- **Status**: done（2026-12-06。Part A〔RUL、累積損傷、疲勞警報 badge，-25-a〕、Part B〔振動頻譜，-25-b〕、
+  Part C〔軸承 / 齒輪診斷，-25-c〕之後，剩下的 RUL 觸發時間軸這次補上：機組詳情頁「載荷 / 疲勞」分頁加上疲勞警報時間軸：塔架 / 葉片的警報等級什麼時候變的、前後等級、當時估的剩餘壽命，新的在前；新端點 `GET /api/turbines/{id}/fatigue-alarms`（任何登入者，只給管理端）、`query_events` 多一個 `event_type` 篩選；
+  情境掛載中不讀〔紀錄屬於即時風場〕；目前的等級一變就重讀。**沒做、不再留在這個 issue**：各頻帶的 A–D 區
+  門檻曲線與 crest / kurtosis 趨勢——後端只對外給 1P 的門檻，其餘在 `vibration_spectral.py` 內部，要做得先
+  把門檻放進 SCADA tag，需要時另開；獨立的三個 panel 元件檔沒有拆，照 Part A–C 就地放在 `TurbineDetail.tsx`。
+  畫面沒有在瀏覽器裡人工看過。紀錄 `work-logs/2026-12/2026-12-06-fatigue-alarm-timeline.md`）
 - **✅ 2026-10-06 劉老師核准 Part B/C 開工**（autonomous 可直接認領，一 session 一個 Part）：
   Part B = `SpectralAlarmPanel`（5-band 頻譜 + crest/kurtosis）、Part C = `BearingDiagPanel`
   （BPFO/BPFI + GMF sideband）；RUL 觸發時間軸可併入其一或另拆。

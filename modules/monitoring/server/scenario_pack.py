@@ -101,6 +101,19 @@ TAG_NOTES: Dict[str, str] = {
         "nacelle position. 10-minute avg is a circular mean and std is Yamartino; min/max are linear."
     ),
 }
+# 齒輪箱的 tag：Z72 是直驅、沒有齒輪箱，這幾個欄位只有感測器雜訊 / 氣溫（WMOM-20261202-02）。
+# 刪欄位要升合約主版本，所以先留著、在 tag 字典與 OPC UA 的說明註明；下一個主版本拿掉。
+# 故障情境的 key signal 不能選它們（測試會擋）。
+GEARBOX_TAGS: FrozenSet[str] = frozenset({
+    "WDRV_GbxOilTmp", "WVIB_BandGearX", "WVIB_BandGearY", "WVIB_AlarmGear",
+    "WVIB_GmfFreq", "WVIB_Sideband1Amp", "WVIB_Sideband2Amp", "WVIB_SidebandRatio",
+})
+NO_GEARBOX_NOTE = (
+    "The Z72 is a direct-drive turbine and has no gearbox. This column is a placeholder that carries no "
+    "information (sensor noise around zero; the oil temperature follows ambient temperature). Do not use it "
+    "for diagnosis. It will be removed in the next major version of the data contract."
+)
+TAG_NOTES.update({tag_id: NO_GEARBOX_NOTE for tag_id in GEARBOX_TAGS})
 # 風況 profile（routers/config.py::set_wind、wind_model.py）；其他值可能是出題者自訂文字，不輸出
 KNOWN_WIND_PROFILES: FrozenSet[str] = frozenset({
     "calm", "moderate", "rated", "strong", "storm", "gusty", "ramp_up", "ramp_down", "auto",

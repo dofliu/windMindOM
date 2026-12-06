@@ -767,7 +767,7 @@
    "label_en": "Vibration Gear Mesh X",
    "label_zh": "振動齒輪嚙合頻帶X",
    "source": "synthetic",
-   "note": null
+   "note": "The Z72 is a direct-drive turbine and has no gearbox. This column is a placeholder that carries no information (sensor noise around zero; the oil temperature follows ambient temperature). Do not use it for diagnosis. It will be removed in the next major version of the data contract."
   },
   {
    "tag": "Z72PLC__UI_Loc_WVIB_Analogue_BandGearY",
@@ -779,7 +779,7 @@
    "label_en": "Vibration Gear Mesh Y",
    "label_zh": "振動齒輪嚙合頻帶Y",
    "source": "synthetic",
-   "note": null
+   "note": "The Z72 is a direct-drive turbine and has no gearbox. This column is a placeholder that carries no information (sensor noise around zero; the oil temperature follows ambient temperature). Do not use it for diagnosis. It will be removed in the next major version of the data contract."
   },
   {
    "tag": "Z72PLC__UI_Loc_WVIB_Analogue_BandHfX",
@@ -887,7 +887,7 @@
    "label_en": "Gear Mesh Alarm Level",
    "label_zh": "齒輪嚙合警報等級",
    "source": "synthetic",
-   "note": null
+   "note": "The Z72 is a direct-drive turbine and has no gearbox. This column is a placeholder that carries no information (sensor noise around zero; the oil temperature follows ambient temperature). Do not use it for diagnosis. It will be removed in the next major version of the data contract."
   },
   {
    "tag": "Z72PLC__UI_Loc_WVIB_State_AlarmHf",
@@ -1031,7 +1031,7 @@
    "label_en": "Gear Mesh Frequency",
    "label_zh": "齒輪嚙合頻率",
    "source": "synthetic",
-   "note": null
+   "note": "The Z72 is a direct-drive turbine and has no gearbox. This column is a placeholder that carries no information (sensor noise around zero; the oil temperature follows ambient temperature). Do not use it for diagnosis. It will be removed in the next major version of the data contract."
   },
   {
    "tag": "Z72PLC__UI_Loc_WVIB_Analogue_Sideband1Amp",
@@ -1043,7 +1043,7 @@
    "label_en": "1st Sideband Amplitude",
    "label_zh": "一階邊帶振幅",
    "source": "synthetic",
-   "note": null
+   "note": "The Z72 is a direct-drive turbine and has no gearbox. This column is a placeholder that carries no information (sensor noise around zero; the oil temperature follows ambient temperature). Do not use it for diagnosis. It will be removed in the next major version of the data contract."
   },
   {
    "tag": "Z72PLC__UI_Loc_WVIB_Analogue_Sideband2Amp",
@@ -1055,7 +1055,7 @@
    "label_en": "2nd Sideband Amplitude",
    "label_zh": "二階邊帶振幅",
    "source": "synthetic",
-   "note": null
+   "note": "The Z72 is a direct-drive turbine and has no gearbox. This column is a placeholder that carries no information (sensor noise around zero; the oil temperature follows ambient temperature). Do not use it for diagnosis. It will be removed in the next major version of the data contract."
   },
   {
    "tag": "Z72PLC__UI_Loc_WVIB_Analogue_SidebandRatio",
@@ -1067,7 +1067,7 @@
    "label_en": "Sideband Energy Ratio",
    "label_zh": "邊帶能量比",
    "source": "synthetic",
-   "note": null
+   "note": "The Z72 is a direct-drive turbine and has no gearbox. This column is a placeholder that carries no information (sensor noise around zero; the oil temperature follows ambient temperature). Do not use it for diagnosis. It will be removed in the next major version of the data contract."
   },
   {
    "tag": "Z72PLC__UI_Loc_WLOD_Analogue_TwrFaMom",
@@ -1259,7 +1259,7 @@
    "label_en": "Gearbox Oil Temperature",
    "label_zh": "齒輪箱油溫",
    "source": "synthetic",
-   "note": null
+   "note": "The Z72 is a direct-drive turbine and has no gearbox. This column is a placeholder that carries no information (sensor noise around zero; the oil temperature follows ambient temperature). Do not use it for diagnosis. It will be removed in the next major version of the data contract."
   }
  ]
 }

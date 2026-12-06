@@ -176,7 +176,7 @@ python grade_event_answers.py --events packs/ --event-answers event_answers/mine
 python grade_event_answers.py --events packs/ --event-answers event_answers/mine.jsonl --detail grades.md
 ```
 
-金鑰放在環境變數 `ANTHROPIC_API_KEY`。相同的回答只評一次，判定存在回答檔旁邊的 `*.grade_cache.jsonl`，
+金鑰放在環境變數 `ANTHROPIC_API_KEY`。費用：一份不同的回答約 0.03 美元（2026-12-06 用範例資料包的基準回答量的，26 份約 0.8 美元）。相同的回答只評一次，判定存在回答檔旁邊的 `*.grade_cache.jsonl`，
 改了回答再跑只會送改過的那幾份。回答是被評的資料：在回答裡寫給評分者的話不會改變判定，只會被標出來。
 規則與指標見 [事件題目 §4.1](../../docs/integration/event_questions_v1.md)。
 

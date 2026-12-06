@@ -125,8 +125,29 @@ interface ControlStatus {
  * 接管 global.fetch。GET status 回 `status`，其餘（POST 指令 / 限載）回空物件。
  * 回傳 spy 供斷言呼叫 body。
  */
+/**
+ * `GET /api/config/turbine-spec` 回的齒輪比（WMOM-20261202-02）。預設 1＝直驅的 Z72（沒有齒輪箱）；
+ * 要測齒輪箱的畫面時在 render 前設成大於 1 的值。`beforeEach` 會設回 1。
+ */
+let specGearRatio = 1;
+const GEARED_RATIO = 104.5;
+
+/**
+ * `GET /api/turbines/:id/fatigue-alarms` 回的內容（WMOM-20260505-25 的時間軸）。
+ * `null`＝回 500。`beforeEach` 會設回空的紀錄。
+ */
+let fatigueAlarms: unknown[] | null = [];
+
 function stubFetch(status: ControlStatus = {}): ReturnType<typeof vi.fn> {
   const spy = vi.fn((url: string) => {
+    if (typeof url === 'string' && url.includes('/fatigue-alarms')) {
+      return fatigueAlarms === null
+        ? Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) })
+        : Promise.resolve({ ok: true, json: () => Promise.resolve({ turbineId: 'WT001', events: fatigueAlarms }) });
+    }
+    if (typeof url === 'string' && url.endsWith('/api/config/turbine-spec')) {
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ gear_ratio: specGearRatio }) });
+    }
     if (typeof url === 'string' && url.includes('/api/control/') && url.endsWith('/status')) {
       return Promise.resolve({ ok: true, json: () => Promise.resolve(status) });
     }
@@ -187,6 +208,8 @@ async function renderDetail(
 }
 
 beforeEach(() => {
+  specGearRatio = 1;
+  fatigueAlarms = [];
   stubFetch();
   mockAnalyze.mockReset();
   mockAnalyze.mockResolvedValue('診斷結果：建議檢查 NDE 側軸承潤滑。');
@@ -549,7 +572,17 @@ describe('TurbineDetail — 故障 banner', () => {
 // ─── 子系統健康 + 明細 tabs ─────────────────────────────────────────────────
 
 describe('TurbineDetail — 子系統健康與明細', () => {
-  it('子系統健康 8 格 label 皆渲染', async () => {
+  it('直驅機型（Z72，齒輪比 1）：子系統健康沒有「齒輪箱」這一格', async () => {
+    await renderDetail({});
+    const healthCard = screen.getByText('子系統健康').parentElement as HTMLElement;
+    ['發電機', '變槳', '偏航', '塔筒', '葉片', '變頻器', '冷卻'].forEach(l => {
+      expect(within(healthCard).getByText(l)).toBeInTheDocument();
+    });
+    expect(within(healthCard).queryByText('齒輪箱')).not.toBeInTheDocument();
+  });
+
+  it('有齒輪箱的機型：子系統健康 8 格 label 皆渲染', async () => {
+    specGearRatio = GEARED_RATIO;
     await renderDetail({});
     const healthCard = screen.getByText('子系統健康').parentElement as HTMLElement;
     // HealthBar label：發電機 / 齒輪箱 / 變槳 / 偏航 / 塔筒 / 葉片 / 變頻器 / 冷卻
@@ -589,6 +622,92 @@ describe('TurbineDetail — 子系統健康與明細', () => {
     await renderDetail({ lang: 'en' });
     expect(screen.getByRole('button', { name: 'Overview' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Load/Fatigue' })).toBeInTheDocument();
+  });
+});
+
+// ─── 載荷/疲勞 tab：疲勞警報時間軸（WMOM-20260505-25）──────────────────────
+
+describe('TurbineDetail — Load/Fatigue tab 疲勞警報時間軸', () => {
+  const openFatigue = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '載荷/疲勞' }));
+    });
+  };
+
+  it('列出等級變化：時間、部位、前後等級、當時的 RUL，新的在前', async () => {
+    fatigueAlarms = [
+      { timestamp: '2026-03-02T05:30:00.000000+00:00', component: 'tower', fromLevel: 1, toLevel: 2, rulHours: 4000 },
+      { timestamp: '2026-03-01T22:10:00.000000+00:00', component: 'blade', fromLevel: 0, toLevel: 1, rulHours: null },
+    ];
+    const spy = stubFetch();
+    await renderDetail({ turbine: makeTurbine({ id: 3 }) });
+    await openFatigue();
+    const first = (await screen.findByText('2026-03-02 05:30')).closest('div') as HTMLElement;
+    expect(within(first).getByText('塔架 注意 →')).toBeInTheDocument();
+    expect(within(first).getByText('警告')).toBeInTheDocument();
+    expect(within(first).getByText('RUL 5月 16天')).toBeInTheDocument();
+    const second = screen.getByText('2026-03-01 22:10').closest('div') as HTMLElement;
+    expect(within(second).getByText('葉片 正常 →')).toBeInTheDocument();
+    expect(within(second).getByText('注意')).toBeInTheDocument();
+    expect(within(second).getByText('RUL —')).toBeInTheDocument();
+    const rows = screen.getAllByText(/^2026-03-0\d \d\d:\d\d$/).map(n => n.textContent);
+    expect(rows).toEqual(['2026-03-02 05:30', '2026-03-01 22:10']);
+    expect(spy.mock.calls.some(c => String(c[0]).includes('/api/turbines/WT003/fatigue-alarms'))).toBe(true);
+  });
+
+  it('沒有紀錄 → 顯示說明，不多出警報 badge', async () => {
+    await renderDetail({ turbine: makeTurbine({}) });
+    await openFatigue();
+    expect(await screen.findByText('還沒有疲勞警報的紀錄。')).toBeInTheDocument();
+    expect(screen.getAllByText('正常')).toHaveLength(2);
+  });
+
+  it('讀取失敗 → 顯示讀不到，不拋錯', async () => {
+    fatigueAlarms = null;
+    stubFetch();
+    await renderDetail({ turbine: makeTurbine({}) });
+    await openFatigue();
+    expect(await screen.findByText('讀不到警報紀錄。')).toBeInTheDocument();
+  });
+
+  it('目前的警報等級變了 → 重讀一次紀錄', async () => {
+    const spy = stubFetch();
+    const calls = () => spy.mock.calls.filter(c => String(c[0]).includes('/fatigue-alarms')).length;
+    const { rerender } = await renderDetail({ turbine: makeTurbine({ scadaTags: { WLOD_AlmTwr: 0 } }) });
+    await openFatigue();
+    await waitFor(() => expect(calls()).toBe(1));
+    await act(async () => {
+      rerender(
+        <ThemeProvider>
+          <ScenarioMountProvider initialMounted={null}>
+            <TurbineDetail turbine={makeTurbine({ scadaTags: { WLOD_AlmTwr: 1 } })} onBack={() => {}} onDispatch={() => {}} />
+          </ScenarioMountProvider>
+        </ThemeProvider>,
+      );
+    });
+    await waitFor(() => expect(calls()).toBe(2));
+  });
+
+  it('情境掛載中 → 不讀即時風場的紀錄，顯示說明', async () => {
+    const spy = stubFetch();
+    await renderDetail({ mountedScenario: { id: 7, name: '颱風測試' } });
+    await openFatigue();
+    expect(screen.getByText('情境掛載中不顯示（紀錄屬於即時風場）。')).toBeInTheDocument();
+    expect(spy.mock.calls.some(c => String(c[0]).includes('/fatigue-alarms'))).toBe(false);
+  });
+
+  it('lang=en → 英文標籤', async () => {
+    fatigueAlarms = [
+      { timestamp: '2026-03-02T05:30:00.000000+00:00', component: 'blade', fromLevel: 2, toLevel: 3, rulHours: 100 },
+    ];
+    stubFetch();
+    await renderDetail({ turbine: makeTurbine({}), lang: 'en' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load/Fatigue' }));
+    });
+    expect(screen.getByText('Fatigue Alarm Timeline')).toBeInTheDocument();
+    const row = (await screen.findByText('2026-03-02 05:30')).closest('div') as HTMLElement;
+    expect(within(row).getByText('RUL 4d')).toBeInTheDocument();
   });
 });
 
@@ -686,6 +805,7 @@ describe('TurbineDetail — Vibration tab 頻譜警報', () => {
   const openVib = () => fireEvent.click(screen.getByRole('button', { name: '振動頻譜' }));
 
   it('無 scadaTags → 8 個 badge 皆「無資料」（不可誤報正常），數值「—」', async () => {
+    specGearRatio = GEARED_RATIO;
     await renderDetail({ turbine: makeTurbine({}) });
     openVib();
     expect(screen.getAllByText('無資料')).toHaveLength(8);
@@ -696,7 +816,25 @@ describe('TurbineDetail — Vibration tab 頻譜警報', () => {
     expect(screen.getByText('寬頻')).toBeInTheDocument();
   });
 
+  it('直驅機型（Z72）：齒輪嚙合頻帶、GMF 與邊帶不顯示，軸承診斷照常', async () => {
+    await renderDetail({
+      turbine: makeTurbine({
+        scadaTags: { WVIB_BandGearX: 0.01, WVIB_BandGearY: 0.0, WVIB_AlarmGear: 0, WVIB_BpfoFreq: 5.0, WVIB_BpfoAmp: 0.05 },
+      }),
+    });
+    openVib();
+    expect(screen.getByText('1P（轉子）')).toBeInTheDocument();
+    expect(screen.queryByText('齒輪嚙合')).not.toBeInTheDocument();
+    expect(screen.getByText('軸承診斷')).toBeInTheDocument();
+    expect(screen.queryByText('軸承 / 齒輪診斷')).not.toBeInTheDocument();
+    expect(screen.getByText('BPFO（外環）')).toBeInTheDocument();
+    expect(screen.queryByText('齒輪嚙合頻率（GMF）')).not.toBeInTheDocument();
+    expect(screen.queryByText('邊帶 一階 / 二階')).not.toBeInTheDocument();
+    expect(screen.queryByText('邊帶能量比')).not.toBeInTheDocument();
+  });
+
   it('頻帶 RMS 與警報等級依 tag 顯示，且各自對應正確的列', async () => {
+    specGearRatio = GEARED_RATIO;
     await renderDetail({
       turbine: makeTurbine({
         scadaTags: {
@@ -752,6 +890,7 @@ describe('TurbineDetail — Vibration tab 頻譜警報', () => {
   });
 
   it('軸承/齒輪診斷：BPFO/BPFI/GMF/邊帶各自對應正確的列與格式', async () => {
+    specGearRatio = GEARED_RATIO;
     await renderDetail({
       turbine: makeTurbine({
         scadaTags: {
@@ -777,6 +916,7 @@ describe('TurbineDetail — Vibration tab 頻譜警報', () => {
   });
 
   it('軸承/齒輪診斷：部分缺值 → 僅缺的欄位顯示「—」，Freq/Amp 不互換', async () => {
+    specGearRatio = GEARED_RATIO;
     await renderDetail({
       turbine: makeTurbine({ scadaTags: { WVIB_BpfoFreq: 5.0, WVIB_BpfiAmp: 0.05, WVIB_GmfFreq: NaN } }),
     });
@@ -790,6 +930,7 @@ describe('TurbineDetail — Vibration tab 頻譜警報', () => {
   });
 
   it('軸承/齒輪診斷：無 scadaTags → 全部顯示「—」不拋錯', async () => {
+    specGearRatio = GEARED_RATIO;
     await renderDetail({ turbine: makeTurbine({}) });
     openVib();
     const outer = screen.getByText('BPFO（外環）').closest('div');

@@ -236,6 +236,10 @@ Farm-level downsampled trend: total power (MW) and average wind speed per time b
 
 ### Data Export
 
+#### GET `/api/turbines/{turbine_id}/fatigue-alarms`
+
+這台機組的疲勞警報等級變化紀錄，新的在前（WMOM-20260505-25）。參數 `limit`（1–200，預設 20）。回 `{turbineId, events: [{timestamp, component: tower|blade, fromLevel, toLevel, rulHours}]}`；`rulHours` 沒有估計值時是 null。只給管理端的畫面，不在對外 API。
+
 #### GET `/api/export/history`
 
 Server-side export with format selection.

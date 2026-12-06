@@ -41,6 +41,7 @@ import {
 import { useTheme } from '../theme/ThemeProvider';
 import TrendChartPanel from './TrendChartPanel';
 import { useScenarioMount } from '../contexts/ScenarioMountContext';
+import { useHasGearbox } from '../hooks/useHasGearbox';
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
 
@@ -620,11 +621,14 @@ function score(value: number | undefined, opts: { warn: number; alert: number; o
   return 90 - ((value - ok) / (warn - ok)) * 10;
 }
 
-const useSubsystemScores = (t: TurbineData) =>
+/** 直驅機型（Z72）沒有齒輪箱：那一項不列（WMOM-20261202-02）。 */
+const useSubsystemScores = (t: TurbineData, hasGearbox: boolean) =>
   useMemo(
     () => [
       { label_en: 'Generator', label_zh: '發電機', s: score(t.genStatorTemp1, { warn: 90, alert: 130, ok: 60 }) },
-      { label_en: 'Gearbox', label_zh: '齒輪箱', s: score(t.temperature, { warn: 75, alert: 95, ok: 45 }) },
+      ...(hasGearbox
+        ? [{ label_en: 'Gearbox', label_zh: '齒輪箱', s: score(t.temperature, { warn: 75, alert: 95, ok: 45 }) }]
+        : []),
       { label_en: 'Pitch', label_zh: '變槳', s: score(Math.abs(t.bladeAngle ?? 0), { warn: 25, alert: 45, ok: 0 }) },
       { label_en: 'Yaw', label_zh: '偏航', s: score(Math.abs(t.yawError ?? 0), { warn: 8, alert: 15, ok: 0 }) },
       { label_en: 'Tower', label_zh: '塔筒', s: score(t.delTowerFa, { warn: 4000, alert: 6000, ok: 1000 }) },
@@ -632,7 +636,7 @@ const useSubsystemScores = (t: TurbineData) =>
       { label_en: 'Converter', label_zh: '變頻器', s: score(t.cnvCabinetTemp, { warn: 40, alert: 50, ok: 25 }) },
       { label_en: 'Cooling', label_zh: '冷卻', s: score(t.igctWaterTemp, { warn: 35, alert: 45, ok: 25 }) },
     ],
-    [t],
+    [t, hasGearbox],
   );
 
 // ─── Live trends (4 channels) ─────────────────────────────────
@@ -792,10 +796,97 @@ const SubsystemSection: React.FC<{
   );
 };
 
+/** `GET /api/turbines/:id/fatigue-alarms` 的一筆：疲勞警報等級的一次變化。 */
+interface FatigueAlarmChange {
+  timestamp: string;
+  component: 'tower' | 'blade';
+  fromLevel: number;
+  toLevel: number;
+  rulHours: number | null;
+}
+
+/** 事件時間（風場時鐘，UTC）→ `YYYY-MM-DD HH:mm`；格式不對就原樣顯示。 */
+const formatEventTime = (ts: string): string =>
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(ts) ? `${ts.slice(0, 10)} ${ts.slice(11, 16)}` : ts;
+
+/**
+ * 疲勞警報的觸發時間軸（WMOM-20260505-25）：這台機組的塔架 / 葉片疲勞警報等級什麼時候變的、
+ * 當時估的剩餘壽命。資料來自歷史事件（`event_type="fatigue"`），新的在前。
+ *
+ * `turbineApiId` 沒給（情境掛載中：畫面上是情境的資料，歷史事件是即時風場的）時不讀、顯示說明。
+ * 目前的等級一變就重讀一次，新的那筆才會出現。
+ */
+const FatigueAlarmTimeline: React.FC<{
+  turbineApiId?: string;
+  towerLevel: number | undefined;
+  bladeLevel: number | undefined;
+  tr: (en: string, zh: string) => string;
+}> = ({ turbineApiId, towerLevel, bladeLevel, tr }) => {
+  const { C } = useTheme();
+  const [changes, setChanges] = useState<FatigueAlarmChange[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!turbineApiId) return undefined;
+    let cancelled = false;
+    authFetch(`${API_BASE}/api/turbines/${turbineApiId}/fatigue-alarms?limit=20`)
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((body: { events?: unknown }) => {
+        if (cancelled) return;
+        setChanges(Array.isArray(body?.events) ? (body.events as FatigueAlarmChange[]) : []);
+        setFailed(false);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [turbineApiId, towerLevel, bladeLevel]);
+
+  const note = (text: string) => <div style={{ fontSize: 12, color: C.sub, padding: '6px 0' }}>{text}</div>;
+  let body: React.ReactNode;
+  if (!turbineApiId) {
+    body = note(tr('Not available while a scenario is mounted.', '情境掛載中不顯示（紀錄屬於即時風場）。'));
+  } else if (failed && changes === null) {
+    body = note(tr('Could not load the alarm history.', '讀不到警報紀錄。'));
+  } else if (changes === null) {
+    body = note(tr('Loading…', '讀取中…'));
+  } else if (changes.length === 0) {
+    body = note(tr('No fatigue alarm changes recorded.', '還沒有疲勞警報的紀錄。'));
+  } else {
+    body = changes.map((c, i) => {
+      const from = fatigueAlarmInfo(c.fromLevel);
+      const to = fatigueAlarmInfo(c.toLevel);
+      const part = c.component === 'tower' ? tr('Tower', '塔架') : tr('Blade', '葉片');
+      return (
+        <DataRow
+          key={`${c.timestamp}-${c.component}-${i}`}
+          label={formatEventTime(c.timestamp)}
+          value={
+            <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <span>{`${part} ${tr(from.en, from.zh)} →`}</span>
+              <StatusPill tone={to.tone}>{tr(to.en, to.zh)}</StatusPill>
+              <span style={{ color: C.sub, fontWeight: 400 }}>
+                {`RUL ${formatRul(c.rulHours ?? undefined, tr)}`}
+              </span>
+            </span>
+          }
+        />
+      );
+    });
+  }
+  return <SubsystemSection title={tr('Fatigue Alarm Timeline', '疲勞警報時間軸')}>{body}</SubsystemSection>;
+};
+
 const SubsystemDetailCard: React.FC<{
   t: TurbineData;
   tr: (en: string, zh: string) => string;
-}> = ({ t, tr }) => {
+  /** 機型有沒有齒輪箱；直驅（Z72）時齒輪嚙合頻帶與齒輪診斷不顯示。 */
+  hasGearbox: boolean;
+  /** 即時風場裡這台機組的 API ID；情境掛載中不給（疲勞警報時間軸不讀即時風場的紀錄）。 */
+  turbineApiId?: string;
+}> = ({ t, tr, hasGearbox, turbineApiId }) => {
   const { C } = useTheme();
   const [tab, setTab] = useState<DetailTab>('overview');
 
@@ -1017,6 +1108,12 @@ const SubsystemDetailCard: React.FC<{
                 alert={rulHours != null && rulHours >= 0 && rulHours < 720}
               />
             </SubsystemSection>
+            <FatigueAlarmTimeline
+              turbineApiId={turbineApiId}
+              towerLevel={t.scadaTags?.WLOD_AlmTwr}
+              bladeLevel={t.scadaTags?.WLOD_AlmBld}
+              tr={tr}
+            />
           </div>
         );
       }
@@ -1028,7 +1125,7 @@ const SubsystemDetailCard: React.FC<{
         return (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
             <SubsystemSection title={tr('Spectral Bands (RMS X / Y)', '頻帶 RMS（X / Y）')}>
-              {VIB_BANDS.map(b => {
+              {VIB_BANDS.filter(b => hasGearbox || b.key !== 'gear').map(b => {
                 const info = vibAlarmInfo(tags?.[b.alarm]);
                 return (
                   <DataRow
@@ -1078,8 +1175,11 @@ const SubsystemDetailCard: React.FC<{
               />
             </SubsystemSection>
             {/* 軸承 / 齒輪診斷（WMOM-20260505-25-c）：BPFO/BPFI 缺陷頻率與振幅、GMF 與邊帶；
-                後端未對外提供這些項目的警報等級，僅顯示數值，缺值顯示「—」。 */}
-            <SubsystemSection title={tr('Bearing & Gear Diagnostics', '軸承 / 齒輪診斷')}>
+                後端未對外提供這些項目的警報等級，僅顯示數值，缺值顯示「—」。
+                直驅機型沒有齒輪箱，GMF 與邊帶不顯示（WMOM-20261202-02）。 */}
+            <SubsystemSection
+              title={hasGearbox ? tr('Bearing & Gear Diagnostics', '軸承 / 齒輪診斷') : tr('Bearing Diagnostics', '軸承診斷')}
+            >
               <DataRow
                 label={tr('BPFO (outer race)', 'BPFO（外環）')}
                 value={`${fmt(tags?.WVIB_BpfoFreq, 2)} Hz / ${fmt(tags?.WVIB_BpfoAmp, 3)} mm/s`}
@@ -1088,18 +1188,22 @@ const SubsystemDetailCard: React.FC<{
                 label={tr('BPFI (inner race)', 'BPFI（內環）')}
                 value={`${fmt(tags?.WVIB_BpfiFreq, 2)} Hz / ${fmt(tags?.WVIB_BpfiAmp, 3)} mm/s`}
               />
-              <DataRow
-                label={tr('Gear mesh freq (GMF)', '齒輪嚙合頻率（GMF）')}
-                value={`${fmt(tags?.WVIB_GmfFreq, 1)} Hz`}
-              />
-              <DataRow
-                label={tr('Sideband 1st / 2nd', '邊帶 一階 / 二階')}
-                value={`${fmt(tags?.WVIB_Sideband1Amp, 3)} / ${fmt(tags?.WVIB_Sideband2Amp, 3)} mm/s`}
-              />
-              <DataRow
-                label={tr('Sideband energy ratio', '邊帶能量比')}
-                value={fmt(tags?.WVIB_SidebandRatio, 3)}
-              />
+              {hasGearbox && (
+                <>
+                <DataRow
+                  label={tr('Gear mesh freq (GMF)', '齒輪嚙合頻率（GMF）')}
+                  value={`${fmt(tags?.WVIB_GmfFreq, 1)} Hz`}
+                />
+                <DataRow
+                  label={tr('Sideband 1st / 2nd', '邊帶 一階 / 二階')}
+                  value={`${fmt(tags?.WVIB_Sideband1Amp, 3)} / ${fmt(tags?.WVIB_Sideband2Amp, 3)} mm/s`}
+                />
+                <DataRow
+                  label={tr('Sideband energy ratio', '邊帶能量比')}
+                  value={fmt(tags?.WVIB_SidebandRatio, 3)}
+                />
+                </>
+              )}
             </SubsystemSection>
           </div>
         );
@@ -1364,7 +1468,8 @@ const TurbineDetail: React.FC<TurbineDetailProps> = ({
       : turStateLabel.en
     : `State ${turbine.turState}`;
   const hasFaults = turbine.activeFaults && turbine.activeFaults.length > 0;
-  const subScores = useSubsystemScores(turbine);
+  const hasGearbox = useHasGearbox();
+  const subScores = useSubsystemScores(turbine, hasGearbox);
 
   // PageHeader「限載」（WMOM-20260507-02 sub-task c）：開 inline modal 收 kW 值後打
   // 同一支 `/api/control/curtail` endpoint，是右欄「操作控制」卡片限載輸入的重複入口。
@@ -1589,7 +1694,12 @@ const TurbineDetail: React.FC<TurbineDetailProps> = ({
             </div>
           </Card>
 
-          <SubsystemDetailCard t={turbine} tr={tr} />
+          <SubsystemDetailCard
+            t={turbine}
+            tr={tr}
+            hasGearbox={hasGearbox}
+            turbineApiId={mounted ? undefined : turbineApiId}
+          />
 
           {/* 四通道即時趨勢（降級到最下方；發電量/風速已在頂端主圖 + hero 數字呈現） */}
           <LiveTrendsCard t={turbine} tr={tr} />

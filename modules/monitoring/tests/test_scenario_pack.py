@@ -309,6 +309,10 @@ def test_tag_dictionary_and_alarm_catalog(generated: Dict[str, object]) -> None:
     assert sum(t["source"] == "bachmann_real" for t in tags) == 50 and len(tags) == 105
     assert not set(by_id) & sp.MODEL_INTERNAL_TAGS
     assert "WSpeedRaw" in by_id["WMET_WSpeedNac"]["note"] and by_id["WTUR_TotPwrAt"]["note"] is None
+    # 直驅的 Z72 沒有齒輪箱：齒輪箱的欄位留著（刪欄位要升合約主版本），但字典要講明白（WMOM-20261202-02）
+    assert sp.GEARBOX_TAGS <= set(by_id)
+    assert all("no gearbox" in by_id[tag_id]["note"] for tag_id in sp.GEARBOX_TAGS)
+    assert all(by_id[tag_id]["source"] == "synthetic" for tag_id in sp.GEARBOX_TAGS)
     catalog = json.loads((pack_dir / sp.FILE_ALARMS).read_text(encoding="utf-8"))["events"]
     assert len(catalog) == len(all_alarms())
     assert next(e for e in catalog if e["code"] == 240)["rectification"] == get_alarm(240).rectification
@@ -751,3 +755,15 @@ def test_allow_listed_events_without_a_contract_format_are_counted(tmp_path: Pat
     manifest = sp.export_scenario_pack(storage, sid, tmp_path / "pack")
     assert manifest["counts"]["events"] == 1 and manifest["counts"]["events_dropped"] == 1  # type: ignore[index]
     assert [e["event_type"] for e in _events(tmp_path / "pack")] == ["alarm_raised"]
+
+
+def test_every_gearbox_tag_is_flagged_and_never_a_key_signal() -> None:
+    """Z72 是直驅：註冊表裡每個齒輪箱的 tag 都要在 ``GEARBOX_TAGS``（或不對外），故障情境的重點訊號不能選它們。"""
+    from simulator.physics.fault_engine import FAULT_SCENARIOS
+
+    gear_words = ("Gbx", "Gear", "Gmf", "Sideband")
+    exported = {col.tag.id for col in sp.pack_columns()}
+    named_like_gearbox = {tag_id for tag_id in exported if any(word in tag_id for word in gear_words)}
+    assert named_like_gearbox == set(sp.GEARBOX_TAGS)
+    for scenario in FAULT_SCENARIOS.values():
+        assert not set(scenario.key_signals) & sp.GEARBOX_TAGS, scenario.scenario_id

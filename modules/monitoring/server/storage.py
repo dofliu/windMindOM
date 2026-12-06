@@ -1793,8 +1793,11 @@ class Storage:
         session_id: Optional[int] = None,
         source: Optional[str] = None,
         exclude_scenario_sessions: bool = False,
+        event_type: Optional[str] = None,
     ) -> List[dict]:
         """Query history_events with optional turbine, time range, session, source, and limit filters.
+
+        ``event_type``：只回這一種事件（篩選在 SQL 裡，``limit`` 算的是篩過的筆數）。
 
         給 ``turbine_id`` 時一併回傳風場層事件（``turbine_id IS NULL``）。給 ``session_id`` / ``source``
         時只回該 session / 該來源的事件（情境調閱用，WMOM-20261021-04）。``exclude_scenario_sessions``：
@@ -1817,6 +1820,9 @@ class Storage:
         if source is not None:
             query += " AND source = ?"
             params.append(source)
+        if event_type is not None:
+            query += " AND event_type = ?"
+            params.append(event_type)
         if exclude_scenario_sessions:
             query += (" AND (session_id IS NULL OR session_id NOT IN "
                       "(SELECT id FROM sessions WHERE json_extract(config_json, '$.kind') = ?))")

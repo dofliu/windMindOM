@@ -332,6 +332,7 @@ nuisance 成因 `nuisance_causes`（v1.5，只在標準答案；預測不用填�
 
 - 資料由 windMindOM 的 Z72 物理模型與 PLC 保護層產生：警報 / 跳機由訊號越過真實 Z72 保護設定值觸發，事件碼與手冊條目都是真的；物理是簡化模型（不是氣彈 FEM），10 分鐘 std 由 10 s 取樣算出，比真實 PLC 偏低。
 - `synthetic` tag 是真實 Z72 沒有的訊號（§3.3）。`WMET_WSpeedNac` 在模擬裡是自由流風速（真實是風速計讀值），見 tag 字典的 `note`；風速計故障（230，v1.6）時兩個風速 tag 一起讀錯。
+- **齒輪箱的欄位不帶資訊**（2026-12-06，WMOM-20261202-02）：Z72 是直驅、沒有齒輪箱。`Z72PLC__UI_Drv_Tmp_GbxOil`、`…WVIB_Analogue_BandGearX` / `BandGearY`、`…WVIB_State_AlarmGear`、`…WVIB_Analogue_GmfFreq` / `Sideband1Amp` / `Sideband2Amp` / `SidebandRatio` 這 8 個 `synthetic` 欄位只有感測器雜訊（油溫跟著氣溫），沒有任何故障會反映在上面，請不要拿來診斷；tag 字典的 `note` 與 OPC UA 節點的說明有註明。欄位先留著（刪欄位要升主版本），下一個主版本拿掉。資料格式與版本號沒有變。
 - **沒有警報的故障**（v1.6）：偏航失準（兩支風向標一起偏）不會有任何警報或跳機，只看得到發電低於功率曲線、側向負載與 3P 振動增加。標準答案的 `expected_alarm_codes` 為空、`first_alarm_ts` / `trip_ts` 為 null；評分不評延遲，偵測到就算早期預警（§8）。
 - 標準答案 case 的 `simulation_notes` 列出個別故障與真實不同之處（例：超速在 351 跳機後故障凍結、不會出現 320）。
 - 健康機組也有事件：低風速 / 陣風造成的啟停是 `state_change`（`stop_reason` 為 `low_wind` 等）；警報 / 跳機 / 資訊事件在 v1.5 起是標準答案的 nuisance case（§7.1）。助手要能分辨。
