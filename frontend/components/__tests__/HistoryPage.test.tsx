@@ -14,7 +14,7 @@
  *   - 事件類型篩選 toggle（aria-pressed）→ 關掉某類型 → 該類事件從清單消失
  *   - 事件搜尋：關鍵字過濾事件清單
  *   - 標籤預設按鈕 / 自訂標籤套用 → activeTags 變更 → 重新 fetch + 表頭更新
- *   - CSV 匯出：window.open 帶 /api/export/history?...format=csv
+ *   - CSV 匯出：帶登入憑證取 /api/export/history?...format=csv（WMOM-20261207-02，不再用 window.open）
  *   - 最近 20 筆資料表：數值 toFixed(2) + 缺值「—」
  *   - i18n 標籤對映：getLabel(tag) 套用到表頭與「目前顯示」
  *   - 空事件 → 「目前區間沒有事件。」warn
@@ -34,9 +34,15 @@ import HistoryPage from '../HistoryPage';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { TurbineStatus, type TurbineData } from '../../types';
 import { setAuthToken, clearAuthToken } from '../../services/authClient';
+import { downloadBlob } from '../../services/reportingService';
 
 // compare tab 的 EventComparisonView 有自己的 fetch / 圖表依賴，mock 成 sentinel
 // 讓「切到多機比較」測試聚焦於 tab 接線，且不污染 single 模式的 fetch 斷言。
+vi.mock('../../services/reportingService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/reportingService')>();
+  return { ...actual, downloadBlob: vi.fn() };
+});
+
 vi.mock('../EventComparisonView', () => ({
   default: () => <div data-testid="event-comparison">compare-view</div>,
 }));
@@ -138,7 +144,6 @@ function makeHistoryPayload(over: Partial<HistoryPayload> = {}): HistoryPayload 
 // ─── fetch stub ──────────────────────────────────────────────────────────────
 
 let fetchMock: ReturnType<typeof vi.fn>;
-let openSpy: ReturnType<typeof vi.fn>;
 
 /** 建一個 fetch Response-like（對齊 ok/status 契約，避免日後加 r.ok 守衛時靜默）。 */
 function jsonResponse(payload: unknown): Response {
@@ -162,6 +167,12 @@ beforeEach(() => {
     if (u.includes('/api/i18n/tags')) {
       return Promise.resolve(jsonResponse(tagLabels));
     }
+    if (u.includes('/api/export/history')) {
+      return Promise.resolve(new Response('timestamp,power\n', {
+        status: 200,
+        headers: { 'Content-Disposition': 'attachment; filename=WT001_history.csv' },
+      }));
+    }
     if (u.includes('/history')) {
       return Promise.resolve(jsonResponse(makeHistoryPayload()));
     }
@@ -169,10 +180,7 @@ beforeEach(() => {
     return Promise.reject(new Error(`Unexpected fetch: ${u}`));
   });
   vi.stubGlobal('fetch', fetchMock);
-  // window.open 在 jsdom 未實作（會印 Not implemented），且 CSV 匯出契約只需驗
-  // 「有無被以正確 URL 呼叫」→ 以 spy 取代。
-  openSpy = vi.fn();
-  vi.stubGlobal('open', openSpy);
+  (downloadBlob as unknown as ReturnType<typeof vi.fn>).mockClear();
 });
 
 afterEach(() => {
@@ -523,14 +531,24 @@ describe('HistoryPage — 標籤切換', () => {
 });
 
 describe('HistoryPage — CSV 匯出', () => {
-  it('點「匯出區間」→ window.open 帶 /api/export/history?...format=csv', async () => {
-    await renderHistory();
-    await actFlush(() => fireEvent.click(screen.getByText('匯出區間')));
-    expect(openSpy).toHaveBeenCalledTimes(1);
-    const url = String(openSpy.mock.calls[0][0]);
-    expect(url).toContain('/api/export/history');
-    expect(url).toContain('format=csv');
-    expect(url).toContain('turbine_id=WT001');
+  it('點「匯出區間」→ 帶登入憑證取 /api/export/history?...format=csv、存成後端給的檔名', async () => {
+    setAuthToken('test-token-history-export');
+    try {
+      await renderHistory();
+      await actFlush(() => fireEvent.click(screen.getByText('匯出區間')));
+      const call = fetchMock.mock.calls.find(c => String(c[0]).includes('/api/export/history'));
+      expect(call).toBeDefined();
+      const url = String(call![0]);
+      expect(url).toContain('format=csv');
+      expect(url).toContain('turbine_id=WT001');
+      const headers = (call![1] as RequestInit | undefined)?.headers as Record<string, string> | undefined;
+      expect(headers?.Authorization).toBe('Bearer test-token-history-export');
+      const downloadMock = downloadBlob as unknown as ReturnType<typeof vi.fn>;
+      expect(downloadMock).toHaveBeenCalledTimes(1);
+      expect(downloadMock.mock.calls[0][1]).toBe('WT001_history.csv');
+    } finally {
+      clearAuthToken();
+    }
   });
 });
 

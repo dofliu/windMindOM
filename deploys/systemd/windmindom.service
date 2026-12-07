@@ -1,0 +1,23 @@
+# windMindOM 後端（Linux，長期運轉）。說明見 docs/deploy/long_term_deployment.md §5。
+#   sudo cp deploys/systemd/windmindom.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now windmindom
+# 路徑與使用者照實際改；設定都在專案根目錄的 .env（run.py 會讀）。
+[Unit]
+Description=windMindOM simulated wind farm (backend)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=windmindom
+WorkingDirectory=/opt/windMindOM
+ExecStart=/opt/windMindOM/.venv/bin/python run.py
+# 停止時送 SIGINT（和 Ctrl+C 一樣），讓伺服器把即時模擬的狀態存檔再結束
+KillSignal=SIGINT
+TimeoutStopSec=60
+Restart=always
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

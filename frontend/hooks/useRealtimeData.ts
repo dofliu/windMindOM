@@ -2,8 +2,23 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { type TurbineData, TurbineStatus, type FaultInfo } from '../types';
 import { authFetch } from '../services/authClient';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8100';
-const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8100/ws/realtime';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
+const WS_ENV = import.meta.env.VITE_WS_URL as string | undefined;
+
+/**
+ * 即時資料的 WebSocket 位址。
+ *
+ * - 沒設 ``VITE_WS_URL``（開發時 ``npm run dev``）：直連本機後端 ``ws://localhost:8100``。
+ * - 設成網址：用那個網址。
+ * - 設成空字串（部署時經反向代理，前端與後端同一個網址）：和網頁同一個主機的 ``/ws/realtime``，
+ *   網頁是 https 時用 wss。``VITE_API_BASE`` 也是同樣的規則（空字串＝同一個主機的 ``/api``）。
+ */
+export function realtimeWsUrl(env: string | undefined = WS_ENV, page: Location = window.location): string {
+  if (env === undefined) return 'ws://localhost:8100/ws/realtime';
+  if (env) return env;
+  const scheme = page.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${scheme}//${page.host}/ws/realtime`;
+}
 
 export interface ApiTurbineReading {
   turbineId: string;
@@ -249,12 +264,13 @@ export const useRealtimeData = () => {
 
     function connect() {
       if (disposed) return;
-      const ws = new WebSocket(WS_URL);
+      const url = realtimeWsUrl();
+      const ws = new WebSocket(url);
       wsRef.current = ws;
 
       ws.onopen = () => {
         if (disposed) return;
-        console.log('[WS] Connected to', WS_URL);
+        console.log('[WS] Connected to', url);
         ws.send('ping');
       };
 

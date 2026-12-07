@@ -17,6 +17,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY run.py .
 COPY modules/ modules/
 COPY shared/ shared/
+# 管理工具（API 金鑰、帳號、備份：docker compose exec backend python tools/...）
+COPY tools/ tools/
 
 # Default environment
 ENV BACKEND_PORT=8100

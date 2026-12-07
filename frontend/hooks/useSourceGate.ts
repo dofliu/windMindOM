@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { authFetch } from '../services/authClient';
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 // 'simulation'＝即時模擬（自由跑）；'scenario'＝產生情境（simulator 供批次、不自由跑，
 // DEC-20260720-01 PR B）；'live'＝實接 OPC；'view'＝調閱過去情境（不起來源）。

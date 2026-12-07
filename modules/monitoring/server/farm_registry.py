@@ -394,14 +394,20 @@ class FarmRegistry:
     def migrate_legacy_db(self, legacy_db_path: Path) -> Optional[str]:
         """Wrap an existing wind_farm_data.db as the 'legacy' farm.
 
-        Returns the farm_id if migration occurred, None if already done or no legacy DB.
+        只在登錄裡還沒有任何風場時做（從還沒有風場登錄的舊版升級）。已經有風場時不動那個檔、回 None：
+        那時出現在預設位置的 ``wind_farm_data.db`` 不是要升級的舊資料，而是沒設 ``DB_PATH`` 的程序（在程式
+        目錄跑的測試或工具——``DataBroker`` 一建立就開預設路徑的 ``Storage``）順手建的 DB。以前照樣遷移、還把
+        它設成啟用中的風場：伺服器重啟後換到一座新的空風場，原本的即時模擬不接著跑（WMOM-20261207-01 長跑
+        測試的 24 小時重啟碰到）。
+
+        Returns the farm_id if migration occurred, None if already done, farms already exist or no legacy DB.
         """
         if not legacy_db_path.exists():
             return None
+        if self.list_farms():
+            return None
 
         farm_id = "legacy"
-        if self.get_farm(farm_id):
-            return None
 
         farm_dir = self._farms_dir / farm_id
         farm_dir.mkdir(parents=True, exist_ok=True)

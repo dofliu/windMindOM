@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import { authFetch } from '../services/authClient';
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 export function useHasGearbox(): boolean {
   const [hasGearbox, setHasGearbox] = useState(false);

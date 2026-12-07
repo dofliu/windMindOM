@@ -53,3 +53,6 @@ promo/work/
 live_checkpoint.pkl
 live_checkpoint.pkl.tmp
 live_archive/
+
+# 長期運轉的備份（docker compose 掛在 ./backups，WMOM-20261207-02）
+/backups/

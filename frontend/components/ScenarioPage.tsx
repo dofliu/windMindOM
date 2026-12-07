@@ -22,7 +22,7 @@ import ScenarioDetail, { type SavedScenario, type ScenarioMountRequest } from '.
 import { WIND_PROFILES, windProfileLabel } from '../utils/windProfiles';
 import type { SourceMode } from '../hooks/useSourceGate';
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 interface ScenarioOption {
   id: string;

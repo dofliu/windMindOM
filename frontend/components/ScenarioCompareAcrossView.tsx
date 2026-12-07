@@ -37,7 +37,7 @@ import ScenarioCompareTimelineView from './ScenarioCompareTimelineView';
 import ScenarioCompareDiffView from './ScenarioCompareDiffView';
 import type { SavedScenario } from './ScenarioDetail';
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 type CompareTab = 'summary' | 'timeline' | 'diff';
 

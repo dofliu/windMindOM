@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import type { ScadaTagI18n } from '../types';
 import { authFetch } from '../services/authClient';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 const STORAGE_KEY = 'windFarmLang';
 
 export type Lang = 'en' | 'zh';

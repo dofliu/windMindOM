@@ -13,7 +13,7 @@
  * 「導回登入頁」）。此模組**只管 client 行為**，UI 導向由 `onUnauthorized` 掛入。
  */
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 /** localStorage key — 存 JWT access token。 */
 export const AUTH_TOKEN_STORAGE_KEY = 'wmom_auth_token';
