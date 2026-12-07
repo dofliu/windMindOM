@@ -14,13 +14,13 @@
 | Status | Count |
 |--------|------|
 | open | 4 |
-| in_progress | 3 |
+| in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 194 |
+| done | 195 |
 | **total** | **203** |
 
-最後更新：2026-12-07（**WMOM-20261207-02 done**（DEC-20261207-01）：長期運轉的部署流程 `docs/deploy/long_term_deployment.md`〔Windows＋NSSM / Docker Compose / Linux systemd〕與範本 `deploys/`；修正照流程部署會碰到的問題——前端 `||` 讓同網址退回 localhost、compose 的帳號資料庫不在 volume、正式模式的匯出 401、剛登入誤顯示「後端離線」；新增後端直接提供前端〔`WMOM_FRONTEND_DIST`〕、線上備份 `tools/backup_data.py`、帳號工具 `tools/manage_users.py`。**WMOM-20261207-01 in_progress**：保護電驛合併後的 72 模擬小時長跑。新開 **WMOM-20261207-03**〔低風速時 1 ↔ 2 來回〕。統計表順手對回實際的 issue 狀態〔前次漏改：done 193 → 194〕。open 4 / in_progress 3 / deferred 2 / done 194 = 203。詳見 `work-logs/2026-12/2026-12-07-long-run-and-deployment.md`）。
+最後更新：2026-12-07（**WMOM-20261207-01 done**：72 模擬小時長跑跑完——每台 26,022 筆讀值在 5 次停機〔24 h SIGTERM、48 h SIGKILL、兩次容器重啟＝斷電〕前後都連續、沒有重複；外部 RAG 助理收到的事件和 DB 重建的逐筆相同；找到並修了兩個錯誤：重啟後換成另一座空風場〔舊資料庫遷移，`test_legacy_db_migration.py`〕、事件快照的保留期看實際時間〔`test_snapshot_retention_follows_the_data_clock`〕；實測數字寫進部署文件 §8.2 / §10。**WMOM-20261207-02 done**（DEC-20261207-01）：長期運轉的部署流程 `docs/deploy/long_term_deployment.md`〔Windows＋NSSM / Docker Compose / Linux systemd〕與範本 `deploys/`、部署修正與工具。新開 **WMOM-20261207-03**〔低風速時 1 ↔ 2 來回〕。open 4 / in_progress 2 / deferred 2 / done 195 = 203。詳見 `work-logs/2026-12/2026-12-07-long-run-and-deployment.md`）。
 
 前次最後更新：2026-12-06（**WMOM-20260505-27 / -26 / -28 done**（DEC-20261206-02 / -03）：電網保護改由併網點的保護電驛判定（27 / 59 / 81 / 51＋後備 51B，動作時間和步長無關，事件碼用真實的 ARU 碼，多了 465 / 476）；資料包多 8 個真實 tag（變頻器狀態、併網側電流、電網頻率），合約 1.8；單齒缺陷只做模型層與主管端點。前次：**WMOM-20260505-25 done**：機組詳情頁「載荷 / 疲勞」分頁加上疲勞警報時間軸：塔架 / 葉片的警報等級什麼時候變的、前後等級、當時估的剩餘壽命，新的在前；新端點 `GET /api/turbines/{id}/fatigue-alarms`（任何登入者，只給管理端）、`query_events` 多一個 `event_type` 篩選。母 issue 的 Part A / B / C 與時間軸都做了；各頻帶的 A–D 區門檻曲線與 crest / kurtosis 趨勢沒做（後端只給 1P 的門檻）。open 6 / in_progress 2 / deferred 2 / done 190 = 200。詳見 `work-logs/2026-12/2026-12-06-fatigue-alarm-timeline.md`）。
 
@@ -2132,7 +2132,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261207-01 — 保護電驛合併後的長時間運轉測試（72 模擬小時、正常與強制重啟）
 
-- **Status**: in_progress（24 模擬小時的正常重啟找到一個錯誤並修了：開機時的舊資料庫遷移把程式目錄裡、沒設 `DB_PATH` 的測試建的 `wind_farm_data.db` 搬成 `legacy` 風場、還換成啟用中的風場，重啟後原本的風場沒有接著跑——改成登錄裡已經有風場時不遷移、不換〔`test_legacy_db_migration.py`〕；原本的風場從存檔續跑。事件快照的保留期從實際時間往回算、快照的時間戳卻是風場時鐘，倍率 200 時一列都沒刪〔3 個模擬天 19 萬列〕——改成看資料時鐘〔`test_snapshot_retention_follows_the_data_clock`〕；測試途中容器重啟兩次，等於多做兩次斷電重啟，資料庫 `quick_check` 都 ok、都從存檔續跑）
+- **Status**: done（2026-12-07。14 台 Z72、正式部署的設定、倍率 200 跑 72 模擬小時、最後 10 分鐘倍率 1；停了 5 次——24 h SIGTERM、48 h SIGKILL、執行環境的容器自己重啟兩次〔27.7 / 70.3 h，等於斷電，資料庫 `quick_check` 都 ok〕——每台 26,022 筆讀值全部 10 秒一筆、沒有缺口 / 重複 / 倒退；事件與工單沒有重複、工單時間沒有往回；外部助理收到的事件和 DB 依對外 API 同一條路重建的逐筆相同〔只差關機那一秒的 2 筆〕、沒有洩漏；電驛：18 次風場事件，停機中的機組沒被跳機、事件以外沒有電網跳機、51 不累積；RSS 600–760 MB、WAL 最大 14 MB、log 0 錯誤。找到並修了兩個錯誤：(1) 開機的舊資料庫遷移把程式目錄裡沒設 `DB_PATH` 的測試建的 `wind_farm_data.db` 搬成 `legacy` 風場、還換成啟用中的風場，重啟後原本的風場沒有接著跑——已經有風場時不遷移〔`test_legacy_db_migration.py`〕；(2) 事件快照的 7 天保留期從實際時間往回算、時間戳卻是風場時鐘，倍率 200 時一列都沒刪〔3 個模擬天 19 萬列、0.77 GB，比原始讀值還大〕——改看資料時鐘〔`test_snapshot_retention_follows_the_data_clock`〕。查過不是錯誤的：工單排隊〔2 組維修班一天約 12 張、這次一天約 20 張，可用率 72 %，測試設定造成；部署文件 §6.3 加量能說明〕、351 自動重啟 5 次後 A039〔手冊每小時 5 次〕。低風速的狀態來回放進 WMOM-20261207-03。實測數字寫進部署文件 §1 / §8.2 / §10）
 - **Milestone**: EPIC-SF
 - **Priority**: medium
 - **Estimate**: 0.5 天
@@ -2159,7 +2159,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Priority**: low
 - **Estimate**: 0.5 天
 - **Owner**: -
-- **Source**: WMOM-20261207-01 的長時間運轉測試：WT010 在風場時鐘 2026-12-07 11:29 因風速低於切入停機之後，約 1 分鐘內在 1 與 2 之間換了 13 次狀態才重新起動。
+- **Source**: WMOM-20261207-01 的長時間運轉測試：WT010 在風場時鐘 2026-12-07 11:29 因風速低於切入停機之後，約 1 分鐘內在 1 與 2 之間換了 13 次狀態才重新起動。跑完的分析：WT003 / WT006 / WT013 在 2026-12-08 23:00 前後也一樣；WT011 是切入風速附近發電 → 正常停機 → 再起動每 2–3 分鐘反覆（6 → 9 → 1 → 2 → 4 → 5 → 6），一起看。
 - **Description**: `turbine_physics._update_state` 的 1 → 2 只看「風速 ≥ 切入風速」、2 → 1 只看「風速 < 切入風速」，中間沒有遲滯也沒有計時；風速在切入附近隨亂流上下時每一步都換狀態。每次轉換都是可觀測事件（對外 API、資料包、OPC UA 的狀態都看得到），風速長時間在切入附近時事件流會多一大串沒有意義的轉換。做法候選：2 → 1 用和發電中停機一樣的遲滯（切入 − 0.3 m/s），或 1 → 2 要風速持續夠久。先查手冊對 Standby / Pause 的描述。改了會動到低風速時的狀態讀值與事件：照物理改動守則確認健康風場、批次子步、範例資料包要不要重建。
 - **Depends on**: -
 
