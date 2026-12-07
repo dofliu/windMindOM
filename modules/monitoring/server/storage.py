@@ -1255,7 +1255,10 @@ class Storage:
           （資料時鐘）往回算；沒給才用實際時間——彙整表的時間戳是風場時鐘，歷史回填時用實際時間算會把剛彙整
           好的列刪掉（WMOM-20261126-08）
         - 10-minute aggregates: keep forever
-        - Snapshots: keep last `snapshots_retention_days` days (default 7)
+        - Snapshots: keep last `snapshots_retention_days` days (default 7)，和 1 分鐘彙整一樣從 ``aggregate_clock``
+          （資料時鐘）往回算——快照的時間戳是讀值的時間（即時模擬＝風場時鐘）；用實際時間算時，時間倍率大於 1
+          （風場時鐘跑在實際時間前面）的快照永遠不過期，回填出來的則一寫進來就被刪（WMOM-20261207-01 長跑：
+          3 個模擬天累積 19 萬列、和原始讀值差不多大）
           ★ WMOM-20260505-01: 修補 — 原 schema 註解寫 permanent 但實作 bug，
           snapshots 不清會失控膨脹（彰化 farm 17.5 天累積 41.9 GB）。
           設 7 天 retention 給「事件發生後幾天還可調 snapshot」的合理使用情境。
@@ -1280,7 +1283,7 @@ class Storage:
 
         deleted_snapshots = 0
         if snapshots_retention_days > 0:
-            snap_cutoff = iso_utc(now - timedelta(days=snapshots_retention_days))
+            snap_cutoff = iso_utc((aggregate_clock or now) - timedelta(days=snapshots_retention_days))
             deleted_snapshots = conn.execute(
                 "DELETE FROM turbine_snapshots WHERE timestamp < ?", (snap_cutoff,)
             ).rowcount
