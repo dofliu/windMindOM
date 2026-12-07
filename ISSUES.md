@@ -2132,7 +2132,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261207-01 — 保護電驛合併後的長時間運轉測試（72 模擬小時、正常與強制重啟）
 
-- **Status**: in_progress（24 模擬小時的正常重啟找到一個錯誤並修了：開機時的舊資料庫遷移把程式目錄裡、沒設 `DB_PATH` 的測試建的 `wind_farm_data.db` 搬成 `legacy` 風場、還換成啟用中的風場，重啟後原本的風場沒有接著跑——改成登錄裡已經有風場時不遷移、不換〔`test_legacy_db_migration.py`〕；原本的風場從存檔續跑）
+- **Status**: in_progress（24 模擬小時的正常重啟找到一個錯誤並修了：開機時的舊資料庫遷移把程式目錄裡、沒設 `DB_PATH` 的測試建的 `wind_farm_data.db` 搬成 `legacy` 風場、還換成啟用中的風場，重啟後原本的風場沒有接著跑——改成登錄裡已經有風場時不遷移、不換〔`test_legacy_db_migration.py`〕；原本的風場從存檔續跑。事件快照的保留期從實際時間往回算、快照的時間戳卻是風場時鐘，倍率 200 時一列都沒刪〔3 個模擬天 19 萬列〕——改成看資料時鐘〔`test_snapshot_retention_follows_the_data_clock`〕；測試途中容器重啟兩次，等於多做兩次斷電重啟，資料庫 `quick_check` 都 ok、都從存檔續跑）
 - **Milestone**: EPIC-SF
 - **Priority**: medium
 - **Estimate**: 0.5 天

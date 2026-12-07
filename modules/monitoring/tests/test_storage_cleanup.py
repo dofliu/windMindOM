@@ -143,3 +143,52 @@ def test_cleanup_handles_empty_db(storage):
     """空 DB cleanup 不應 raise，全 0。"""
     result = storage.run_cleanup()
     assert result == {"deleted_raw": 0, "deleted_1m": 0, "deleted_snapshots": 0}
+
+
+def _seed_snapshot_at(storage, moment: datetime, event_ref: str) -> None:
+    """在指定的時間（tz-aware，存成 ``iso_utc`` 的格式，和即時模擬寫的一樣）寫一列快照。"""
+    from simulator.time_utils import iso_utc
+
+    conn = storage._get_conn()
+    conn.execute(
+        """INSERT INTO turbine_snapshots
+           (timestamp, turbine_id, session_id, event_ref, wind_speed, power_output, rotor_speed, scada_json)
+           VALUES (?, 'WT001', NULL, ?, 7.5, 1500.0, 12.5, '{}')""",
+        (iso_utc(moment), event_ref),
+    )
+    conn.commit()
+
+
+def _snapshot_refs(storage) -> set:
+    return {r[0] for r in storage._get_conn().execute("SELECT event_ref FROM turbine_snapshots")}
+
+
+def test_snapshot_retention_follows_the_data_clock(storage):
+    """快照從資料時鐘往回算 7 天（WMOM-20261207-01）。
+
+    長跑測試（時間倍率 200）：風場時鐘跑在實際時間前面兩天多，快照的時間戳都比「實際的今天 − 7 天」新，
+    用實際時間算就一列都不刪——3 個模擬天累積了 19 萬列。反過來，回填出來的快照時間戳在過去，用實際時間算
+    會一寫進來就被刪。
+    """
+    from datetime import timezone
+
+    real_now = datetime.now(timezone.utc)
+    # 風場時鐘在實際時間 30 天之後（加速跑過）：8 天前的快照過期、1 天前的留著
+    ahead = real_now + timedelta(days=30)
+    _seed_snapshot_at(storage, ahead - timedelta(days=8), "stop:ahead:old")
+    _seed_snapshot_at(storage, ahead - timedelta(days=1), "stop:ahead:recent")
+    result = storage.run_cleanup(snapshots_retention_days=7, aggregate_clock=ahead)
+    assert result["deleted_snapshots"] == 1
+    assert _snapshot_refs(storage) == {"stop:ahead:recent"}
+
+
+def test_backfilled_snapshots_are_kept_while_the_data_clock_is_near_them(storage):
+    """回填：資料時鐘在一年前，那時剛寫的快照不能因為「離實際的今天超過 7 天」被刪。"""
+    from datetime import timezone
+
+    past = datetime.now(timezone.utc) - timedelta(days=400)
+    _seed_snapshot_at(storage, past - timedelta(days=1), "stop:backfill:recent")
+    _seed_snapshot_at(storage, past - timedelta(days=9), "stop:backfill:old")
+    result = storage.run_cleanup(snapshots_retention_days=7, aggregate_clock=past)
+    assert result["deleted_snapshots"] == 1
+    assert _snapshot_refs(storage) == {"stop:backfill:recent"}
