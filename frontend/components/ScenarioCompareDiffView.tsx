@@ -33,7 +33,7 @@ import {
 import { HISTORY_LIMIT, METRICS, POWER_TAG } from './ScenarioCompareTimelineView';
 import type { SavedScenario } from './ScenarioDetail';
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 interface Props {
   /** 選取比較的情境（依 A2 並排順序），需含 `config.sim_start`/`turbine_count`。 */

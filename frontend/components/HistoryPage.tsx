@@ -35,6 +35,7 @@ const ReferenceLine: React.FC<any> = RawReferenceLine as unknown as React.FC<any
 import type { TurbineData } from '../types';
 import EventComparisonView from './EventComparisonView';
 import { authFetch } from '../services/authClient';
+import { downloadWithAuth } from '../services/download';
 import {
   Btn,
   Card,
@@ -47,7 +48,7 @@ import {
 } from './ui';
 import { useTheme } from '../theme/ThemeProvider';
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 const TAG_PRESETS: Record<string, string[]> = {
   startup: ['WTUR_TurSt', 'WROT_RotSpd', 'WTUR_TotPwrAt', 'WGEN_GnVtgMs', 'WCNV_CnvGnFrq'],
@@ -270,7 +271,9 @@ const HistoryPage: React.FC<HistoryPageProps> = ({ turbines, lang = 'zh' }) => {
       if (rangeStart) params.set('start', new Date(rangeStart).toISOString());
       if (rangeEnd) params.set('end', new Date(rangeEnd).toISOString());
     }
-    window.open(`${API_BASE}/api/export/history?${params.toString()}`, '_blank');
+    // 帶登入憑證下載：window.open 開新分頁不帶 Authorization，要登入的部署會拿到 401
+    downloadWithAuth(`${API_BASE}/api/export/history?${params.toString()}`, `${selectedTurbineId}_history.csv`)
+      .catch(e => console.error('匯出歷史資料失敗', e));
   };
 
   const toggleEvent = (et: EventType) => setEnabledEventTypes(prev => ({ ...prev, [et]: !prev[et] }));

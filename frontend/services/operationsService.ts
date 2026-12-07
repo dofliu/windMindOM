@@ -13,7 +13,7 @@
 
 import { authFetch } from './authClient';
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 /** 後端回的錯誤：帶 HTTP 狀態碼，畫面依 401 / 403 / 409 給不同的說明。 */
 export class OperationsApiError extends Error {

@@ -110,6 +110,23 @@ def build_default_store() -> UserStore:
     return store
 
 
+def bootstrap_admin_if_empty(store: UserStore) -> bool:
+    """資料庫是空的、又設了 ``WMOM_ADMIN_USER`` / ``WMOM_ADMIN_PASSWORD`` 就建初始 admin（WMOM-20261207-02）。
+
+    給伺服器以外開帳號資料庫的工具用（``tools/manage_users.py``）：伺服器只在第一次有人登入時建，工具若先建了
+    別的帳號，資料庫就不是空的、admin 永遠不會被建立。
+
+    Args:
+        store: 帳號資料庫。
+
+    Returns:
+        這次有沒有建立。
+    """
+    empty = store.count() == 0
+    _maybe_bootstrap_admin(store)
+    return empty and store.count() > 0
+
+
 def _maybe_bootstrap_admin(store: UserStore) -> None:
     """production store 為空時，若設了 ``WMOM_ADMIN_USER``/``WMOM_ADMIN_PASSWORD`` 就建初始 admin；否則 warn。
 

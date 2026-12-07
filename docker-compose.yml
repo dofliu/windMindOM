@@ -1,4 +1,5 @@
 # ── windMindOM Docker Compose ──
+# 長期運轉的部署見 docs/deploy/long_term_deployment.md §4（先在這個檔旁邊建 .env，至少要有 WMOM_JWT_SECRET）。
 # Usage:
 #   docker compose up --build        # Start all services
 #   docker compose up -d             # Start in background
@@ -21,18 +22,43 @@ services:
       - BACKEND_PORT=8100
       - BACKEND_HOST=0.0.0.0
       - MODBUS_PORT=5020
-      # 路徑與 server/storage.py + server/farm_registry.py 的相對解析一致
-      - DB_PATH=/app/modules/monitoring/wind_farm_data.db
+      # 所有要留下來的資料都在 volume（/app/modules/monitoring/data）裡：風場 DB、每日歸檔、即時模擬的存檔、
+      # 帳號與 API 金鑰（WMOM-20261207-02：帳號 DB 原本在 /app 底下，容器重建就不見了）
+      - DB_PATH=/app/modules/monitoring/data/wind_farm_data.db
       - FARM_DATA_DIR=/app/modules/monitoring/data
+      - WMOM_AUTH_DB_URL=sqlite:////app/modules/monitoring/data/wmom_auth.db
+      # 長期運轉的設定，值寫在 compose 旁邊的 .env（見 docs/deploy/long_term_deployment.md）
+      - WMOM_DEV_MODE=${WMOM_DEV_MODE:-false}
+      - WMOM_AUTH_ENFORCE=${WMOM_AUTH_ENFORCE:-true}
+      - WMOM_JWT_SECRET=${WMOM_JWT_SECRET:?set WMOM_JWT_SECRET in .env}
+      - WMOM_ADMIN_USER=${WMOM_ADMIN_USER:-}
+      - WMOM_ADMIN_PASSWORD=${WMOM_ADMIN_PASSWORD:-}
+      - WMOM_LIVE_RESUME=${WMOM_LIVE_RESUME:-true}
+      - WMOM_AUTOSTART_SOURCE=${WMOM_AUTOSTART_SOURCE:-simulation}
+      - WMOM_BACKFILL_DAYS=${WMOM_BACKFILL_DAYS:-0}
+      - WMOM_RAW_RETENTION_DAYS=${WMOM_RAW_RETENTION_DAYS:-183}
+      - WMOM_RAW_HOT_DAYS=${WMOM_RAW_HOT_DAYS:-3}
+      # 風場第一次啟動時自動運轉的預設（之後以營運頁存的設定為準），同 deploys/long_term.env.example
+      - WMOM_FAULT_GENERATOR=${WMOM_FAULT_GENERATOR:-true}
+      - WMOM_CREW=${WMOM_CREW:-true}
+      - WMOM_INSPECTION_PLAN=${WMOM_INSPECTION_PLAN:-true}
+      - WMOM_FARM_EVENTS=${WMOM_FARM_EVENTS:-false}
+      - WMOM_CORS_ORIGINS=${WMOM_CORS_ORIGINS:-}
+      - PYTHONUNBUFFERED=1
     volumes:
       - db-data:/app/modules/monitoring/data
+      # 備份的目的地（docker compose exec backend python tools/backup_data.py --dest /backup/<日期>）
+      - ./backups:/backup
     restart: unless-stopped
+    # 關機時先送 SIGTERM，伺服器存好即時模擬的狀態才結束；預設 10 秒就強制關掉
+    stop_grace_period: 60s
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/api/health')"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 10s
+      # 還原存檔、開始回填要一點時間
+      start_period: 60s
 
   frontend:
     build:

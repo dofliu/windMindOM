@@ -8,8 +8,9 @@ import type { TurbineData } from '../types';
 import { Btn, Card, Field, Input, Select, StatusPill, type PillTone } from './ui';
 import { useTheme } from '../theme/ThemeProvider';
 import { authFetch } from '../services/authClient';
+import { downloadWithAuth } from '../services/download';
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 interface ComparisonEvent {
   id: number;
@@ -98,7 +99,9 @@ const EventComparisonView: React.FC<Props> = ({ turbines, lang = 'zh' }) => {
     if (rangeStart) params.set('start', new Date(rangeStart).toISOString());
     if (rangeEnd) params.set('end', new Date(rangeEnd).toISOString());
     if (eventTypeFilter) params.set('event_type', eventTypeFilter);
-    window.open(`${API_BASE}/api/export/events?${params.toString()}`, '_blank');
+    // 帶登入憑證下載：window.open 開新分頁不帶 Authorization，要登入的部署會拿到 401
+    downloadWithAuth(`${API_BASE}/api/export/events?${params.toString()}`, 'events_export.csv')
+      .catch(e => console.error('匯出事件失敗', e));
   };
 
   return (

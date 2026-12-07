@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 6 |
-| in_progress | 2 |
+| open | 4 |
+| in_progress | 3 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 190 |
-| **total** | **200** |
+| done | 194 |
+| **total** | **203** |
 
-最後更新：2026-12-06（**WMOM-20260505-27 / -26 / -28 done**（DEC-20261206-02 / -03）：電網保護改由併網點的保護電驛判定（27 / 59 / 81 / 51＋後備 51B，動作時間和步長無關，事件碼用真實的 ARU 碼，多了 465 / 476）；資料包多 8 個真實 tag（變頻器狀態、併網側電流、電網頻率），合約 1.8；單齒缺陷只做模型層與主管端點。前次：**WMOM-20260505-25 done**：機組詳情頁「載荷 / 疲勞」分頁加上疲勞警報時間軸：塔架 / 葉片的警報等級什麼時候變的、前後等級、當時估的剩餘壽命，新的在前；新端點 `GET /api/turbines/{id}/fatigue-alarms`（任何登入者，只給管理端）、`query_events` 多一個 `event_type` 篩選。母 issue 的 Part A / B / C 與時間軸都做了；各頻帶的 A–D 區門檻曲線與 crest / kurtosis 趨勢沒做（後端只給 1P 的門檻）。open 6 / in_progress 2 / deferred 2 / done 190 = 200。詳見 `work-logs/2026-12/2026-12-06-fatigue-alarm-timeline.md`）。
+最後更新：2026-12-07（**WMOM-20261207-02 done**（DEC-20261207-01）：長期運轉的部署流程 `docs/deploy/long_term_deployment.md`〔Windows＋NSSM / Docker Compose / Linux systemd〕與範本 `deploys/`；修正照流程部署會碰到的問題——前端 `||` 讓同網址退回 localhost、compose 的帳號資料庫不在 volume、正式模式的匯出 401、剛登入誤顯示「後端離線」；新增後端直接提供前端〔`WMOM_FRONTEND_DIST`〕、線上備份 `tools/backup_data.py`、帳號工具 `tools/manage_users.py`。**WMOM-20261207-01 in_progress**：保護電驛合併後的 72 模擬小時長跑。新開 **WMOM-20261207-03**〔低風速時 1 ↔ 2 來回〕。統計表順手對回實際的 issue 狀態〔前次漏改：done 193 → 194〕。open 4 / in_progress 3 / deferred 2 / done 194 = 203。詳見 `work-logs/2026-12/2026-12-07-long-run-and-deployment.md`）。
+
+前次最後更新：2026-12-06（**WMOM-20260505-27 / -26 / -28 done**（DEC-20261206-02 / -03）：電網保護改由併網點的保護電驛判定（27 / 59 / 81 / 51＋後備 51B，動作時間和步長無關，事件碼用真實的 ARU 碼，多了 465 / 476）；資料包多 8 個真實 tag（變頻器狀態、併網側電流、電網頻率），合約 1.8；單齒缺陷只做模型層與主管端點。前次：**WMOM-20260505-25 done**：機組詳情頁「載荷 / 疲勞」分頁加上疲勞警報時間軸：塔架 / 葉片的警報等級什麼時候變的、前後等級、當時估的剩餘壽命，新的在前；新端點 `GET /api/turbines/{id}/fatigue-alarms`（任何登入者，只給管理端）、`query_events` 多一個 `event_type` 篩選。母 issue 的 Part A / B / C 與時間軸都做了；各頻帶的 A–D 區門檻曲線與 crest / kurtosis 趨勢沒做（後端只給 1P 的門檻）。open 6 / in_progress 2 / deferred 2 / done 190 = 200。詳見 `work-logs/2026-12/2026-12-06-fatigue-alarm-timeline.md`）。
 
 前次最後更新：2026-12-06（**WMOM-20261202-02 done**（DEC-20261206-01）：Z72 是直驅、沒有齒輪箱：資料包 / 回放 / OPC UA / 對外 API 的 8 個齒輪箱欄位留著（刪欄位要升合約主版本），tag 字典的 `note` 與 OPC UA 節點的說明註明不帶資訊、下一個主版本拿掉；前端機組詳情頁在直驅機型不顯示齒輪箱的健康分數、齒輪嚙合頻帶、GMF 與邊帶。範例資料包重建（讀值逐欄相同）。open 7 / in_progress 2 / deferred 2 / done 189 = 200。詳見 `work-logs/2026-12/2026-12-06-gearbox-tags.md`）。
 
@@ -2127,6 +2129,39 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Source**: 做 WMOM-20261126-08 時查「誰讀彙整表」發現的。
 - **Description**: `routers/turbines.py` 的 `farm_trend` 在 12h / 1d 時直接對 `turbine_data` 下 `SUM(power_output) … GROUP BY 時段`：(1) 時段裡每一筆的功率都加進去，全場功率＝真正的值 × 每台機組在時段裡的筆數（12h 約 29 倍、1d 約 58 倍）；(2) 視窗用 `utc_now()`，回填、時間倍率、伺服器停過之後風場時鐘和實際時間對不上，圖是空的或不是最近的；(3) 沒有帶機組的時間範圍查詢，掃整張原始讀值表；(4) 前端 6H 送 `range=12h`、7D 送 `range=1d`。
 - **Depends on**: WMOM-20261126-08
+
+### WMOM-20261207-01 — 保護電驛合併後的長時間運轉測試（72 模擬小時、正常與強制重啟）
+
+- **Status**: in_progress
+- **Milestone**: EPIC-SF
+- **Priority**: medium
+- **Estimate**: 0.5 天
+- **Owner**: Claude
+- **Source**: 劉老師 2026-12-07「做個長時間運轉測試」（WMOM-20260505-27 / -26 / -28 合併之後，PR dofliu/windMindOM#278）。
+- **Description**: 用正式部署的設定（`WMOM_DEV_MODE=false`、`WMOM_AUTH_ENFORCE=true`、`WMOM_LIVE_RESUME`、`WMOM_AUTOSTART_SOURCE`）跑 14 台 Z72 的即時風場 72 模擬小時（時間倍率 200），故障產生器、模擬維修班、自動定檢、持續警報開單、風場事件（頻率調高，讓電驛常常動作）都開著；24 小時正常停止重啟（SIGTERM）、48 小時強制砍掉重啟（SIGKILL），最後 10 分鐘倍率 1。同時用 API 金鑰模擬外部 RAG 助理每 5 秒輪詢對外 API。檢查：讀值的取樣間隔、重複與倒退；電驛（停機中的機組不被跳機、事件之外沒有電網跳機、51 反時限不累積、事件後機組回到發電）；狀態來回；事件重複；工單、準備卡、可用率、歸檔、彙整表；記憶體、DB、WAL；log 的錯誤；對外資料有沒有帶答案。
+- **Depends on**: WMOM-20260505-27（done）
+
+### WMOM-20261207-02 — 長期運轉的部署流程與部署修正（前端同網址、帳號資料庫進 volume、備份與帳號工具）
+
+- **Status**: done（2026-12-07，DEC-20261207-01。部署文件 `docs/deploy/long_term_deployment.md`〔Windows＋NSSM、Docker Compose、Linux systemd 三種、第一次設定、驗收、日常維運、備份與還原、升級、常見問題、安全〕與範本 `deploys/`〔`long_term.env.example`、systemd unit、nginx 設定〕。修正：(1) 前端 35 個檔案 `VITE_API_BASE || 'http://localhost:8100'` → `??`，空字串（同一個網址）不再退回 localhost——Docker 的 nginx 前端在別台電腦的瀏覽器上原本連不到後端；即時資料的 WebSocket 位址抽成 `realtimeWsUrl`；`frontend/.env.production` 讓 `npm run build` 預設同網址；(2) 後端 `WMOM_FRONTEND_DIST` 直接提供建好的前端，一台電腦只要一個服務、不必裝 nginx〔`/api/`、`/ws/` 底下沒有的路徑照 API 的樣子回 404〕；(3) docker-compose 的帳號資料庫原本在容器的 `/app` 底下、不在 volume 裡，重建容器帳號與 API 金鑰就沒了，改到 volume；加正式模式的設定、`stop_grace_period`、`./backups` 掛載；Dockerfile 帶 `tools/`；(4) `tools/backup_data.py`：伺服器跑著也能備份〔SQLite 一次複製的線上備份、每座風場先複製存檔再備 DB、歸檔日檔只複製新的〕；(5) `tools/manage_users.py`：建帳號、列出、重設密碼、停用 / 恢復——原本沒有改密碼的方式；工具先照伺服器的規則建 `.env` 的 admin；(6) 正式模式剛登入時側欄顯示「後端離線」最多 30 秒〔健康檢查在登入前拿到 401、30 秒後才重查〕，改成登入狀態一變就重查；(7) `tools/external_api_keys.py` 讀 `.env`；(8) 正式模式下歷史資料頁與事件比較頁的「匯出」用 `window.open` 開 API 網址、不帶登入憑證，會拿到 401——改成帶憑證下載〔`frontend/services/download.ts` 的 `downloadWithAuth`〕，真瀏覽器下載到 CSV。在複製出來的資料夾照文件從頭部署一次：`.env` 範本 → 啟動 → 瀏覽器登入〔API 與 WebSocket 都走同一個網址〕→ 建帳號、發金鑰 → 正常停止續跑 → 線上備份 → 換資料夾還原，都通過。code review 的 3 個必修〔分段備份在持續寫入時做不完、存檔與 DB 的時間差、Linux `useradd` 建了家目錄讓 `git clone` 失敗〕與應修都修了。Windows 的 NSSM / 防火牆 / 排程指令沒有實機驗證）
+- **Milestone**: EPIC-SF
+- **Priority**: medium
+- **Estimate**: 1 天
+- **Owner**: Claude
+- **Source**: 劉老師 2026-12-07「如果要在另外一台電腦讓這套系統跑起來長期運轉，請跟我說詳細的部署流程」。
+- **Description**: 寫出在另一台電腦長期運轉的完整流程，並修掉照流程部署時會碰到的問題。
+- **Depends on**: -
+
+### WMOM-20261207-03 — 低風速時 SHUTDOWN（1）↔ STANDBY（2）每 1–2 秒來回
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: low
+- **Estimate**: 0.5 天
+- **Owner**: -
+- **Source**: WMOM-20261207-01 的長時間運轉測試：WT010 在風場時鐘 2026-12-07 11:29 因風速低於切入停機之後，約 1 分鐘內在 1 與 2 之間換了 13 次狀態才重新起動。
+- **Description**: `turbine_physics._update_state` 的 1 → 2 只看「風速 ≥ 切入風速」、2 → 1 只看「風速 < 切入風速」，中間沒有遲滯也沒有計時；風速在切入附近隨亂流上下時每一步都換狀態。每次轉換都是可觀測事件（對外 API、資料包、OPC UA 的狀態都看得到），風速長時間在切入附近時事件流會多一大串沒有意義的轉換。做法候選：2 → 1 用和發電中停機一樣的遲滯（切入 − 0.3 m/s），或 1 → 2 要風速持續夠久。先查手冊對 Standby / Pause 的描述。改了會動到低風速時的狀態讀值與事件：照物理改動守則確認健康風場、批次子步、範例資料包要不要重建。
+- **Depends on**: -
 
 ### WMOM-20261206-01 — 回答文字的評分：和人的判定對照（抽查校準）
 

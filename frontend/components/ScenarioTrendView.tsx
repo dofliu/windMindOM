@@ -29,7 +29,7 @@ import type { SavedScenario } from './ScenarioDetail';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const ReferenceLine: React.FC<any> = RawReferenceLine as unknown as React.FC<any>;
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 const POWER_TAG = 'WTUR_TotPwrAt';
 const WIND_TAG = 'WMET_WSpeedNac';

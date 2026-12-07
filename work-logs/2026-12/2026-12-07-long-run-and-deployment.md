@@ -1,0 +1,73 @@
+# 2026-12-07 — 長期運轉的部署流程（WMOM-20261207-02）＋保護電驛合併後的長時間運轉測試（WMOM-20261207-01）
+
+> Session 類型：文件＋修正＋測試
+> 主導：Claude（劉老師：「好 做個長時間運轉測試。另外我如果要在另外一台電腦讓這套系統跑起來長期運轉，請跟我說詳細的部署流程」）
+> 結果：部署流程寫好、照流程從頭部署驗過一次，修了照流程部署會碰到的 8 個問題（DEC-20261207-01）。長時間運轉測試見 §3（進行中）。
+
+---
+
+## 1. 部署流程
+
+文件 `docs/deploy/long_term_deployment.md`，範本 `deploys/`：
+
+- 三種裝法：**A. Windows＋NSSM**（推薦，和開發環境一樣）、**B. Docker Compose**、**C. Linux systemd**（＋選用 nginx）。
+- 一台電腦一個服務：後端用 `WMOM_FRONTEND_DIST` 直接提供建好的前端，瀏覽器、外部 RAG 助理都連 8100。
+- 程式（`C:\windMindOM`）與資料（`C:\windMindOM-data`：風場 DB、每日歸檔、即時模擬存檔、帳號資料庫）分開放。
+- 第一次設定（帳號、API 金鑰、營運頁、時間倍率保持 1）、驗收清單、日常維運、備份與還原 / 搬家、升級、常見問題、安全。
+- `deploys/long_term.env.example` 的 JWT 金鑰與管理員密碼留空：忘了填就登入不了，不會帶著範例值上線。
+
+## 2. 照流程部署時碰到、修掉的問題
+
+| # | 問題 | 修法 |
+|---|------|------|
+| 1 | 前端 35 個檔案 `VITE_API_BASE \|\| 'http://localhost:8100'`：空字串（前端與後端同一個網址）被當成沒設、退回 localhost。Docker 的 nginx 前端（`ENV VITE_API_BASE=`）在別台電腦的瀏覽器上其實連不到後端 | 改 `??`；即時資料的 WebSocket 位址抽成 `realtimeWsUrl`（空字串＝同主機，https 用 wss）；`frontend/.env.production` 讓 `npm run build` 預設同網址 |
+| 2 | Windows 上同網址要另裝 nginx | 後端 `WMOM_FRONTEND_DIST`（`mount_frontend`，掛在所有路由之後；`/api/`、`/ws/` 底下沒有的路徑回 JSON 404、WebSocket 直接關閉） |
+| 3 | docker-compose 的帳號資料庫預設在容器的 `/app` 底下、不在 volume 裡，重建容器帳號與 API 金鑰就沒了；也沒有正式模式的設定 | 帳號資料庫放進 volume；正式模式的環境變數、`stop_grace_period: 60s`、`./backups` 掛載、healthcheck 的 `start_period` 60 秒；Dockerfile 帶 `tools/` |
+| 4 | 沒有備份工具（即時運轉中的 SQLite 不能直接複製） | `tools/backup_data.py`：SQLite 一次複製的線上備份、每座風場先複製存檔再備 DB、歸檔日檔只複製新的、目的地不能在資料夾裡 |
+| 5 | 沒有改密碼的畫面或端點：管理員忘記密碼只能刪掉帳號資料庫 | `tools/manage_users.py`（建、列、重設密碼、停用 / 恢復） |
+| 6 | 在伺服器第一次有人登入之前先用工具建帳號，資料庫就不是空的，`.env` 的 admin 永遠不會被建立（實測 admin 登入 401） | 工具先照伺服器的規則建 admin（`users.bootstrap_admin_if_empty`） |
+| 7 | 正式模式剛登入時側欄顯示「後端離線」最多 30 秒（健康檢查在登入前拿到 401，30 秒後才重查） | 登入狀態一變就重查 |
+| 8 | 正式模式下歷史資料頁與事件比較頁的「匯出」用 `window.open` 開 API 網址，新分頁不帶登入憑證，拿到 401 | `services/download.ts` 的 `downloadWithAuth`（`authFetch` → Blob） |
+
+另外 `tools/external_api_keys.py` 也讀 `.env`（和伺服器同一個帳號資料庫）。
+
+### 2.1 驗證
+
+- 在 scratchpad 複製一份 repo，`.env` 只照範本填（不設任何環境變數，從別的目錄啟動）：
+  - 啟動：`前端網頁由後端提供`、`autostart: live simulation, fresh state`、14 台。
+  - 先用工具建帳號 → 工具先建了 `.env` 的 admin → admin 與新帳號都能登入。
+  - 發 API 金鑰 → `/api/ext/v1/status` 200、`other_endpoints_require_login: true`；不登入打主管端點 401。
+  - 營運頁的開關照 `.env`：故障產生器、維修班、自動定檢開，風場事件關。
+  - SIGINT 停止 → `resumed from checkpoint`。
+  - 伺服器跑著時備份 → 5 個 DB `integrity_check` 都 ok → 換一個資料夾還原 → 續跑、登入、金鑰都正常。
+  - Playwright：登入後側欄「後端正常」，API 與 WebSocket 都打同一個網址（`127.0.0.1:8197`）；歷史資料「匯出區間」下載到 `WT001_scada_history.csv`。
+- 測試：前端 vitest 74 個檔 / 1572 個測試、`tsc` 0；後端 `tests/`＋`modules/auth`＋對外 API＋新增的測試 632 passed。
+  - 新增：`test_frontend_mount.py`（4）、`test_backup_data_cli.py`（9；含「比一段大的 DB、寫入不停要 15 秒內備完」——改回分段複製時這個大小要 30 秒）、`test_manage_users_cli.py`（4）、`download.test.ts`（4）、`useRealtimeData` 的 `realtimeWsUrl`（3）；匯出的兩個測試改驗帶 Authorization 下載。
+- **沒有實機驗證的**：Windows 的 NSSM、防火牆、`powercfg`、`schtasks` 指令（這裡沒有 Windows）；Docker（沒有 docker）。指令照官方語法寫，code review 核對過。
+
+### 2.2 Code review（code-reviewer 子代理）
+
+必修 3 個都修了：
+
+1. `source.backup(target, pages=4096)` 分段複製：來源被別的連線寫入時下一段從頭來，每 10 秒寫入、約 2 GB 的風場 DB 永遠備不完 → `pages=-1`，加併發測試（mutation 驗過：改回分段時測試失敗）。
+2. 存檔先複製、所有 DB 備完才換下一個：多座風場時存檔與 DB 的時間差可能超過還原容許的 120 秒，那段讀值會寫兩次 → 每座風場複製存檔後緊接著備它的 DB。
+3. 文件 Linux 的 `useradd --create-home` 讓 `/opt/windMindOM` 不是空的，`git clone` 失敗 → `--no-create-home` ＋ `install -d`。
+
+應修：SQLite URI 用 `Path.as_uri()`；帳號資料庫網址用 SQLAlchemy 的 `make_url` 解析；`/api/`、`/ws/` 底下沒有的路徑回 JSON 404（原本掛前端後 POST 會回 405）；文件加 `.env` 存成 UTF-8、compose `.env` 的 `$` 要寫 `$$`；`manage_users` 改用公開的 `bootstrap_admin_if_empty`；歸檔日檔的「已經備過」加看時間。留著沒做：掛前端之後 `/api/x/`（多一個結尾斜線）不再轉址——目前沒有任何路由或前端的呼叫用到，寫進 CLAUDE.md 部署守則（新增路由不要用結尾斜線）。
+
+## 3. 長時間運轉測試（WMOM-20261207-01）
+
+進行中。設定：正式部署的設定（`WMOM_DEV_MODE=false`、`WMOM_AUTH_ENFORCE=true`、`WMOM_LIVE_RESUME`、`WMOM_AUTOSTART_SOURCE=simulation`、`WMOM_RAW_HOT_DAYS=1`）、14 台 Z72、時間倍率 200；故障產生器平均 3 天一次、最慢 12 小時到最嚴重；維修班；自動定檢 2 天；持續警報開單；風場事件三種都開、頻率調高（讓電驛常常動作）。24 模擬小時 SIGTERM 重啟、48 模擬小時 SIGKILL 重啟、72 模擬小時倍率改 1 再跑 10 分鐘。旁邊用 API 金鑰模擬外部 RAG 助理每 5 秒輪詢事件、工單、準備卡，另一支每 30 秒記記憶體與 DB 大小。
+
+前 13 模擬小時的中途分析：讀值每台都是 10 秒一筆（開頭對齊時段的一筆除外）、沒有重複或倒退；PLC 事件 105 筆、沒有重複；電驛：沒有在停機中的機組被跳機、事件以外沒有電網跳機、51 反時限的累積一直是 0；外部助理收到的東西沒有重複、沒有錯誤、沒有洩漏答案；log 沒有錯誤。
+
+觀察到的兩件事：
+
+- 每次電網擾動，所有跳機的機組都開故障維修工單、維修班到場「修」4 小時（機組其實 0.6 分鐘後就自己恢復發電），算進非計畫停機——這是 DEC-20261127-10 的既定設計（「派人去看了才知道沒事」），不改。
+- WT010 在風速低於切入停機之後，約 1 分鐘內在 SHUTDOWN（1）與 STANDBY（2）之間換了 13 次狀態：1 → 2 只看「風速 ≥ 切入」、2 → 1 只看「風速 < 切入」，中間沒有遲滯。既有的行為，改了會動到低風速時的狀態讀值與事件——另開 **WMOM-20261207-03**。
+
+## 4. 下次怎麼接手
+
+- §3 跑完後補結果、把實測的記憶體 / 磁碟數字填進部署文件 §10、WMOM-20261207-01 結案。
+- 有 Windows 的機器時，照部署文件 §3 實際裝一次 NSSM 服務，確認停止服務時有存檔（log 的 `Shutdown complete`、下次啟動 `resumed from checkpoint`）。
+- WMOM-20261207-03（低風速 1 ↔ 2 來回）：先查手冊對 Standby / Pause 的描述再改。

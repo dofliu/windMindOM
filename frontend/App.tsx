@@ -55,7 +55,7 @@ import { ScenarioMountProvider, useScenarioMount } from './contexts/ScenarioMoun
 import { type ScenarioMountRequest } from './components/ScenarioDetail';
 import { wtIdToTurbineIndex } from './utils/turbineNaming';
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 type ViewId =
   | 'overview'
@@ -236,7 +236,9 @@ const AppShell: React.FC = () => {
       cancelled = true;
       clearInterval(id);
     };
-  }, []);
+    // 登入 / 登出後馬上重查：要登入的部署（WMOM_AUTH_ENFORCE）在登入前查到的是 401，
+    // 不重查的話剛登入的前 30 秒會一直顯示「後端離線」
+  }, [auth.isAuthenticated]);
 
   // ── 資料來源選擇 gate（WMOM-20260719-04/-05, DEC-20260719-01 #3）──
   // 後端開機 idle（不自動起來源）。狀態機抽到 useSourceGate（可測 + 含登出防呆）。

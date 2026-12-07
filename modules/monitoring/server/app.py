@@ -544,3 +544,62 @@ async def _ws_broadcast_loop():
         for ws in disconnected:
             if ws in ws_clients:
                 ws_clients.remove(ws)
+
+
+def mount_frontend(application: FastAPI, dist_dir: Optional[str]) -> bool:
+    """後端直接提供建好的前端網頁（WMOM-20261207-02，長期運轉的部署）。
+
+    設 ``WMOM_FRONTEND_DIST``＝``frontend/dist``（``npm run build`` 的輸出）時，瀏覽器開
+    ``http://<這台電腦>:8100/`` 就是前端，和 ``/api/``、``/ws/`` 同一個網址——不必另外裝 nginx。
+    前端是單頁應用（畫面切換不改網址），``html=True`` 讓 ``/`` 回 ``index.html`` 就夠了。
+
+    要在所有 API 路由之後呼叫：掛在 ``/`` 的靜態檔只接前面的路由都沒有對到的請求。``/api/``、``/ws/`` 底下
+    沒有的路徑不交給靜態檔：HTTP 回和 FastAPI 一樣的 JSON 404（靜態檔對 POST 會回 405）、WebSocket 直接關閉。
+    和不掛前端時唯一的差別：``/api/x/``（多一個結尾斜線）不再轉址到 ``/api/x``——目前沒有任何路由或前端的呼叫
+    用到這個轉址。
+
+    Args:
+        application: FastAPI app。
+        dist_dir: 前端的建置輸出資料夾（相對路徑以專案根目錄為準）；None 或空字串＝不提供前端
+            （預設，前端另外跑）。
+
+    Returns:
+        有沒有掛上（資料夾裡要有 ``index.html``）。
+    """
+    if not dist_dir:
+        return False
+    from pathlib import Path
+
+    from fastapi.responses import JSONResponse
+    from fastapi.staticfiles import StaticFiles
+    from starlette.types import Receive, Scope, Send
+    from starlette.websockets import WebSocketClose
+
+    class _FrontendFiles(StaticFiles):
+        """前端的靜態檔；``/api/``、``/ws/`` 底下沒有對到路由的請求照 API 的樣子回 404。"""
+
+        async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+            path = str(scope.get("path", ""))
+            if scope["type"] == "websocket":
+                await WebSocketClose()(scope, receive, send)
+                return
+            if path in ("/api", "/ws") or path.startswith(("/api/", "/ws/")):
+                await JSONResponse({"detail": "Not Found"}, status_code=404)(scope, receive, send)
+                return
+            await super().__call__(scope, receive, send)
+
+    dist = Path(dist_dir).expanduser()
+    if not dist.is_absolute():
+        dist = Path(__file__).resolve().parents[3] / dist  # 相對路徑以專案根目錄為準，不看啟動目錄
+    dist = dist.resolve()
+    if not (dist / "index.html").is_file():
+        print(f"[frontend] WMOM_FRONTEND_DIST={dist_dir} 裡沒有 index.html，不提供前端"
+              "（先在 frontend/ 執行 npm run build）")
+        return False
+    application.mount("/", _FrontendFiles(directory=str(dist), html=True), name="frontend")
+    print(f"[frontend] 前端網頁由後端提供：{dist}")
+    return True
+
+
+# 放在檔案最後：所有路由都登記完了才掛
+mount_frontend(app, os.environ.get("WMOM_FRONTEND_DIST", "").strip() or None)

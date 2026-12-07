@@ -9,7 +9,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useRealtimeData } from '../useRealtimeData';
+import { realtimeWsUrl, useRealtimeData } from '../useRealtimeData';
 import { TurbineStatus } from '../../types';
 import { setAuthToken, clearAuthToken } from '../../services/authClient';
 
@@ -218,5 +218,24 @@ describe('useRealtimeData — authFetch 稽核（WMOM-20260925-01）', () => {
     expect(authHeaderOf(fetchMock.mock.calls[0][1] as RequestInit | undefined)).toBe(
       'Bearer test-token-realtime',
     );
+  });
+});
+
+describe('realtimeWsUrl（部署：VITE_WS_URL 設成空字串＝同一個主機）', () => {
+  const page = (protocol: string, host: string) => ({ protocol, host }) as Location;
+
+  it('沒設定時直連本機後端（開發）', () => {
+    expect(realtimeWsUrl(undefined, page('http:', 'example:3100'))).toBe('ws://localhost:8100/ws/realtime');
+  });
+
+  it('設成網址時照用', () => {
+    expect(realtimeWsUrl('ws://10.0.0.5:8100/ws/realtime', page('http:', 'x'))).toBe(
+      'ws://10.0.0.5:8100/ws/realtime',
+    );
+  });
+
+  it('空字串時用網頁的主機，https 用 wss', () => {
+    expect(realtimeWsUrl('', page('http:', '192.168.1.20:3100'))).toBe('ws://192.168.1.20:3100/ws/realtime');
+    expect(realtimeWsUrl('', page('https:', 'farm.example.org'))).toBe('wss://farm.example.org/ws/realtime');
   });
 });

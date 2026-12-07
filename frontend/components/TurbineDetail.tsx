@@ -43,7 +43,7 @@ import TrendChartPanel from './TrendChartPanel';
 import { useScenarioMount } from '../contexts/ScenarioMountContext';
 import { useHasGearbox } from '../hooks/useHasGearbox';
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 const TUR_STATE_LABELS: Record<number, { en: string; zh: string }> = {
   1: { en: 'Shutdown', zh: '自動停機' },

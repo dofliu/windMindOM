@@ -2322,6 +2322,21 @@ DEC-20261202-03：手冊 QA 答案檔給了學生，「找到的頁」可以照�
   - 3 個內部 tag `WDRV_TthDefSev`、`WVIB_GearEnvFreq`、`WVIB_GearEnvAmp` 進 `MODEL_INTERNAL_TAGS`，不對外。
 - **之後**：有齒輪箱的機型進來（機型設定檔 WMOM-20261202-03）、有那個機型的警報目錄時，再登記成故障情境並補標準答案欄位。
 
+## DEC-20261207-01 — 長期運轉的部署：一台電腦一個服務（後端提供前端）、資料與帳號放同一個資料夾、伺服器跑著做線上備份
+
+- **日期**：2026-12-07（WMOM-20261207-02）
+- **問題**：要把系統裝在另一台電腦當一座一直運轉的仿真風場。照現有的東西部署會碰到：(1) 前端 `VITE_API_BASE || 'http://localhost:8100'` 把空字串（前端與後端同一個網址）當成沒設，退回 localhost——Docker 的 nginx 前端在別台電腦的瀏覽器上連不到後端；(2) docker-compose 的帳號資料庫預設在容器的 `/app` 底下、不在 volume 裡，重建容器帳號與 API 金鑰就沒了，也沒有正式模式的設定；(3) Windows 上要同一個網址得另外裝 nginx；(4) 即時運轉中的 SQLite 不能直接複製，沒有備份工具；(5) 沒有改密碼的畫面或端點，管理員忘記密碼只能刪掉帳號資料庫；(6) 正式模式（要登入）下歷史資料與事件比較的「匯出」用 `window.open` 開 API 網址，新分頁不帶登入憑證，拿到 401。
+- **決定**：
+  - 後端 `WMOM_FRONTEND_DIST`（`server/app.py` 的 `mount_frontend`，掛在所有路由之後）直接提供 `npm run build` 的輸出：瀏覽器、外部系統都連 8100。`/api/`、`/ws/` 底下沒有的路徑照 API 的樣子回 JSON 404、WebSocket 直接關閉，不交給靜態檔。nginx 留作選用（80 埠、HTTPS、分兩台）。
+  - 前端的後端位址一律 `import.meta.env.VITE_API_BASE ?? 'http://localhost:8100'`：沒設＝開發用 localhost、空字串＝同一個網址；`frontend/.env.production` 讓正式版建置預設同網址；即時資料的 WebSocket 由 `realtimeWsUrl` 決定（空字串＝同主機，https 用 wss）。
+  - 下載檔案一律帶登入憑證（`downloadWithAuth`：`authFetch` → Blob），不用 `window.open` 開 API 網址。
+  - 資料都放在 `FARM_DATA_DIR` 一個資料夾，帳號資料庫（`WMOM_AUTH_DB_URL`）也放進去；docker-compose 同樣放進 volume。程式與資料分開放，升級換程式不動資料。
+  - 備份 `tools/backup_data.py`：SQLite 一次複製的線上備份（分段的話來源每被寫一次就重來，每 10 秒寫入、約 2 GB 的熱資料永遠備不完）；每座風場先複製即時模擬的存檔、緊接著備它的 DB，存檔只比 DB 舊一點（還原後那一段重跑、去重，在 120 秒 × 時間倍率的容許範圍內）；歸檔日檔只複製新的。
+  - 帳號 `tools/manage_users.py`（建、列、重設密碼、停用 / 恢復），和 API 金鑰的工具一樣直接操作帳號資料庫、讀同一份 `.env`；資料庫是空的時先照伺服器的規則建 `.env` 的 admin（`users.bootstrap_admin_if_empty`）。
+  - 長期運轉的時間倍率保持 1；要補歷史用回填（倍率大於 1 時時鐘跑到實際時間前面，調回也不退，而且倍率存在存檔裡）。
+  - 範本與文件：`deploys/long_term.env.example`（密鑰與管理員密碼留空——忘了填就登入不了，不會帶著範例值上線）、`deploys/systemd/windmindom.service`、`deploys/nginx/windmindom.conf`、`docs/deploy/long_term_deployment.md`。
+- **不做**：Windows 的安裝腳本（沒有 Windows 環境可以驗證，文件給逐行的指令）；HTTPS 與對外網路（教室 / 實驗室網路；需要時前面放 nginx 或 VPN）；管理帳號的畫面（工具夠用，之後要再開 issue）。
+
 ## DEC-{YYYYMMDD}-{NN} — 一句話描述
 
 **Date**: YYYY-MM-DD

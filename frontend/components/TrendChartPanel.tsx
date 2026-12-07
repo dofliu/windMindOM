@@ -4,7 +4,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { rightAxisTags } from '../utils/chartAxes';
 import { authFetch } from '../services/authClient';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 // Commonly used tag groups
 const TAG_PRESETS: Record<string, { label_en: string; label_zh: string; tags: string[] }> = {

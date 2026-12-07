@@ -1,7 +1,8 @@
 """對外唯讀 API 的金鑰管理 CLI（WMOM-20261125-02，EPIC-SF 第 1 項）。
 
 直接操作 auth DB（不必登入），與 admin 端點 ``/api/auth/api-keys`` 相同。請在伺服器那台機器、用與伺服器相同的
-``WMOM_AUTH_DB_URL`` 執行（沒設＝目前目錄的 ``wmom_auth.db``，所以也要在伺服器的啟動目錄下執行）。伺服器不必
+``WMOM_AUTH_DB_URL`` 執行（環境變數沒設時讀專案根目錄的 ``.env``，和 ``run.py`` 一樣；都沒有＝目前目錄的
+``wmom_auth.db``，所以也要在伺服器的啟動目錄下執行）。伺服器不必
 重啟：新金鑰立刻可用，撤銷立刻失效。
 
 範例：
@@ -87,4 +88,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    from run import _load_dotenv  # 和伺服器讀同一份 .env 的 WMOM_AUTH_DB_URL（已經設的環境變數優先）
+
+    _load_dotenv()
     sys.exit(main())

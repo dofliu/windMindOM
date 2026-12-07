@@ -2,6 +2,9 @@
 
 本文件介紹如何在 Windows 環境下啟動 **windMindOM（風心智運維平台）** 的後端及前端服務以進行測試。
 
+> 這份是開發 / 測試用的啟動方式（示範帳號、兩個終端機）。要在另一台電腦**長期運轉**（開機自動跑、資料保存半年、正式登入），
+> 照 [`docs/deploy/long_term_deployment.md`](deploy/long_term_deployment.md)。
+
 ---
 
 ## ⚡ 一鍵啟動 (推薦)

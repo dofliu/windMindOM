@@ -11,7 +11,7 @@
 
 import { authFetch } from './authClient';
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string) || 'http://localhost:8100';
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
 // ─── Enums（與後端 string Enum 對齊） ─────────────────────────────────────
 

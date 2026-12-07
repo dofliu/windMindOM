@@ -16,7 +16,8 @@
  *   - `useTheme` → ThemeProvider 包裹（用真實 theme，驗實際渲染）。
  *   - `global.fetch` → 以 `vi.fn()` 接管，路由 `/api/maintenance/events/compare` 回
  *     `{ timeline, summary, farm_events }`；未預期 URL 直接 reject，避免靜默吞掉新呼叫。
- *   - `window.open` → stub 成 `vi.fn`（匯出 CSV 驗 URL 拼裝；jsdom 未實作 open）。
+ *   - 匯出 CSV 走 `authFetch` → Blob（WMOM-20261207-02：window.open 不帶登入憑證，要登入的部署會 401）；
+ *     `downloadBlob` mock 掉，只驗 URL、Authorization 與檔名。
  *
  * ⚠️ mount 時 effect 會 fetch→setState；所有 render 一律以 `await renderView(...)`
  * （內部 `act(async)` 包 render + flush microtask）收尾，避免 act() 警告污染輸出。
@@ -30,6 +31,13 @@ import EventComparisonView from '../EventComparisonView';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import type { TurbineData } from '../../types';
 import { setAuthToken, clearAuthToken } from '../../services/authClient';
+import { downloadBlob } from '../../services/reportingService';
+
+vi.mock('../../services/reportingService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/reportingService')>();
+  return { ...actual, downloadBlob: vi.fn() };
+});
+const downloadBlobMock = downloadBlob as unknown as Mock;
 
 type Lang = 'en' | 'zh';
 
@@ -78,6 +86,12 @@ function installFetch(opts: { body?: CompareBody; rejectAll?: boolean } = {}) {
   fetchMock = vi.fn((url: string) => {
     if (opts.rejectAll) return Promise.reject(new Error(`network down: ${url}`));
     if (url.includes('/api/maintenance/events/compare')) return jsonRes(body);
+    if (url.includes('/api/export/events')) {
+      return Promise.resolve(new Response('ts,code\n', {
+        status: 200,
+        headers: { 'Content-Disposition': 'attachment; filename=events_export.csv' },
+      }));
+    }
     return Promise.reject(new Error(`unexpected fetch: ${url}`));
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -87,9 +101,6 @@ function installFetch(opts: { body?: CompareBody; rejectAll?: boolean } = {}) {
 function compareCalls(): string[] {
   return fetchMock.mock.calls.map(c => String(c[0])).filter(u => u.includes('/events/compare'));
 }
-
-// ─── window.open stub（匯出 CSV）──────────────────────────────────────────────
-let openMock: Mock;
 
 // ─── render helper（flush mount fetch effect）────────────────────────────────
 
@@ -110,8 +121,7 @@ async function renderView(props: { lang?: Lang; turbines?: TurbineData[] } = {})
 
 beforeEach(() => {
   installFetch();
-  openMock = vi.fn();
-  vi.stubGlobal('open', openMock);
+  downloadBlobMock.mockClear();
 });
 
 afterEach(() => {
@@ -242,15 +252,24 @@ describe('EventComparisonView — filters / 匯出', () => {
     expect(urls.some((u) => u.includes('event_type=fatigue'))).toBe(true);
   });
 
-  it('「匯出 CSV」→ window.open 帶 /api/export/events?format=csv', async () => {
-    await renderView({ lang: 'zh' });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '匯出 CSV' }));
-    });
-    expect(openMock).toHaveBeenCalledTimes(1);
-    const url = String(openMock.mock.calls[0][0]);
-    expect(url).toContain('/api/export/events');
-    expect(url).toContain('format=csv');
+  it('「匯出 CSV」→ 帶登入憑證取 /api/export/events?format=csv、存成後端給的檔名', async () => {
+    setAuthToken('test-token-export');
+    try {
+      await renderView({ lang: 'zh' });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '匯出 CSV' }));
+      });
+      await waitFor(() => expect(downloadBlobMock).toHaveBeenCalledTimes(1));
+      const call = fetchMock.mock.calls.find(c => String(c[0]).includes('/api/export/events'));
+      expect(call).toBeDefined();
+      const url = String(call![0]);
+      expect(url).toContain('format=csv');
+      const headers = (call![1] as RequestInit | undefined)?.headers as Record<string, string> | undefined;
+      expect(headers?.Authorization).toBe('Bearer test-token-export');
+      expect(downloadBlobMock.mock.calls[0][1]).toBe('events_export.csv');
+    } finally {
+      clearAuthToken();
+    }
   });
 
   it('lang=en 匯出鈕文字（Export CSV）', async () => {
