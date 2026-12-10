@@ -7,5 +7,5 @@
 pytest>=8.0              # 測試框架
 httpx>=0.27             # fastapi/starlette TestClient 後端（測試專用；production 用 uvicorn 不需）
 openpyxl>=3.1            # tests/test_plc_tags.py 核對 Z72 tag 清單與 xlsx（build tools 也用）
-pypdf>=4.0               # 手冊章節索引與手冊 QA 答案檔核對手冊原文（WMOM-20261129-02）
+pypdf>=4.0,<7            # 手冊章節索引與手冊 QA 答案檔核對手冊原文（WMOM-20261129-02）；7.x 擷取的文字不同，索引與摘錄對不上（WMOM-20261210-12）
 anthropic>=2,<3          # tests/test_event_answer_grading.py 核對 kit 的評分程式送給 Claude API 的請求（不連線；WMOM-20261202-04）
