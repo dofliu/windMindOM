@@ -1,0 +1,57 @@
+{
+ "namespace_index": 2,
+ "pack_columns": 113,
+ "wt001_nodes_readable": 113,
+ "wt001_nodes_missing": [],
+ "opcua_vs_rest": {
+  "WTUR_TurSt": [
+   6.0,
+   6.0
+  ],
+  "WTUR_TotPwrAt": [
+   670.0,
+   670.0
+  ],
+  "WROT_RotSpd": [
+   16.14,
+   16.14
+  ],
+  "WMET_WSpeedNac": [
+   8.3,
+   8.3
+  ],
+  "WGEN_GnBrgTmp1": [
+   36.9,
+   36.9
+  ]
+ },
+ "nodes_browsed": 2696,
+ "internal_tags_exposed": [],
+ "internal_tags_known": 25,
+ "write": "refused: BadUserAccessDenied User does not have permission to perform the requested opera",
+ "WT007 ActiveAlarm[0..2]": [
+  0,
+  0,
+  0
+ ],
+ "WT007 ActiveTrip1[0..2]": [
+  229,
+  0,
+  0
+ ],
+ "WT007 ActiveTrip2[0..2]": [
+  0,
+  0,
+  0
+ ],
+ "status_node": "running",
+ "WT007 REST": {
+  "turState": 1,
+  "activeFaults": [
+   [
+    229,
+    true
+   ]
+  ]
+ }
+}

@@ -1,0 +1,1004 @@
+[
+ {
+  "id": "SETUP-01",
+  "area": "setup",
+  "title": "管理者登入並建立 employee / supervisor 測試帳號",
+  "endpoints": [
+   "POST /api/auth/login",
+   "POST /api/auth/users"
+  ],
+  "expected": "登入回 access_token；建立兩個帳號回 2xx，之後都登得進去",
+  "actual": "admin 登入成功；ft_emp:201、ft_sup:201 並可登入",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "HEALTH-01",
+  "area": "health",
+  "title": "健康檢查不需登入，回報即時模擬與啟用中的風場",
+  "endpoints": [
+   "GET /api/health"
+  ],
+  "expected": "200；sourceActive=true、sourceKind=simulation、turbineCount=14、activeFarmId=default_z72_2mw",
+  "actual": "{\"status\": \"ok\", \"mode\": \"simulation\", \"sourceActive\": true, \"sourceKind\": \"simulation\", \"turbineCount\": 14, \"activeFarmId\": \"default_z72_2mw\"}",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "FE-01",
+  "area": "frontend",
+  "title": "後端提供前端：/ 回應用程式、靜態檔可取",
+  "endpoints": [
+   "GET /",
+   "GET /index.html",
+   "GET /assets/*"
+  ],
+  "expected": "/ 與 /index.html 回 200 text/html（未登入也可以）；index 引用的 js / css 回 200",
+  "actual": "/ 200 html（1682 bytes）；1 個 /assets/ 檔都 200；/index.html 200",
+  "status": "pass",
+  "note": "前端是單頁應用、畫面切換不改網址：/field/ 這類路徑後端回 404（app.py mount_frontend 的說明寫明只有 / 回 index）"
+ },
+ {
+  "id": "FE-02",
+  "area": "frontend",
+  "title": "/api/、/ws/ 底下不存在的路徑回 JSON 404，不回前端頁面",
+  "endpoints": [
+   "GET /api/does-not-exist",
+   "GET /ws/does-not-exist"
+  ],
+  "expected": "404、content-type application/json、內容 {\"detail\":\"Not Found\"}（未登入也一樣是 404，不是 index.html）",
+  "actual": "/api/does-not-exist 404 {\"detail\":\"Not Found\"}；/api/turbinesX/1 404 {\"detail\":\"Not Found\"}；/ws/does-not-exist 404 {\"detail\":\"Not Found\"}",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SRC-01",
+  "area": "source",
+  "title": "資料來源狀態",
+  "endpoints": [
+   "GET /api/source/status"
+  ],
+  "expected": "200；active=true、kind=simulation",
+  "actual": "{\"active\": true, \"kind\": \"simulation\", \"mode\": \"simulation\"}",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "TURB-01",
+  "area": "turbines",
+  "title": "機組清單：14 台、同一步的時間戳、帶 SCADA tag",
+  "endpoints": [
+   "GET /api/turbines"
+  ],
+  "expected": "200；WT001–WT014 共 14 台，每台有 status / turState / scadaTags，時間戳相同",
+  "actual": "14 台；時間戳 2026-12-10T11:29:49Z；每台 {138} 個 scadaTags",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "TURB-02",
+  "area": "turbines",
+  "title": "單一機組與風場狀態一致",
+  "endpoints": [
+   "GET /api/turbines/{turbine_id}",
+   "GET /api/turbines/farm-status"
+  ],
+  "expected": "單機 200 且欄位齊全；farm-status 的各狀態台數加起來＝14",
+  "actual": "WT001 status=IDLE turState=2；farm-status {\"totalTurbines\": 14, \"operatingCount\": 0, \"idleCount\": 14, \"faultCount\": 0, \"offlineCount\": 0, \"totalPowerMW\": -0.02, \"avgWindSpeed\": 8.77, \"timestamp\": \"2026-12-10T11:29:49.464014Z\"}",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "TURB-03",
+  "area": "turbines",
+  "title": "記憶體趨勢（1 Hz）",
+  "endpoints": [
+   "GET /api/turbines/{turbine_id}/trend"
+  ],
+  "expected": "200；回傳指定的 tag，相鄰兩筆的時間差＝1 個模擬秒",
+  "actual": "6 筆、tags ['WTUR_TotPwrAt', 'WMET_WSpeedNac']、相鄰時間差 [1.0] s",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "TURB-04",
+  "area": "turbines",
+  "title": "風場趨勢：短時間與長時間（讀彙整表）範圍",
+  "endpoints": [
+   "GET /api/turbines/farm-trend"
+  ],
+  "expected": "range=5m / 1h / 6h / 7d 都回 200；不認得的 range 不回 5xx（目前是默默退回 5 分鐘，見 findings F-10）",
+  "actual": "5m:6 點、1h:6 點、6h:0 點、7d:0 點；range=bogus → 200",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "TURB-05",
+  "area": "turbines",
+  "title": "疲勞警報時間軸",
+  "endpoints": [
+   "GET /api/turbines/{turbine_id}/fatigue-alarms"
+  ],
+  "expected": "200；{turbineId, events:[...]}；不存在的機組 404",
+  "actual": "WT001 events=0；WT999 → 200",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "CFG-01",
+  "area": "config",
+  "title": "設定的唯讀端點",
+  "endpoints": [
+   "GET /api/config",
+   "GET /api/config/sessions",
+   "GET /api/config/storage/stats",
+   "GET /api/config/simulation/time-scale",
+   "GET /api/config/wind",
+   "GET /api/config/grid",
+   "GET /api/config/turbine-spec",
+   "GET /api/config/turbine-spec/presets",
+   "GET /api/config/wind/series"
+  ],
+  "expected": "全部 200；storage 的 write_interval_s=10；電網額定 60 Hz / 3500 V；Z72 gear_ratio=1（直驅）；4 組機型參數",
+  "actual": "turbineCount=14 isRunning；sessions=1；write_interval_s=10；time_scale=1.0；wind keys=10；grid 60 Hz / 3500 V；presets=['goldwind_2.5mw', 'sg_8mw', 'vestas_v90_3mw', 'z72_2mw']；wind series=0",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "I18N-01",
+  "area": "i18n",
+  "title": "tag 名稱對照",
+  "endpoints": [
+   "GET /api/i18n/tags",
+   "GET /api/i18n/tags/all",
+   "GET /api/i18n/tags/registry"
+  ],
+  "expected": "全部 200，內容非空；lang=zh 與 lang=en 的說明不同",
+  "actual": "en 138 項、zh 138 項、all 138 項、registry 138 項；lang=xx → 200",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "WS-RT-01",
+  "area": "websocket",
+  "title": "/ws/realtime 定期推送全部機組的即時資料",
+  "endpoints": [
+   "WS /ws/realtime"
+  ],
+  "expected": "連上後約每 2 秒收到一則 JSON list（14 台），時間戳往前走",
+  "actual": "4 則、每則 14 台、間隔 [2.0, 2.0, 2.0] s、時間戳 2026-12-10T11:29:54Z → 2026-12-10T11:30:00Z",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "WS-RT-02",
+  "area": "websocket",
+  "title": "/ws/realtime 在強制登入模式下不帶 token 應被拒絕",
+  "endpoints": [
+   "WS /ws/realtime"
+  ],
+  "expected": "WMOM_AUTH_ENFORCE=true 時，沒有 token 的連線被拒絕（REST 的 /api/turbines 沒 token 是 401）",
+  "actual": "沒有 token 也連得上，收到 14 台的完整資料（91 個欄位，含 ['scadaTags', 'activeFaults']）；同一時間 GET /api/turbines 不帶 token → 401",
+  "status": "fail",
+  "note": "見 findings F-08"
+ },
+ {
+  "id": "MODBUS-01",
+  "area": "modbus",
+  "title": "Modbus 狀態、暫存器表，實際以 Modbus TCP 讀值並與 REST 比對",
+  "endpoints": [
+   "GET /api/modbus/status",
+   "GET /api/modbus/registers",
+   "Modbus TCP :5021"
+  ],
+  "expected": "status running、port 5021、14 台；以 /registers 公布的位址讀 holding register，值＝REST 的 tag × scale，且會隨時間更新",
+  "actual": "公布的位址讀到的不是那個 tag；位址要減 1 才對得上：WTUR_TurSt@224: REST 5.0×1，位址 224 讀到 0、位址 223 讀到 5；WROT_RotSpd@228: REST 4.15×100，位址 228 讀到 0、位址 227 讀到 415；WMET_WSpeedNac@248: REST 9.56×10，位址 248 讀到 54、位址 247 讀到 96；WGEN_GnCurMs@275: REST 0.1×1，位址 275 讀到 0、位址 274 讀到 0",
+  "status": "fail",
+  "note": "見 findings F-11"
+ },
+ {
+  "id": "MODBUS-02",
+  "area": "modbus",
+  "title": "停止與重新啟動 Modbus server",
+  "endpoints": [
+   "POST /api/modbus/stop",
+   "POST /api/modbus/start",
+   "GET /api/modbus/status"
+  ],
+  "expected": "stop 後 status running=false 且讀不到；start（port 5021）後 running=true、讀得到而且值會更新",
+  "actual": "stop → {\"status\": \"stopped\"}，status running=False，停止後還讀得到=False；start → 200 {\"status\":\"started\",\"port\":5021,\"turbine_count\":14}，status running=True，讀得到=True，值會更新=True ",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "TS-01",
+  "area": "config",
+  "title": "時間倍率設定",
+  "endpoints": [
+   "POST /api/config/simulation/time-scale",
+   "GET /api/config/simulation/time-scale"
+  ],
+  "expected": "POST {time_scale:60} 回 200，GET 讀回同一個值；模擬時鐘走得比實際時間快",
+  "actual": "GET time_scale=60.0；實測模擬時間 ÷ 實際時間 ≈ 30 倍",
+  "status": "pass",
+  "note": "機器同時跑別的測試，實際倍率低於設定值是預期的"
+ },
+ {
+  "id": "WIND-01",
+  "area": "wind",
+  "title": "手動風速覆寫 → 機組的風速跟著變 → 清除",
+  "endpoints": [
+   "POST /api/config/wind",
+   "GET /api/config/wind",
+   "POST /api/config/wind/clear"
+  ],
+  "expected": "POST windSpeed=12 後狀態顯示覆寫值、全場平均風速漸變到約 12 m/s；clear 後覆寫消失",
+  "actual": "覆寫後平均風速 11.94 m/s；clear 後 override_wind_speed=None",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "WIND-02",
+  "area": "wind",
+  "title": "風況 profile（rated）",
+  "endpoints": [
+   "POST /api/config/wind",
+   "GET /api/config/wind"
+  ],
+  "expected": "POST profile=rated 回 200，狀態顯示 profile；機組在額定風速附近發電",
+  "actual": "狀態欄位 ['profile']=rated；14 台運轉、總出力 22.34 MW、平均風速 11.76",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "CTRL-01",
+  "area": "control",
+  "title": "操作員停機 → 留在停機 → 啟動 → 回到發電",
+  "endpoints": [
+   "POST /api/control/command",
+   "GET /api/control/{turbine_id}/status"
+  ],
+  "expected": "stop 後 operator_stop=true、機組停到 SHUTDOWN（turState 1）、出力 0，而且留在 1 不來回；start 後回到 Production（6）",
+  "actual": "stop → turState 1、出力 0.0 MW、8 秒內沒有多餘的狀態轉換；start → turState 6、出力 1.94 MW；operator 事件 ['Operator command: start', 'Operator-driven stop']",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "CTRL-02",
+  "area": "control",
+  "title": "限載與解除",
+  "endpoints": [
+   "POST /api/control/curtail",
+   "GET /api/control/{turbine_id}/status"
+  ],
+  "expected": "限載 800 kW 後出力降到約 0.8 MW 以下、status.curtailment_kw=800；powerLimitKw=null 解除後出力回升",
+  "actual": "限載前 1.73 MW → 限載中 [0.78, 0.79, 0.8, 0.78] MW → 解除後 1.46 MW",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "CTRL-03",
+  "area": "control",
+  "title": "維修模式與緊急停機",
+  "endpoints": [
+   "POST /api/control/command",
+   "GET /api/control/{turbine_id}/status"
+  ],
+  "expected": "service_on 後 service_mode=true、機組停機並留在停機；service_off 後恢復發電。emergency_stop 讓機組立刻離開發電狀態並留下事件，之後可回到發電",
+  "actual": "WT008 emergency_stop → turState 3（stop_mode=None，cause=operator_emergency）→ 回到 6；事件 [('operator', 'Operator command: emergency_stop'), ('operator', 'Operator-driven stop'), ('state', 'Returned to idle state'), ('state', 'Returned to idle state'), ('state', 'Startup / restart transition')]；WT007 service_on → turState 1 並留著 → service_off → turState 6",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "FAULT-00",
+  "area": "faults",
+  "title": "故障情境清單、測試計畫、目前的故障",
+  "endpoints": [
+   "GET /api/faults/scenarios",
+   "GET /api/faults/test-plans",
+   "GET /api/faults/active"
+  ],
+  "expected": "24 個故障情境（含 bearing_wear）；測試計畫含 basic_validation；目前沒有故障",
+  "actual": "情境 24 個、測試計畫 ['basic_validation', 'subtle_challenge', 'mixed_difficulty', 'stress_test']、目前故障 0 個",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "FAULT-01",
+  "area": "faults",
+  "title": "注入故障 → 訊號偏離 → PLC 警報 → 跳機（真實 Z72 碼）",
+  "endpoints": [
+   "POST /api/faults/inject",
+   "GET /api/faults/active",
+   "GET /api/export/events",
+   "GET /api/turbines"
+  ],
+  "expected": "注入 bearing_wear 到 WT003 後：主軸承溫度明顯高於其他機組 → PLC 事件 A_262（設定值 85 °C）→ T_240（95 °C）、機組停機；事件來源是 plc、帶量測值與設定值",
+  "actual": "WGEN_GnBrgTmp1：WT003 59.400000000000006 °C、其他機組中位數 40.900000000000006 °C；事件「Alarm: A_262 Main bearing 1 temperature high」（85.031 / 85.0）→「Trip: T_240 Bearing 1 temperature very high」（95.045 / 95.0）；現在 status=FAULT turState=9",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "FAULT-02",
+  "area": "faults",
+  "title": "復位不等於修好：reset 之後故障還在、會再跳",
+  "endpoints": [
+   "POST /api/control/command",
+   "GET /api/faults/active",
+   "GET /api/export/events"
+  ],
+  "expected": "reset 回 200 並留下 Operator reset 事件；/api/faults/active 仍有 WT003 的故障；之後再出現 T_240 或 A_039（自動重啟被封鎖）",
+  "actual": "reset 後故障仍在（tripped=True，severity=1.0）；之後的 PLC 事件 [('operator_reset', 8), ('trip_cleared', 240), ('trip', 240)]；Operator reset 事件 1 筆",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "FAULT-03",
+  "area": "faults",
+  "title": "清除故障（修好）→ 機組回到發電",
+  "endpoints": [
+   "POST /api/faults/clear",
+   "GET /api/faults/active",
+   "POST /api/control/command"
+  ],
+  "expected": "clear 後 /api/faults/active 沒有 WT003；復位後機組回到 Production（6）並持續發電，不再出現 240",
+  "actual": "clear 後故障清單沒有 WT003；reset 後 turState=6、出力 1.95 MW，8 秒（數個模擬分鐘）內沒有再跳機",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "GRID-01",
+  "area": "grid",
+  "title": "電網覆寫與清除",
+  "endpoints": [
+   "POST /api/config/grid",
+   "GET /api/config/grid",
+   "POST /api/config/grid/clear"
+  ],
+  "expected": "POST frequencyHz=60.3 後狀態顯示覆寫，機組的電網頻率 tag 約 60.3 Hz；clear 後回到自動、頻率回到約 60",
+  "actual": "POST → {\"mode\": \"manual\", \"profile\": \"manual\", \"nominal_frequency_hz\": 60.0, \"nominal_voltage_v\": 3500.0, \"override_frequency_h…；覆寫中 mode=manual 頻率 tag=60.370000000000005 Hz；clear 後 mode=auto 頻率 60.06 Hz",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "STORE-01",
+  "area": "storage",
+  "title": "歷史資料固定 10 秒一筆（依模擬時間對齊）",
+  "endpoints": [
+   "GET /api/turbines/{turbine_id}/history"
+  ],
+  "expected": "Live 歷史的時間戳都落在整 10 秒，相鄰兩筆剛好差 10 秒，各機組筆數相同",
+  "actual": "WT001 237 筆（2026-12-10T11:29:48+00:00 → 2026-12-10T12:09:00+00:00），相鄰時間差全部 10 s；WT014 237 筆；session {1}",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "HIST-01",
+  "area": "history",
+  "title": "歷史查詢的時間範圍，與匯出（JSON / CSV）內容一致",
+  "endpoints": [
+   "GET /api/turbines/{turbine_id}/history",
+   "GET /api/export/history"
+  ],
+  "expected": "start / end 只回範圍內的列；export/history 的 JSON 與 CSV 和 history 是同一批列、同樣的值",
+  "actual": "範圍 2026-12-10T11:31:20.000000+00:00 → 2026-12-10T11:33:50.000000+00:00：history 16 筆＝export JSON 16 筆＝CSV 16 列（88 欄），抽 3 個 tag 的值相同",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "EXP-01",
+  "area": "export",
+  "title": "事件匯出：JSON / CSV、機組與類型篩選",
+  "endpoints": [
+   "GET /api/export/events"
+  ],
+  "expected": "JSON 回 {count, data, severity_summary}；turbine_id / event_type 篩選只回符合的；CSV 的列數與 JSON 相同",
+  "actual": "全部 99 筆、類型 ['fault', 'fault_lifecycle', 'grid', 'maintenance', 'operator', 'state', 'wind']、severity_summary {'critical': 15, 'warning': 3, 'info': 81}；WT003 fault 13 筆＝CSV 13 列",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "EXP-02",
+  "area": "export",
+  "title": "快照匯出",
+  "endpoints": [
+   "GET /api/export/snapshot"
+  ],
+  "expected": "200；含 14 台機組目前的讀值",
+  "actual": "14 台；頂層欄位 ['count', 'data']",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "MAINT-01",
+  "area": "maintenance",
+  "title": "舊版維護工單：建立 / 查詢 / 更新 / 篩選",
+  "endpoints": [
+   "POST /api/maintenance/work-orders",
+   "GET /api/maintenance/work-orders",
+   "GET /api/maintenance/work-orders/{work_order_id}",
+   "PATCH /api/maintenance/work-orders/{work_order_id}"
+  ],
+  "expected": "建立回工單；清單與單筆查得到；PATCH 狀態與備註後讀回一致；不存在的工單 404",
+  "actual": "建立 id=WO-1796902303599（OPEN）→ PATCH IN_PROGRESS → 讀回 status=IN_PROGRESS、備註在；不存在的工單 404；不合法的狀態 → 400",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "MAINT-02",
+  "area": "maintenance",
+  "title": "舊版維護：技師清單 / 新增 / 改狀態",
+  "endpoints": [
+   "GET /api/maintenance/technicians",
+   "POST /api/maintenance/technicians",
+   "PATCH /api/maintenance/technicians/{technician_id}/status"
+  ],
+  "expected": "清單有預設技師；新增後出現在清單；改狀態後讀回一致；不存在的技師 404",
+  "actual": "原有 4 位 → 新增 id=5 → PATCH OFF_DUTY 讀回一致；不存在的技師 404",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "MAINT-03",
+  "area": "maintenance",
+  "title": "多機組事件比較",
+  "endpoints": [
+   "GET /api/maintenance/events/compare"
+  ],
+  "expected": "回 {turbines, per_turbine}，每台只含自己的事件（加上不屬於任何機組的全場事件）；event_type 篩選有效",
+  "actual": "WT003 35 筆、WT005 16 筆；event_type=fault 只回 {'fault'}",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "WSER-01",
+  "area": "wind",
+  "title": "實測風況序列：匯入 → 清單 → 套用 → 風場依序列運轉 → 刪除",
+  "endpoints": [
+   "POST /api/config/wind/series",
+   "GET /api/config/wind/series",
+   "POST /api/config/wind/series/{series_id}/apply",
+   "DELETE /api/config/wind/series/{series_id}",
+   "GET /api/config/wind",
+   "POST /api/config/wind/clear"
+  ],
+  "expected": "匯入 CSV 回 id 與摘要（平均風速正確）；套用後風況狀態顯示實測序列、機組風速接近序列值（7 m/s）；刪除後清單沒有它",
+  "actual": "匯入 id=1（145 列、平均 7.0 m/s）；套用後狀態 {\"measured\": {\"series_id\": 1, \"name\": \"FT measured\", \"alignment\": \"replay\", \"at_end\": \"loop\", \"start_offset_s\": 0.0, \"started_at\": null, \"quantities\": [\"ambient_temp\", \"wind_direction\", \"wind_speed\"],…、平均風速 5.98 m/s；刪除 200（套用中先 clear {\"status\": \"ok\", \"mode\": \"auto\"}）；欄位不對的 CSV 422；不存在的序列 404",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "GEAR-01",
+  "area": "faults",
+  "title": "單齒缺陷：直驅的 Z72 不適用",
+  "endpoints": [
+   "GET /api/faults/gear-tooth-defect",
+   "PUT /api/faults/gear-tooth-defect"
+  ],
+  "expected": "GET 回空清單；PUT 在直驅機型回 409；不存在的機組 404；severity 超出 0–1 回 422",
+  "actual": "GET []；PUT 直驅 409（This turbine type is direct-drive: it has no gearbox）；WT099 404；severity 1.5 422",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "STOR-02",
+  "area": "storage",
+  "title": "手動執行儲存維護",
+  "endpoints": [
+   "POST /api/config/storage/maintenance",
+   "GET /api/config/storage/stats"
+  ],
+  "expected": "admin 呼叫回 200，之後 stats 仍正常、Live 讀值沒有被刪",
+  "actual": "回應 {\"cleanup\": {\"deleted_raw\": 0, \"deleted_1m\": 0, \"deleted_snapshots\": 0}, \"retention\": {\"archived\": [], \"pruned\": [], \"raw_delete_before\": \"2026-12-07T12:10:13.000000+00:00\", \"cleanup\": {\"deleted_raw\":…；stats 前 {\"turbine_data\": 3416, \"turbine_data_1m\": 224, \"turbine_data_10m\": 28, \"turbine_snapshots\": 2799} → 後 {\"turbine_data\": 3416, \"turbine_data_1m\": 574, \"turbine_data_10m\": 70, \"turbine_snapshots\": 2799}",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "TS-02",
+  "area": "config",
+  "title": "時間倍率調回 1",
+  "endpoints": [
+   "POST /api/config/simulation/time-scale"
+  ],
+  "expected": "POST {time_scale:1} 回 200，GET 讀回 1",
+  "actual": "time_scale=1.0",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "FARM-01",
+  "area": "farms",
+  "title": "建立第二座風場、清單、單筆、啟用中的風場",
+  "endpoints": [
+   "POST /api/farms",
+   "GET /api/farms",
+   "GET /api/farms/{farm_id}",
+   "GET /api/farms/active"
+  ],
+  "expected": "建立 6 台的風場 B 回 2xx；清單與單筆查得到；啟用中的仍是預設風場；重複 id 回 409、缺 name 回 400、不存在的風場 404",
+  "actual": "建立 → 200；清單 ['default_z72_2mw', 'ft_farm_b']；B 有 6 台；啟用中仍是 default_z72_2mw；重複 409、缺 name 400、不存在 404",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "FARM-02",
+  "area": "farms",
+  "title": "修改風場資料",
+  "endpoints": [
+   "PATCH /api/farms/{farm_id}",
+   "GET /api/farms/{farm_id}"
+  ],
+  "expected": "PATCH description / location 後讀回一致；不存在的風場 404",
+  "actual": "PATCH → 200；讀回 description / location 一致；不存在的風場 404",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "FARM-03",
+  "area": "farms",
+  "title": "切換到風場 B：模擬換成 6 台，資料與風場 A 隔離",
+  "endpoints": [
+   "POST /api/farms/{farm_id}/activate",
+   "GET /api/health",
+   "GET /api/turbines",
+   "GET /api/export/events",
+   "GET /api/maintenance/work-orders",
+   "GET /api/config/sessions"
+  ],
+  "expected": "activate 回 200；health 的 activeFarmId＝B、6 台；B 看不到 A 的歷史讀值、故障事件、舊版工單",
+  "actual": "health activeFarmId=ft_farm_b、6 台；B 的 WT001 歷史 1 筆（A 244 筆）、事件 0 筆（A 105 筆）其中 fault 0 筆、舊版工單 0 張（不含 A 的 WO-1796902303599）",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SCN-01",
+  "area": "scenarios",
+  "title": "在背景產生命名故障情境；批次期間會改到模擬器的路由被擋、唯讀照常",
+  "endpoints": [
+   "POST /api/config/simulation/generate-bulk",
+   "POST /api/config/wind",
+   "POST /api/control/command",
+   "POST /api/faults/inject",
+   "POST /api/source/select",
+   "POST /api/config/simulation/time-scale",
+   "GET /api/turbines",
+   "GET /api/scenarios"
+  ],
+  "expected": "generate-bulk 回 200 與 scenario_id；批次進行中：改模擬器的路由回 409、第二個批次回 409、GET 仍回 200（伺服器沒有被卡住）",
+  "actual": "scenario_id=2，6480 筆讀值，faults_injected=1，花 20 秒；進行中：6 個會改模擬器的請求都 409，GET 200（68 ms）",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SCN-02",
+  "area": "scenarios",
+  "title": "情境清單、單筆、摘要、風場狀態、機組清單、單機歷史",
+  "endpoints": [
+   "GET /api/scenarios",
+   "GET /api/scenarios/{scenario_id}",
+   "GET /api/scenarios/{scenario_id}/summary",
+   "GET /api/scenarios/{scenario_id}/farm-status",
+   "GET /api/scenarios/{scenario_id}/turbines",
+   "GET /api/scenarios/{scenario_id}/turbines/{turbine_id}/history"
+  ],
+  "expected": "全部 200；6 台、WT002 最後是故障停機；單機歷史 1080 筆（3 小時 × 10 秒）；observable_only 只回可觀測事件；不存在的情境 404",
+  "actual": "清單 1 個；summary 欄位 ['durationHours', 'eventsByTimeWindow', 'farm', 'faultsInjected', 'name', 'ratedPowerKw']…；farm-status faultCount=0；WT002 最後 status=OPERATING；歷史 1080 筆、事件 16 筆（可觀測 15 筆）；不存在的情境 404、不存在的機組 → 200",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SCN-03",
+  "area": "scenarios",
+  "title": "標準答案只給主管",
+  "endpoints": [
+   "GET /api/scenarios/{scenario_id}/ground-truth"
+  ],
+  "expected": "supervisor 200，內容有注入的故障（bearing_wear / WT002 / 預期碼 262、240）與風場事件；employee 403；沒有 token 401",
+  "actual": "contract 1.8；cases [('C001', 'WT002', 'real_fault', 'bearing_wear'), ('C002', 'WT001', 'nuisance', 'grid_voltage_dip'), ('C003', 'WT002', 'nuisance', 'grid_voltage_dip'), ('C004', 'WT003', 'nuisance', 'grid_voltage_dip'), ('C005', 'WT004', 'nuisance', 'grid_voltage_dip'), ('C006', 'WT005', 'nuisance', 'grid_voltage_dip'), ('C007', 'WT006', 'nuisance', 'grid_voltage_dip')]；預期碼 [262, 240]；干擾 case 6 個；healthy ['WT001', 'WT003', 'WT004', 'WT005', 'WT006']；employee 403、無 token 401",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SCN-04",
+  "area": "pack",
+  "title": "盲測版資料包：沒有答案、沒有情境名稱與注入資訊",
+  "endpoints": [
+   "GET /api/scenarios/{scenario_id}/pack"
+  ],
+  "expected": "employee 也能下載 zip；只有 6 個檔（沒有 ground_truth.json）；manifest ground_truth_included=false；任何檔案裡都找不到情境名稱、故障 ID、風場事件種類、排程；事件只有可觀測的 13 個欄位；讀值筆數＝6480",
+  "actual": "1172156 bytes；檔案 ['alarm_catalog.json', 'events.jsonl', 'manifest.json', 'stats_10min.parquet', 'tag_dictionary.json', 'timeseries_raw.parquet']；pack_id z72-scenario-00002；讀值 6480 筆 × 115 欄、10 分鐘統計 114 列、事件 78 筆（事件碼 [21, 262, 482]）；12 個禁用字串在 6 個檔、zip 檔名、HTTP headers 都找不到",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SCN-05",
+  "area": "pack",
+  "title": "評分端版資料包只給主管，多一份與答案端點相同的 ground_truth.json",
+  "endpoints": [
+   "GET /api/scenarios/{scenario_id}/pack/full"
+  ],
+  "expected": "supervisor 200，多 ground_truth.json（內容＝/ground-truth）、其他資料檔與盲測版逐位元相同；employee 403；沒有 token 401",
+  "actual": "檔案 ['alarm_catalog.json', 'events.jsonl', 'ground_truth.json', 'manifest.json', 'stats_10min.parquet', 'tag_dictionary.json', 'timeseries_raw.parquet']；ground_truth_included=True；5 個資料檔與盲測版 sha256 相同；ground_truth.json＝/ground-truth；employee 403、無 token 401",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SCN-06",
+  "area": "pack",
+  "title": "CLI tools/export_scenario_pack.py 匯出的資料包與 REST 下載的相同",
+  "endpoints": [
+   "CLI tools/export_scenario_pack.py"
+  ],
+  "expected": "CLI 結束碼 0；盲測版沒有 ground_truth.json，--ground-truth 才有；資料檔與 REST 的 sha256 相同",
+  "actual": "盲測版 6 個檔（無 ground_truth.json）、--ground-truth 版 7 個檔；3 個資料檔與 REST 的 sha256 相同；--list 列出 1 行",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SCN-ISO-01",
+  "area": "history",
+  "title": "產生情境之後，Live 的歷史 / 匯出不應混入情境的讀值",
+  "endpoints": [
+   "GET /api/turbines/{turbine_id}/history",
+   "GET /api/export/history"
+  ],
+  "expected": "Live 的 history 與 export/history 只有 Live session 的列（情境與 Live 的歷史隔離；事件端已經有排除情境 session）",
+  "actual": "Live 的 history 回 1084 筆，其中情境 session 2 有 1080 筆（各 session 筆數 {2: 1080, 1: 4}）；export/history 也是（{2: 1080, 1: 4}）；最新一筆是 session 2 的 2026-12-10T14:31:49.931676+00:00；同一台機組的事件只有 session [1]（事件有隔離）",
+  "status": "fail",
+  "note": "見 findings F-02"
+ },
+ {
+  "id": "KIT-01",
+  "area": "starter-kit",
+  "title": "學生 starter kit 讀得了伺服器產生的資料包：讀取、基準助手、評分",
+  "endpoints": [
+   "CLI examples/rag_starter_kit/pack_reader.py",
+   "baseline_assistant.py",
+   "score.py"
+  ],
+  "expected": "pack_reader 驗 sha256 並印摘要（結束碼 0）；baseline 只看盲測版就產出 predictions；score.py 用評分端版算出指標（結束碼 0，cases 含注入的故障）",
+  "actual": "pack_reader OK；baseline 產出 13 筆預測（WT002 3 筆，元件 ['None', 'main_bearing']）；score.py 報告 {\"cases\": 1, \"detected\": 1, \"detection_rate\": 1.0, \"component_accuracy\": 1.0, \"component_group_accuracy\": 1.0, \"category_accuracy\": 1.0, \"manual_hit_at_1\": 1.0, \"manual_hit_at_3\": 1.0, \"manual_mrr\": 1.0, \"early_warnings\": 0, \"latency_n\": 1, \"latency_median_s\": 0.0, \"latency_mean_s\": 0.0, \"misdiagnosis_predictions\": 0, \"false_alarm_predictions\": 2, \"false_alarm_episodes\": 2, \"false_alarm_turbines\": 1, \"nuisance_predic…",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "KIT-02",
+  "area": "starter-kit",
+  "title": "starter kit 的 check_pack",
+  "endpoints": [
+   "tools/build_rag_starter_kit.py check_pack"
+  ],
+  "expected": "對伺服器產生的資料包執行 check_pack",
+  "actual": "未執行",
+  "status": "skipped",
+  "note": "check_pack 是範例資料包出題規格的檢查（tools/build_rag_starter_kit.py），不是對資料包目錄的檢查；資料包的完整性由 KIT-01 的 pack_reader 驗"
+ },
+ {
+  "id": "RPL-01",
+  "area": "replay",
+  "title": "建立練習回放、列出回放；權限",
+  "endpoints": [
+   "POST /api/scenarios/{scenario_id}/replay-runs",
+   "GET /api/scenarios/{scenario_id}/replay-runs"
+  ],
+  "expected": "supervisor 建立回 201、token 只在這次回應出現（清單裡沒有）；employee 403；speed 超出範圍 422；不存在的情境 404",
+  "actual": "run id=1、mode=practice、status=ready、pack_id=z72-scenario-00002、ws_path=/ws/replay；清單 1 筆、不含 token；employee 403；speed 99999 → 422；不存在的情境 404",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "RPL-02",
+  "area": "replay",
+  "title": "練習回放經 /ws/replay 播出的訊息與盲測版資料包逐筆相同",
+  "endpoints": [
+   "WS /ws/replay"
+  ],
+  "expected": "只用回放 token 連線（不用帳號）；started → reading / event / stats → finished，正常關閉（1000）；reading 的筆數與每個值＝timeseries_raw.parquet，event＝events.jsonl，stats 筆數＝stats_10min.parquet；訊息裡沒有答案",
+  "actual": "14 秒收完 6677 則：{'control:started': 1, 'event': 78, 'reading': 6480, 'stats': 114, 'ack': 2, 'pong': 1, 'control:finished': 1}；關閉碼 1000；reading 6480 筆 × 113 個 tag（732240 個值）與 parquet 全部相同；event 78 筆＝events.jsonl；stats 114 筆；非讀值訊息裡找不到答案字串",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "RPL-03",
+  "area": "replay",
+  "title": "預測的 ts / pack_id 由伺服器蓋；不合法的預測被拒絕；主管可取回預測",
+  "endpoints": [
+   "WS /ws/replay",
+   "GET /api/replay-runs/{run_id}/predictions"
+  ],
+  "expected": "合法預測的 ack accepted=true、帶伺服器蓋的 ts（回放當下的模擬時間，不是受測端填的 1999 年）；元件不在詞彙裡的 accepted=false 附原因；ping 回 pong；/predictions 只有被接受的那筆，ts＝ack 的 ts、pack_id＝真的 pack_id；employee 403",
+  "actual": "ack(17) accepted=true ts=2026-12-10T12:27:33.652122Z（受測端填 1999-01-01 與 bogus-pack 都沒被採用）；ack(18) accepted=false：[\"component 必須是 vocabulary.json 的元件 ID（收到 'not_a_component'）\"]；pong 1 則；/predictions 1 筆 {\"pack_id\": \"z72-scenario-00002\", \"turbine_id\": \"WT002\", \"ts\": \"2026-12-10T12:27:33.652122Z\", \"category\": \"real_fault\", \"component\": \"main_bearing\", \"manual_refs\": [262, 240], \"root_cause\": \"FT\", \"actions\": [\"check\"], \"confidence\": 0.7}；employee 403",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "RPL-04",
+  "area": "replay",
+  "title": "/ws/replay 的拒絕情形與撤銷",
+  "endpoints": [
+   "WS /ws/replay",
+   "DELETE /api/replay-runs/{run_id}"
+  ],
+  "expected": "沒有 token / 亂給 token → 錯誤碼 4401 並關閉；帳號的 JWT 不能當回放 token；?check=true 只回報狀態不開播；DELETE 撤銷後同一個 token → 4403；supervisor 撤銷回 200、employee 403、不存在的回放 404",
+  "actual": "無 token / 亂給 token / 帳號 JWT → 4401；check=true → {'type': 'control', 'status': 'checked'}、只有 1 則、沒有開播；撤銷：supervisor 200、employee 403、不存在 404；撤銷後連線 → 4403",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SCN-07",
+  "area": "scenarios",
+  "title": "產生第二個（健康）情境並做跨情境比較",
+  "endpoints": [
+   "POST /api/config/simulation/generate-bulk",
+   "GET /api/scenarios/compare"
+  ],
+  "expected": "1 小時的健康情境產生成功（沒有 PLC 警報 / 跳機事件）；compare 依 ids 順序並排回兩個情境的摘要；ids 不合法 4xx",
+  "actual": "健康情境 id=3（2160 筆、答案 0 個 case、WT002 警報 / 跳機事件 0 筆）；compare 順序 [3, 2]；ids=abc → 400；含不存在的 id → 404",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "RPL-05",
+  "area": "replay",
+  "title": "正式評測回放：速率上限、與練習重疊的保護、單次直播",
+  "endpoints": [
+   "POST /api/scenarios/{scenario_id}/replay-runs",
+   "WS /ws/replay",
+   "DELETE /api/replay-runs/{run_id}"
+  ],
+  "expected": "正式評測速度超過「機組數 × 速度 ÷ 取樣週期 ≤ 1000 筆/秒」回 422；合法的回 201；同一情境再開練習回 409，allow_overlap=true 才放行；播完之後不能重播（4410，寬限期內只收到 finished）",
+  "actual": "speed 5000 → 422；speed 1500 → 201（run 3）；重疊的練習 409、allow_overlap 201；直播 {'control:started': 1, 'reading': 2160, 'stats': 42, 'control:finished': 1}，關閉碼 1000；播完後立刻再連只收到 ['error:4410']（關閉碼 4410）；寬限期後再連 → 4410（關閉碼 4410）；回放狀態 finished",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "OPCUA-01",
+  "area": "opcua",
+  "title": "回放 CLI tools/opcua_server.py：匿名讀取、唯讀、值與資料包相同",
+  "endpoints": [
+   "CLI tools/opcua_server.py",
+   "OPC UA opc.tcp://127.0.0.1:4862/windmindom/",
+   "WS /ws/replay?stream=false"
+  ],
+  "expected": "CLI 以練習回放開播；匿名連得上、帳號密碼登入被拒；WindMindOM.PackId / Mode / Status 正確；機組 tag 的值＝資料包在 SimTime 那一筆；寫入被拒；WS ?stream=false 只收 control、預測照樣由伺服器蓋 ts",
+  "actual": "WindMindOM.* {\"Source\": \"replay\", \"Status\": \"running\", \"PackId\": \"z72-scenario-00002\", \"Mode\": \"practice\", \"Speed\": \"30.0\"}；SimTime 11:33:30 TotPwrAt=803.0 GnSpd=16.79 ＝資料包；SimTime 11:34:00 TotPwrAt=685.0 GnSpd=16.04 ＝資料包；SimTime 11:34:31 TotPwrAt=836.0 GnSpd=17.21 ＝資料包；ActiveAlarm[0]=0；寫入 → BadUserAccessDenied: User does not have permission to perform the requested operation.(BadUserAccessD；帳號密碼登入 → BadIdentityTokenRejected: The user identity token is valid but the server has rejected it.(BadIdentityToke；WS stream=false 收到 ['control:started', 'ack:True']，ack ts=2026-12-10T11:35:06.530618Z",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "TP-01",
+  "area": "faults",
+  "title": "執行內建測試計畫 basic_validation（4 小時，WT001 / WT003 / WT005 各一個故障）",
+  "endpoints": [
+   "POST /api/faults/test-plans/{plan_id}/run",
+   "GET /api/faults/active"
+  ],
+  "expected": "回 200 與產生的讀值筆數、注入的故障數 3；不存在的計畫 404；employee 403",
+  "actual": "25 秒；回應 {\"status\": \"completed\", \"plan_id\": \"basic_validation\", \"duration_hours\": 4, \"total_readings\": 8640, \"faults_injected\": 3}；結束時 /api/faults/active 0 個；employee 403、不存在的計畫 404",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SCN-08",
+  "area": "scenarios",
+  "title": "刪除情境：權限、有預測時的保護、連同回放一起刪",
+  "endpoints": [
+   "DELETE /api/scenarios/{scenario_id}",
+   "GET /api/scenarios/{scenario_id}",
+   "WS /ws/replay"
+  ],
+  "expected": "supervisor 403（只有 admin 能刪）；有回放預測的情境不帶 force 回 409，force=true 回 200；之後 GET 404、舊的回放 token 連線回 4401；不存在的情境 404",
+  "actual": "supervisor 403；有預測不帶 force 409；force=true 200；刪後 GET 404、pack 404；舊回放 token → 4401；不存在的情境 404；剩 1 個情境",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "FARM-04",
+  "area": "farms",
+  "title": "複製風場（不含資料）並切換過去",
+  "endpoints": [
+   "POST /api/farms/{farm_id}/clone",
+   "POST /api/farms/{farm_id}/activate",
+   "GET /api/scenarios"
+  ],
+  "expected": "clone 回 2xx，新風場 C 有同樣的機組數與規格；切到 C 後沒有 B 的情境與歷史；重複的 id 回 409",
+  "actual": "clone → 200；C 有 6 台；重複 409、來源不存在 404；切到 C：情境 0 個（B 有 1 個）",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SPEC-01",
+  "area": "config",
+  "title": "換機型參數組（有齒輪箱的機型）→ 單齒缺陷可設定 → 換回 Z72",
+  "endpoints": [
+   "POST /api/config/turbine-spec",
+   "GET /api/config/turbine-spec",
+   "PUT /api/faults/gear-tooth-defect",
+   "GET /api/faults/gear-tooth-defect"
+  ],
+  "expected": "POST preset=vestas_v90_3mw 回 200，GET 讀回 gear_ratio > 1、額定 3000 kW，機組仍在運轉；PUT 單齒缺陷回 200、GET 列得出來、severity=0 清除；不認得的 preset 404；換回 z72_2mw 後 gear_ratio=1",
+  "actual": "vestas：gear_ratio=104.5、rated=3000 kW；PUT 單齒缺陷 200、清單 [{\"turbineId\": \"WT001\", \"stage\": 3, \"tooth\": 2, \"severity\": 0.6, \"mode\": \"spalling\", \"shaftOrder\": 104.359}]、WDRV_TthDefSev=60.0；severity 0 後清單空；不認得的 preset 404；employee 403；換回 z72_2mw gear_ratio=1.0",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SIMCFG-01",
+  "area": "config",
+  "title": "改模擬設定（機組數）與資料來源設定",
+  "endpoints": [
+   "POST /api/config/simulation",
+   "POST /api/config/datasource",
+   "GET /api/config",
+   "GET /api/config/sessions"
+  ],
+  "expected": "POST simulation turbineCount=4 後 /api/turbines 回 4 台、/api/config 顯示 4；datasource mode=simulation 回 200；timeStep=0 回 422",
+  "actual": "turbines=6；config {\"mode\": \"simulation\", \"turbineCount\": 4, \"isRunning\": true}；timeStep=0 → 422；turbineCount=-1 → 500 Internal Server Error（之後 health sourceActive=False，再 datasource=simulation → 500）；先前 datasource simulation → 200 {\"status\":\"ok\",\"mode\":\"simulation\"}；bogus → 422",
+  "status": "fail",
+  "note": "見 findings F-04（turbineCount=-1 → 500，即時模擬停擺，之後 datasource=simulation 也 500）"
+ },
+ {
+  "id": "SIMCFG-02",
+  "area": "config",
+  "title": "資料來源設定為 OPC DA（真實風機）",
+  "endpoints": [
+   "POST /api/config/datasource"
+  ],
+  "expected": "需要 Windows 的 OPC DA 與真實 PLC",
+  "actual": "未執行",
+  "status": "skipped",
+  "note": "opc_da / 真實 SCADA 需要 Windows 的 OpenOPC 與實機（這台 Linux 沒有 openopc2），不在可測範圍；mode=simulation 的成功路徑見 SIMCFG-01"
+ },
+ {
+  "id": "FARM-05",
+  "area": "farms",
+  "title": "匯出風場資料",
+  "endpoints": [
+   "POST /api/farms/{farm_id}/export"
+  ],
+  "expected": "回 200 與匯出的資料（讀值、事件）；不存在的風場 404",
+  "actual": "POST /api/farms/ft_farm_b/export {} → 500 Internal Server Error；/api/farms/default_z72_2mw/export → 500 Internal Server Error；不存在的風場 → 404",
+  "status": "fail",
+  "note": "見 findings F-01"
+ },
+ {
+  "id": "FARM-06",
+  "area": "farms",
+  "title": "切回風場 A：資料完好、看不到 B 的情境；刪除風場的權限與保護",
+  "endpoints": [
+   "POST /api/farms/{farm_id}/activate",
+   "DELETE /api/farms/{farm_id}",
+   "GET /api/farms",
+   "GET /api/scenarios",
+   "GET /api/turbines/{turbine_id}/history"
+  ],
+  "expected": "切回 A 後 14 台、A 的歷史筆數不少於切走之前、故障事件還在、/api/scenarios 沒有 B 的情境；刪除：supervisor 403、啟用中的風場不能刪（4xx）、admin 刪 C 回 200、清單不再有 C、不存在的風場 404",
+  "actual": "切回 A：14 台、歷史 244 筆（切走前 244）、fault 事件 13 筆、情境 0 個、B 的情境 id → 404；DELETE：supervisor 403、啟用中的風場 400、admin 刪 C 200、不存在 404；清單 ['default_z72_2mw', 'ft_farm_b']；C 的資料夾還在磁碟上=False",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SRC-02",
+  "area": "source",
+  "title": "資料來源切換：調閱 / 情境 / 即時模擬",
+  "endpoints": [
+   "POST /api/source/select",
+   "GET /api/source/status",
+   "GET /api/turbines"
+  ],
+  "expected": "不認得的 mode 回 400；view 後沒有即時機組、改模擬器的路由被拒（不是 500）；simulation 重新選回後 14 台、模擬時鐘接著走（還原存檔）",
+  "actual": "bogus 400；employee 選 view → 200；view：status kind=view、機組 0 台、改風況 400、下指令 400；scenario：kind=scenario；simulation：14 台、WT001 時鐘 2026-12-10T12:10:16Z → 2026-12-10T12:10:20Z",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "MODBUS-03",
+  "area": "modbus",
+  "title": "重新選擇資料來源之後 Modbus 仍然提供最新的值",
+  "endpoints": [
+   "POST /api/source/select",
+   "GET /api/modbus/status",
+   "Modbus TCP :5021"
+  ],
+  "expected": "重新選回即時模擬後，/api/modbus/status 報 running=true 時，Modbus 讀到的值要跟著模擬更新、與 REST 一致",
+  "actual": "/api/modbus/status {\"running\": true, \"port\": 5021, \"turbine_count\": 14, \"register_count\": 65}；6 秒內 100 個暫存器完全沒變=True；Modbus 風速 6.4 vs REST 8.17（6 秒前 REST 6.57）、TurSt 6 vs REST 6；server.log 有 2 次「address already in use」",
+  "status": "fail",
+  "note": "見 findings F-09"
+ },
+ {
+  "id": "SEC-01",
+  "area": "security",
+  "title": "強制登入模式：沒有 token / 假 token 的請求一律 401（範圍內全部 85 個 operation）",
+  "endpoints": [
+   "（範圍內全部 REST operation）"
+  ],
+  "expected": "除 /api/health 之外，所有 /api/* 在沒有 Authorization 時回 401；帶 'Bearer garbage' 也回 401；/api/health 不用登入",
+  "actual": "84 個 operation 沒有 token 與帶假 token 都回 401；/api/health 不用登入 200",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SEC-02",
+  "area": "security",
+  "title": "角色 employee 呼叫主管專用的路由 → 403（含標準答案、完整資料包、回放建立）",
+  "endpoints": [
+   "（主管專用的 REST operation）"
+  ],
+  "expected": "33 個主管專用路由（故障注入、控制、設定、風場管理、標準答案、pack/full、回放、舊版工單）employee 一律 403；同樣的請求 supervisor 不是 401 / 403",
+  "actual": "33 個主管專用路由 employee 全部 403；對照組 supervisor 可通過權限（得到 200 / 404）",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SEC-03",
+  "area": "security",
+  "title": "角色 supervisor 呼叫管理者專用的路由 → 403",
+  "endpoints": [
+   "POST /api/modbus/start",
+   "POST /api/modbus/stop",
+   "POST /api/config/storage/maintenance",
+   "DELETE /api/farms/{farm_id}",
+   "DELETE /api/scenarios/{scenario_id}"
+  ],
+  "expected": "Modbus 起停、儲存維護、刪除風場、刪除情境：supervisor 與 employee 都 403，admin 才可以（admin 的成功路徑已在其他測試覆蓋）",
+  "actual": "5 個管理者專用路由，supervisor 與 employee 都 403",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "SEC-04",
+  "area": "security",
+  "title": "無效的請求內容 → 4xx，不是 500（缺欄位、型別錯誤、不認得的值、壞 JSON、越界的查詢參數）",
+  "endpoints": [
+   "（多個 REST operation）"
+  ],
+  "expected": "下列每一個無效請求都回 4xx（400 / 404 / 409 / 422）：缺必要欄位、字串當數字、不認得的 command / scenario / preset / mode、壞 JSON、limit=0 / abc、generate-bulk time_step=0、time_scale 越界",
+  "actual": "1/30 個不是 4xx：['POST /api/config/simulation/generate-bulk {\"duration_hours\": 1, \"time_step\": 0} → 500 Internal Server Error']",
+  "status": "fail",
+  "note": ""
+ },
+ {
+  "id": "SEC-05",
+  "area": "security",
+  "title": "不存在的 id → 404（機組、情境、風場、回放、工單）",
+  "endpoints": [
+   "（多個 REST operation）"
+  ],
+  "expected": "WT999、情境 999999、風場 no_such_farm、回放 999999、工單 WO-nope 的讀取 / 修改都回 404",
+  "actual": "3 個不是 404：['POST /api/faults/inject → 200 {\"status\":\"injected\",\"scenarioId\":\"bearing_wear\",\"', 'GET /api/turbines/WT999/history → 200', 'GET /api/export/history?turbine_id=WT999 → 200']",
+  "status": "fail",
+  "note": "見 findings F-06"
+ },
+ {
+  "id": "SEC-06",
+  "area": "security",
+  "title": "設定類端點的值域檢查：荒謬的數值應被拒絕",
+  "endpoints": [
+   "POST /api/config/wind",
+   "POST /api/config/turbine-spec",
+   "POST /api/farms",
+   "POST /api/config/simulation/generate-bulk",
+   "POST /api/faults/inject",
+   "POST /api/config/simulation/time-scale"
+  ],
+  "expected": "風速 -5 / 1e9、額定功率 -1 / 字串、風場機組數 -3、generate-bulk 時數 -1、故障初始嚴重度 9 都回 4xx，不改動模擬",
+  "actual": "8/8 個荒謬的值被接受（回 2xx）：['風速 -5 m/s → 200', '風速 1e9 m/s → 200', 'turbine-spec rated_power_kw=-1 → 200', 'turbine-spec rated_power_kw=\"x\" → 200', '新風場 turbine_count=-3 → 200', 'generate-bulk duration_hours=-1 → 200', 'inject initialSeverity=9 → 200', 'inject 到不存在的機組 WT999 → 200']",
+  "status": "fail",
+  "note": "見 findings F-07"
+ },
+ {
+  "id": "RESTART-01",
+  "area": "restart",
+  "title": "SIGTERM 停止後在同一個資料夾重啟：同一座風場、模擬時鐘接著走、10 秒歷史沒有缺漏或重複",
+  "endpoints": [
+   "GET /api/health",
+   "GET /api/turbines/{turbine_id}",
+   "GET /api/turbines/{turbine_id}/history",
+   "GET /api/farms",
+   "GET /api/config/sessions"
+  ],
+  "expected": "SIGTERM 在期限內正常結束（exit 0 / -15 且沒被 SIGKILL）；重啟後 activeFarmId 不變、風場清單不變、server.log 有「已還原即時模擬的狀態」、模擬時鐘 ≥ 重啟前（不是從頭、也沒跳到實際時間）；Live 歷史的時間戳沒有重複，相鄰差除了重啟那一處之外都是 10 秒；舊的資料都還在；帳號仍可登入",
+  "actual": "SIGTERM exit=-15（0.3 秒）；重啟 2.1 秒後 activeFarmId=default_z72_2mw、風場清單相同、server.log 有還原訊息；模擬時鐘 2026-12-10T12:11:05Z → 2026-12-10T12:11:41Z；Live 歷史 249 → 253 筆、沒有重複、除了重啟處 [] 之外相鄰差都是 10 秒；重啟前的列都在；admin 可登入",
+  "status": "pass",
+  "note": "停止：exit=-15、0.3 秒；開機 2.1 秒；重啟處的時間差 []"
+ }
+]

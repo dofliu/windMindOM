@@ -1,0 +1,407 @@
+{
+ "summary": {
+  "in_scope": 85,
+  "covered": 84
+ },
+ "operations": {
+  "GET /api/config": [
+   "CFG-01",
+   "SIMCFG-01"
+  ],
+  "POST /api/config/datasource": [
+   "SIMCFG-01"
+  ],
+  "GET /api/config/grid": [
+   "CFG-01",
+   "GRID-01"
+  ],
+  "POST /api/config/grid": [
+   "GRID-01"
+  ],
+  "POST /api/config/grid/clear": [
+   "GRID-01"
+  ],
+  "GET /api/config/sessions": [
+   "CFG-01",
+   "SIMCFG-01",
+   "RESTART-01"
+  ],
+  "POST /api/config/simulation": [
+   "SIMCFG-01"
+  ],
+  "POST /api/config/simulation/generate-bulk": [
+   "SCN-01",
+   "SCN-07",
+   "SEC-06"
+  ],
+  "GET /api/config/simulation/time-scale": [
+   "CFG-01",
+   "TS-01",
+   "TS-02"
+  ],
+  "POST /api/config/simulation/time-scale": [
+   "TS-01",
+   "TS-02",
+   "RESTART-01"
+  ],
+  "POST /api/config/storage/maintenance": [
+   "STOR-02"
+  ],
+  "GET /api/config/storage/stats": [
+   "CFG-01",
+   "STOR-02"
+  ],
+  "GET /api/config/turbine-spec": [
+   "CFG-01",
+   "SPEC-01"
+  ],
+  "POST /api/config/turbine-spec": [
+   "SPEC-01",
+   "SEC-06"
+  ],
+  "GET /api/config/turbine-spec/presets": [
+   "CFG-01"
+  ],
+  "GET /api/config/wind": [
+   "CFG-01",
+   "WIND-01",
+   "WIND-02",
+   "WSER-01"
+  ],
+  "POST /api/config/wind": [
+   "WIND-01",
+   "WIND-02",
+   "WSER-01",
+   "SEC-06"
+  ],
+  "POST /api/config/wind/clear": [
+   "WIND-01",
+   "WSER-01",
+   "SEC-06"
+  ],
+  "GET /api/config/wind/series": [
+   "CFG-01",
+   "WSER-01"
+  ],
+  "POST /api/config/wind/series": [
+   "WSER-01"
+  ],
+  "DELETE /api/config/wind/series/{series_id}": [
+   "WSER-01"
+  ],
+  "POST /api/config/wind/series/{series_id}/apply": [
+   "WSER-01"
+  ],
+  "POST /api/control/command": [
+   "CTRL-01",
+   "CTRL-03",
+   "FAULT-02",
+   "FAULT-03"
+  ],
+  "POST /api/control/curtail": [
+   "CTRL-02"
+  ],
+  "GET /api/control/{turbine_id}/status": [
+   "CTRL-01",
+   "CTRL-02",
+   "CTRL-03"
+  ],
+  "GET /api/export/events": [
+   "CTRL-01",
+   "CTRL-03",
+   "FAULT-01",
+   "FAULT-02",
+   "FAULT-03",
+   "EXP-01",
+   "FARM-03",
+   "SCN-ISO-01",
+   "FARM-06"
+  ],
+  "GET /api/export/history": [
+   "HIST-01",
+   "SCN-ISO-01",
+   "SEC-05"
+  ],
+  "GET /api/export/snapshot": [
+   "EXP-02"
+  ],
+  "GET /api/farms": [
+   "FARM-01",
+   "FARM-06",
+   "RESTART-01"
+  ],
+  "POST /api/farms": [
+   "FARM-01",
+   "SEC-06"
+  ],
+  "GET /api/farms/active": [
+   "FARM-01"
+  ],
+  "DELETE /api/farms/{farm_id}": [
+   "FARM-06",
+   "SEC-06"
+  ],
+  "GET /api/farms/{farm_id}": [
+   "FARM-01",
+   "FARM-02",
+   "FARM-04"
+  ],
+  "PATCH /api/farms/{farm_id}": [
+   "FARM-02"
+  ],
+  "POST /api/farms/{farm_id}/activate": [
+   "FARM-03",
+   "FARM-04",
+   "FARM-06"
+  ],
+  "POST /api/farms/{farm_id}/clone": [
+   "FARM-04"
+  ],
+  "POST /api/farms/{farm_id}/export": "成功路徑無法覆蓋：這個端點每次都回 500（見 findings F-01，測試 FARM-05）",
+  "GET /api/faults/active": [
+   "FAULT-00",
+   "FAULT-01",
+   "FAULT-02",
+   "FAULT-03",
+   "TP-01"
+  ],
+  "POST /api/faults/clear": [
+   "FAULT-03",
+   "TP-01",
+   "SEC-06"
+  ],
+  "GET /api/faults/gear-tooth-defect": [
+   "GEAR-01",
+   "SPEC-01",
+   "SEC-02"
+  ],
+  "PUT /api/faults/gear-tooth-defect": [
+   "SPEC-01"
+  ],
+  "POST /api/faults/inject": [
+   "FAULT-01",
+   "SEC-05",
+   "SEC-06"
+  ],
+  "GET /api/faults/scenarios": [
+   "FAULT-00"
+  ],
+  "GET /api/faults/test-plans": [
+   "FAULT-00"
+  ],
+  "POST /api/faults/test-plans/{plan_id}/run": [
+   "TP-01"
+  ],
+  "GET /api/health": [
+   "HEALTH-01",
+   "FARM-03",
+   "FARM-04",
+   "SPEC-01",
+   "SIMCFG-01",
+   "FARM-06",
+   "SRC-02",
+   "SEC-01",
+   "RESTART-01"
+  ],
+  "GET /api/i18n/tags": [
+   "I18N-01"
+  ],
+  "GET /api/i18n/tags/all": [
+   "I18N-01"
+  ],
+  "GET /api/i18n/tags/registry": [
+   "I18N-01"
+  ],
+  "GET /api/maintenance/events/compare": [
+   "MAINT-03"
+  ],
+  "GET /api/maintenance/technicians": [
+   "MAINT-02"
+  ],
+  "POST /api/maintenance/technicians": [
+   "MAINT-02"
+  ],
+  "PATCH /api/maintenance/technicians/{technician_id}/status": [
+   "MAINT-02"
+  ],
+  "GET /api/maintenance/work-orders": [
+   "MAINT-01",
+   "FARM-03"
+  ],
+  "POST /api/maintenance/work-orders": [
+   "MAINT-01"
+  ],
+  "GET /api/maintenance/work-orders/{work_order_id}": [
+   "MAINT-01"
+  ],
+  "PATCH /api/maintenance/work-orders/{work_order_id}": [
+   "MAINT-01"
+  ],
+  "GET /api/modbus/registers": [
+   "MODBUS-01"
+  ],
+  "POST /api/modbus/start": [
+   "MODBUS-02"
+  ],
+  "GET /api/modbus/status": [
+   "MODBUS-01",
+   "MODBUS-02",
+   "MODBUS-03"
+  ],
+  "POST /api/modbus/stop": [
+   "MODBUS-02"
+  ],
+  "DELETE /api/replay-runs/{run_id}": [
+   "RPL-04",
+   "RPL-05",
+   "OPCUA-01"
+  ],
+  "GET /api/replay-runs/{run_id}/predictions": [
+   "RPL-03"
+  ],
+  "GET /api/scenarios": [
+   "SCN-01",
+   "SCN-02",
+   "SCN-08",
+   "FARM-04",
+   "FARM-06"
+  ],
+  "GET /api/scenarios/compare": [
+   "SCN-07"
+  ],
+  "DELETE /api/scenarios/{scenario_id}": [
+   "SCN-08"
+  ],
+  "GET /api/scenarios/{scenario_id}": [
+   "SCN-02",
+   "SCN-08"
+  ],
+  "GET /api/scenarios/{scenario_id}/farm-status": [
+   "SCN-02"
+  ],
+  "GET /api/scenarios/{scenario_id}/ground-truth": [
+   "SCN-03",
+   "SCN-07"
+  ],
+  "GET /api/scenarios/{scenario_id}/pack": [
+   "SCN-04"
+  ],
+  "GET /api/scenarios/{scenario_id}/pack/full": [
+   "SCN-05"
+  ],
+  "GET /api/scenarios/{scenario_id}/replay-runs": [
+   "RPL-01",
+   "RPL-04",
+   "RPL-05",
+   "SEC-02"
+  ],
+  "POST /api/scenarios/{scenario_id}/replay-runs": [
+   "RPL-01",
+   "RPL-04",
+   "RPL-05",
+   "OPCUA-01"
+  ],
+  "GET /api/scenarios/{scenario_id}/summary": [
+   "SCN-02"
+  ],
+  "GET /api/scenarios/{scenario_id}/turbines": [
+   "SCN-02"
+  ],
+  "GET /api/scenarios/{scenario_id}/turbines/{turbine_id}/history": [
+   "SCN-02",
+   "SCN-07"
+  ],
+  "POST /api/source/select": [
+   "SIMCFG-01",
+   "SRC-02",
+   "RESTART-01"
+  ],
+  "GET /api/source/status": [
+   "SRC-01",
+   "SRC-02"
+  ],
+  "GET /api/turbines": [
+   "TURB-01",
+   "FAULT-01",
+   "FARM-03",
+   "SCN-01",
+   "SIMCFG-01",
+   "SRC-02"
+  ],
+  "GET /api/turbines/farm-status": [
+   "TURB-02",
+   "WIND-01",
+   "WIND-02",
+   "WSER-01"
+  ],
+  "GET /api/turbines/farm-trend": [
+   "TURB-04"
+  ],
+  "GET /api/turbines/{turbine_id}": [
+   "TURB-02",
+   "MODBUS-01",
+   "TS-01",
+   "CTRL-01",
+   "CTRL-02",
+   "CTRL-03",
+   "FAULT-01",
+   "FAULT-03",
+   "GRID-01",
+   "SPEC-01",
+   "SRC-02",
+   "MODBUS-03",
+   "RESTART-01"
+  ],
+  "GET /api/turbines/{turbine_id}/fatigue-alarms": [
+   "TURB-05"
+  ],
+  "GET /api/turbines/{turbine_id}/history": [
+   "STORE-01",
+   "HIST-01",
+   "STOR-02",
+   "FARM-03",
+   "SCN-ISO-01",
+   "FARM-06",
+   "SEC-05",
+   "RESTART-01"
+  ],
+  "GET /api/turbines/{turbine_id}/trend": [
+   "TURB-03"
+  ]
+ },
+ "non_openapi": {
+  "WS /ws/realtime": [
+   "WS-RT-01",
+   "WS-RT-02"
+  ],
+  "WS /ws/replay": [
+   "RPL-02"
+  ],
+  "OPC UA（即時模擬 WMOM_OPCUA_ENABLE）": "未覆蓋：這次沒有執行",
+  "OPC UA（回放 CLI tools/opcua_server.py）": [
+   "OPCUA-01"
+  ],
+  "資料包 CLI tools/export_scenario_pack.py": [
+   "SCN-06"
+  ],
+  "starter kit: pack_reader / baseline_assistant / score.py": [
+   "KIT-01"
+  ],
+  "starter kit: check_pack": "跳過：check_pack 只存在 tools/build_rag_starter_kit.py，檢查的是範例資料包的出題規格（StarterPack：同機組兩個故障不得共用預期碼），不接受任意資料包目錄；kit 內對資料包的檢查（sha256）由 pack_reader 做，見 KIT-01",
+  "frontend: GET / 與靜態檔": [
+   "FE-01"
+  ],
+  "frontend: 不存在的 /api/ 路徑回 JSON 404": [
+   "FE-02"
+  ],
+  "Modbus TCP 讀 holding register": [
+   "MODBUS-01"
+  ],
+  "重啟續跑（WMOM_LIVE_RESUME）": [
+   "RESTART-01"
+  ],
+  "資料包 REST 下載（盲測版 / 評分端版）": [
+   "SCN-04"
+  ]
+ }
+}
