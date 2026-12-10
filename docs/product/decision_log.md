@@ -2337,6 +2337,17 @@ DEC-20261202-03：手冊 QA 答案檔給了學生，「找到的頁」可以照�
   - 範本與文件：`deploys/long_term.env.example`（密鑰與管理員密碼留空——忘了填就登入不了，不會帶著範例值上線）、`deploys/systemd/windmindom.service`、`deploys/nginx/windmindom.conf`、`docs/deploy/long_term_deployment.md`。
 - **不做**：Windows 的安裝腳本（沒有 Windows 環境可以驗證，文件給逐行的指令）；HTTPS 與對外網路（教室 / 實驗室網路；需要時前面放 nginx 或 VPN）；管理帳號的畫面（工具夠用，之後要再開 issue）。
 
+## DEC-20261210-01 — `/ws/realtime` 強制登入時要 token（第一則訊息或標頭，不放網址）；`activeFaults` 只給主管與管理員
+
+- **日期**：2026-12-10（WMOM-20261210-02）
+- **問題**：完整功能測試發現正式模式（`WMOM_AUTH_ENFORCE=true`）下，不帶 token、帶亂寫的 token 都連得上 `/ws/realtime`，每 2 秒收到全部機組的讀值；同樣的資料走 REST 是 401。讀值裡的 `activeFaults`（故障情境、注入時間、嚴重度）就是答案，同一個網路上的任何程式（包括受測的外部 RAG 助理）不用金鑰就讀得到。登入的帳號這邊，`activeFaults` 與 `GET /api/faults/active` 也是任何登入者都看得到（WMOM-20260716-05h-2：監控檢視＝任何登入者），員工（現場工程師）的畫面上直接寫著故障情境。
+- **決定**：
+  - 強制登入時 `/ws/realtime` 和 `GET /api/turbines` 同一個規則：沒有 token、token 無效或到期、角色無法解析 → 送一則 `{"type": "error", "code": 4401}` 再以 4401 關閉（和 `/ws/replay` 拒絕連線同一個樣子）；開發模式（`WMOM_DEV_MODE`）沒有 token 時用開發用的身分，帶了無效的 token 照樣拒絕（同 `get_current_actor`）。連線期間 token 到期以 4401 關閉。
+  - token 的帶法：連上之後的第一則訊息 `{"type": "auth", "token": "<JWT>"}`（瀏覽器的 WebSocket 不能設標頭），或 `Authorization: Bearer` 標頭（有標頭就不等）；等第一則訊息最多 5 秒。**不放在網址的查詢參數**（issue 原本建議照 `/ws/replay` 用 `?token=`）：uvicorn 每接受一條 WebSocket 連線，就把含查詢字串的路徑寫進 log（INFO），在實際的伺服器上確認過——登入的 token 會留在 log 裡、前端每次重連再寫一次。`/ws/replay` 的回放 token 只能連一個回放、可以撤銷，登入的 token 能打所有 API，不能比照。
+  - `activeFaults` 只給主管與管理員（會注入 / 清除故障的人，`realtime_access.FAULT_VIEW_ROLES`）：`/ws/realtime` 每條連線依自己的角色收（兩種版本各序列化一次）、`GET /api/turbines`、`/api/turbines/{id}`、`/api/export/snapshot` 對其他角色給 null；`GET /api/faults/active` 改成主管（原本任何登入者）。不強制登入時照舊什麼都看得到。
+  - 前端：連上之後有登入就送 auth 訊息、沒有送 `ping`；帶了 token 還被以 4401 關閉時和 REST 的 401 一樣清 token、導回登入（`authClient.handleUnauthorized`），沒帶 token 被拒（剛登出）就安靜地等，登入之後才再連。連線的身分在連上時就定了，所以換了登入（登出、換人、別的分頁；`authClient.onAuthTokenChange`）要馬上關掉舊的連線、用新的 token 重連，畫面上的 `activeFaults` 先拿掉；已經換掉的連線晚到的事件（讀值、4401）一律不管——不然主管登出、員工登入之後舊的連線照舊收答案，晚到的 4401 也會清掉剛登入的 token（審查找到）。
+- **不做**：帳號內其他看得到故障情境的地方（歷史事件裡的「Fault injected」、`scadaTags` 的模擬器內部量、測試計畫清單、情境掛載的故障事件）——超出這個 issue，另開 WMOM-20261210-16；停用帳號的舊 token 在 WMOM-20261210-04。
+
 ## DEC-{YYYYMMDD}-{NN} — 一句話描述
 
 **Date**: YYYY-MM-DD
