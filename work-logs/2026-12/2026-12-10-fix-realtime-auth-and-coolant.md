@@ -139,7 +139,8 @@ WT001 注入 `bearing_wear`；用 `tools/manage_users.py` 建一個主管、一�
 
 ## 4. 全部測試
 
-- 後端（CI 的同一行指令）：還在跑（到 89 % 沒有失敗），跑完補上。
+- 後端（CI 的同一行指令）：3033 passed / 13 skipped / 1 xfailed（20 分 37 秒；完整功能測試時 2965，加 68 個：
+  `test_realtime_access.py` 36、`test_repair_restores.py` 31、`test_om_loop.py` 1）。
 - 前端：`tsc --noEmit` 0、vitest 74 個檔 1593 passed（完整功能測試時 1572，加 21 個）、`vite build` OK。
 - `ruff --select F`：改到的檔只有原本就有的兩個（`turbine_physics.py` 的 F841 兩處、`routers/turbines.py` 沒用到的 `iso_utc`）。
 
