@@ -1,0 +1,1664 @@
+[
+  {
+    "id": "S-01",
+    "area": "tools",
+    "title": "manage_users.py create：建立五種角色的帳號並登入",
+    "endpoints": [
+      "CLI tools/manage_users.py",
+      "GET /api/auth/me",
+      "GET /api/farms",
+      "POST /api/auth/login"
+    ],
+    "expected": "每個帳號 exit code 0、可登入，/api/auth/me 的 role 與建立時相同；資料庫是空的時先建 WMOM_ADMIN_USER",
+    "actual": "建立 / 登入：emp1, emp2, lead1, sup1, tre1；啟用中的風場 default_z72_2mw",
+    "status": "pass",
+    "note": "",
+    "seconds": 3.46
+  },
+  {
+    "id": "S-02",
+    "area": "tools",
+    "title": "external_api_keys.py create：發一把金鑰，馬上能用在 /api/ext/v1",
+    "endpoints": [
+      "CLI tools/external_api_keys.py",
+      "GET /api/ext/v1/status"
+    ],
+    "expected": "exit code 0、印出 wmk_ 開頭的金鑰，伺服器不必重啟，GET /api/ext/v1/status 回 200",
+    "actual": "金鑰 wmk_HV4O96… 可用；status.live=True",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.58
+  },
+  {
+    "id": "S-03",
+    "area": "setup",
+    "title": "暖機：把時間倍率調高，讓新風場先累積 100 個模擬分鐘的歷史，再調回 1",
+    "endpoints": [
+      "GET /api/ext/v1/status",
+      "POST /api/config/simulation/time-scale"
+    ],
+    "expected": "時間倍率可調；風場時鐘往前走；調回 1 之後 status.time_scale=1。（準備卡的同場對照要 1 小時裡一半以上時間在發電的機組，空的風場沒有歷史，卡上只會是 unknown / too_few_peers；10 分鐘統計也要有收齊的窗）",
+    "actual": "風場時鐘走了 103 分鐘，倍率已調回 1",
+    "status": "pass",
+    "note": "",
+    "seconds": 160.14
+  },
+  {
+    "id": "L-01",
+    "area": "closed-loop",
+    "title": "基準：WT003 併網發電、沒有成立的警報",
+    "endpoints": [
+      "GET /api/control/{turbine_id}/status",
+      "GET /api/ext/v1/alarms/active",
+      "GET /api/ext/v1/events",
+      "GET /api/ext/v1/status",
+      "GET /api/workflow/work-orders"
+    ],
+    "expected": "即時模擬在跑（status.live=true），機組運轉狀態 6（Production），alarm / trip 清單是空的",
+    "actual": "TurSt=6；live_epoch=1",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.02
+  },
+  {
+    "id": "L-02",
+    "area": "closed-loop",
+    "title": "注入幾秒內就跳機的故障 → PLC 跳機事件 → 自動開一張故障維修工單",
+    "endpoints": [
+      "GET /api/ext/v1/alarms/active",
+      "GET /api/ext/v1/events",
+      "GET /api/workflow/work-orders",
+      "POST /api/faults/inject"
+    ],
+    "expected": "對外事件出現 trip 242（T1）、/alarms/active 的 trip1 有 242；系統自動開 corrective / draft 工單，source_alarm_code=242、created_by 為空、created_at＝跳機事件的時間（external_api_v1.md §3.9）",
+    "actual": "WO-DEFAU-202612-001：WT003 T_242 Bearing 1 temperature fault；created_at=2026-12-10T13:43:09Z",
+    "status": "pass",
+    "note": "",
+    "seconds": 5.06
+  },
+  {
+    "id": "L-03",
+    "area": "closed-loop",
+    "title": "故障出勤卡：工單建立後約一個取樣週期內產生",
+    "endpoints": [
+      "GET /api/operations/work-orders/{work_order_id}/briefing"
+    ],
+    "expected": "kind=fault_dispatch、事件碼 242、主要訊號（軸承溫度 1）偏高且 last_value 是斷線的滿刻度讀值、manual.status=ok、截止點不早於建單也不晚超過一個取樣週期；回應只有白名單欄位（沒有 answer）",
+    "actual": "card_version=1.5，primary=GnBrgTmp1 last_value=850.0，data_quality=[]",
+    "status": "pass",
+    "note": "",
+    "seconds": 2.01
+  },
+  {
+    "id": "L-04",
+    "area": "closed-loop",
+    "title": "同一張工單與同一張卡經 API 金鑰在 /api/ext/v1 看得到，而且不含故障情境 / 根因 / 注入資訊",
+    "endpoints": [
+      "GET /api/ext/v1/events",
+      "GET /api/ext/v1/work-orders",
+      "GET /api/ext/v1/work-orders/{business_key}/briefing",
+      "GET /api/farms",
+      "GET /api/faults/scenarios"
+    ],
+    "expected": "對外工單只有 12 個結構化欄位、has_briefing=true；對外的卡與管理端的卡相同；JSON 裡找不到注入的情境 ID / 名稱與 root_cause、severity 等字",
+    "actual": "對外工單 WO-DEFAU-202612-001 12 欄、卡相同；掃過卡、工單、事件，沒有答案類的鍵、情境 ID / 名稱、風場名稱",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.04
+  },
+  {
+    "id": "L-05",
+    "area": "closed-loop",
+    "title": "操作員復位不等於修好：復位後再跳，仍只有一張未結案工單（一次停機一張）",
+    "endpoints": [
+      "GET /api/control/{turbine_id}/status",
+      "GET /api/ext/v1/events",
+      "GET /api/faults/active",
+      "GET /api/workflow/work-orders",
+      "POST /api/control/command"
+    ],
+    "expected": "reset 之後出現 trip_cleared，故障仍在 /api/faults/active，機組一重啟就再跳 242；這台機組未結案的故障維修工單仍是 1 張",
+    "actual": "復位後 242 再跳（共 2 次以上），故障仍在，工單仍 1 張",
+    "status": "pass",
+    "note": "",
+    "seconds": 2.03
+  },
+  {
+    "id": "L-06",
+    "area": "closed-loop",
+    "title": "派工 → 開工：機組進維修模式",
+    "endpoints": [
+      "GET /api/control/{turbine_id}/status",
+      "GET /api/ext/v1/readings/latest",
+      "GET /api/ext/v1/work-orders",
+      "POST /api/workflow/work-orders/{work_order_id}/dispatch",
+      "POST /api/workflow/work-orders/{work_order_id}/start-work"
+    ],
+    "expected": "dispatch 後 dispatched（dispatched_by＝登入者）；start-work 後 in_progress，機組 service_mode=true、對外讀值的 Srv_State_SrvOn=1，對外工單 status=in_progress",
+    "actual": "service_mode=true、SrvOn=1；started_at=2026-12-10T13:43:14.000000Z",
+    "status": "pass",
+    "note": "",
+    "seconds": 6.07
+  },
+  {
+    "id": "L-07",
+    "area": "closed-loop",
+    "title": "完工才修好：故障清除、故障紀錄記這張工單、機組回到發電",
+    "endpoints": [
+      "GET /api/control/{turbine_id}/status",
+      "GET /api/ext/v1/alarms/active",
+      "GET /api/faults/active",
+      "GET /api/operations/fault-records",
+      "POST /api/workflow/work-orders/{work_order_id}/finish",
+      "POST /api/workflow/work-orders/{work_order_id}/update-progress"
+    ],
+    "expected": "finish 後 awaiting_signoff 並建立簽核鏈；/api/faults/active 沒有這台機組；故障紀錄 cleared_by=work_order:<工單編號>；機組離開維修模式並回到 Production，trip 清單清空",
+    "actual": "cleared_by=work_order:WO-DEFAU-202612-001，trip_count=2，TurSt=6",
+    "status": "pass",
+    "note": "",
+    "seconds": 16.08
+  },
+  {
+    "id": "L-08",
+    "area": "closed-loop",
+    "title": "簽核鏈兩階通過 → 工單結案，對外看到 closed",
+    "endpoints": [
+      "GET /api/ext/v1/work-orders",
+      "GET /api/workflow/approvals/pending",
+      "GET /api/workflow/work-orders/{work_order_id}",
+      "POST /api/workflow/approvals/{step_id}/approve"
+    ],
+    "expected": "employee 階由另一位工程師簽、leader 階由組長簽；最後一階通過後工單 closed（closed_at 有值），對外工單清單的 status=closed",
+    "actual": "WO-DEFAU-202612-001 closed；時間 2026-12-10T13:43:09.000000Z → 2026-12-10T13:43:36.000000Z",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.08
+  },
+  {
+    "id": "L-09",
+    "area": "closed-loop",
+    "title": "可用率反映這次停機",
+    "endpoints": [
+      "GET /api/operations/availability"
+    ],
+    "expected": "WT003 的 unplanned_downtime_hours > 0、time_availability < 1；全場的發電量＝各機組相加",
+    "actual": "WT003 非計畫停機 0.0056 h、time_availability=0.9968；其他有非計畫停機的機組 0 台",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.0
+  },
+  {
+    "id": "L-10",
+    "area": "closed-loop",
+    "title": "收支與成本帳本反映這張工單，數字前後一致",
+    "endpoints": [
+      "GET /api/cost/ledger",
+      "GET /api/cost/ledger/summary",
+      "GET /api/operations/finance"
+    ],
+    "expected": "帳本有這張工單的人工與料件各一筆（confirmed、source_type=work_order）；收入≈發電量×電價、各機組相加＝全場、net＝收入−支出；停機少收的錢 > 0；技師領年薪所以工單人工不另算（counted=false）",
+    "actual": "人工 250.00、料件 500.00（confirmed）；收入 1534.87＝11806.7 kWh×0.13；少收 0.34；net 965.62",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.03
+  },
+  {
+    "id": "L-11",
+    "area": "closed-loop",
+    "title": "準備卡評分端點：主管拿得到分數與答案",
+    "endpoints": [
+      "GET /api/operations/work-orders/{work_order_id}/briefing/score"
+    ],
+    "expected": "主管 200：score.has_fault=true、key_signal_flagged=true，answer 裡是注入的情境；（其他角色 403、沒登入 401 在角色矩陣裡驗）",
+    "actual": "score={\"has_fault\": true, \"key_signals\": [\"Z72PLC__UI_Loc_WGEN_Analogue_GnBrgTmp1\"], \"key_signal_listed\": 1.0, \"key_signal_flagged\": true, \"flagged\": [\"Z72PLC__UI_Loc_WGEN_Analogue_GnBrgTmp1\"], \"false_escal…",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.0
+  },
+  {
+    "id": "L-12",
+    "area": "closed-loop",
+    "title": "即時風場的事件題目與標準答案（主管端點）",
+    "endpoints": [
+      "GET /api/operations/live-ground-truth"
+    ],
+    "expected": "pack_id=live；cases 有這筆故障（fault_id、root_cause、時間窗含跳機事件）；events 只有可觀測事件",
+    "actual": "cases=1、events=12、healthy=13 台",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.0
+  },
+  {
+    "id": "L-13",
+    "area": "closed-loop",
+    "title": "補產生準備卡的端點（POST）：已有卡片時回原本那張，不換",
+    "endpoints": [
+      "POST /api/operations/work-orders/{work_order_id}/briefing"
+    ],
+    "expected": "組長 POST 回 200，內容與 GET 相同（卡片存了就不換）",
+    "actual": "POST 回傳原卡（card 相同）",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.0
+  },
+  {
+    "id": "W-01",
+    "area": "workflow",
+    "title": "倉庫：建立與列出",
+    "endpoints": [
+      "GET /api/workflow/warehouses",
+      "POST /api/workflow/warehouses"
+    ],
+    "expected": "庫管建立 201，列表裡有它；缺 name → 422",
+    "actual": "倉庫 e0a00742；列表 1 筆",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.02
+  },
+  {
+    "id": "W-02",
+    "area": "workflow",
+    "title": "料件：建立、查詢、改資料、調整庫存與異動紀錄",
+    "endpoints": [
+      "GET /api/workflow/inventory",
+      "GET /api/workflow/inventory/{item_id}",
+      "GET /api/workflow/inventory/{item_id}/adjustments",
+      "PATCH /api/workflow/inventory/{item_id}",
+      "POST /api/workflow/inventory",
+      "POST /api/workflow/inventory/{item_id}/adjust"
+    ],
+    "expected": "建立 201（total_available＝new+used）；同 SKU 再建 409；PATCH 只改給的欄位；adjust 後庫存與異動紀錄一致、actor 是登入者；扣到負數被拒（4xx）；below_safety_only 篩得出低於安全庫存的料件",
+    "actual": "料件 PT100-D50F5F：庫存 new=9 used=1；異動 1 筆；低庫存料件篩得出來",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.07
+  },
+  {
+    "id": "W-03",
+    "area": "workflow",
+    "title": "工單：現場工程師開單、查詢與篩選",
+    "endpoints": [
+      "GET /api/ext/v1/work-orders",
+      "GET /api/workflow/work-orders",
+      "GET /api/workflow/work-orders/{work_order_id}",
+      "POST /api/workflow/work-orders"
+    ],
+    "expected": "建立 201、draft、business_key 是 WO-<風場代號前五字>-YYYYMM-NNN；用 status / turbine_id / only_open / assignee_id 篩得到；畫面名稱 WTG-02 的工單在對外 API 顯示為 WT002",
+    "actual": "WO-DEFAU-202612-002（WTG-02 → 對外 WT002）",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.05
+  },
+  {
+    "id": "W-04",
+    "area": "workflow",
+    "title": "不合法的狀態轉換被拒",
+    "endpoints": [
+      "GET /api/workflow/work-orders/{work_order_id}",
+      "POST /api/workflow/work-orders/{work_order_id}/approve",
+      "POST /api/workflow/work-orders/{work_order_id}/dispatch",
+      "POST /api/workflow/work-orders/{work_order_id}/finish",
+      "POST /api/workflow/work-orders/{work_order_id}/reject",
+      "POST /api/workflow/work-orders/{work_order_id}/reopen",
+      "POST /api/workflow/work-orders/{work_order_id}/start-work",
+      "POST /api/workflow/work-orders/{work_order_id}/update-progress"
+    ],
+    "expected": "draft 直接 start-work / finish / reopen / reject → 409；直接 approve（沒有簽核鏈）→ 409；dispatch 沒有被派工者 → 422；工單狀態不變",
+    "actual": "start-work=409、finish=409、reopen=409、reject=409、approve=409、update-progress=409、dispatch=422",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.03
+  },
+  {
+    "id": "W-05",
+    "area": "workflow",
+    "title": "派工與開工：身分取自登入憑證，機組進維修模式",
+    "endpoints": [
+      "GET /api/control/{turbine_id}/status",
+      "POST /api/workflow/work-orders/{work_order_id}/dispatch",
+      "POST /api/workflow/work-orders/{work_order_id}/start-work",
+      "POST /api/workflow/work-orders/{work_order_id}/update-progress"
+    ],
+    "expected": "dispatch 的 body 帶別人的 actor_id 也沒用（dispatched_by＝登入的組長）；start-work 後 in_progress、WT002 service_mode=true；重複 start-work → 409；update-progress 的備註作者＝登入者",
+    "actual": "dispatched_by＝組長（body 的假 actor 被忽略）；WT002 進維修模式",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.03
+  },
+  {
+    "id": "W-06",
+    "area": "workflow",
+    "title": "領料單：建立 → 送簽 → 三階簽核（職責分離）→ 自動出庫",
+    "endpoints": [
+      "GET /api/cost/ledger",
+      "GET /api/workflow/approvals/pending",
+      "GET /api/workflow/inventory/{item_id}",
+      "GET /api/workflow/material-requests",
+      "GET /api/workflow/material-requests/{material_request_id}",
+      "POST /api/workflow/approvals/{step_id}/approve",
+      "POST /api/workflow/material-requests",
+      "POST /api/workflow/material-requests/{material_request_id}/submit-for-approval"
+    ],
+    "expected": "建立 201 draft；送簽後 awaiting_approval、簽核鏈 employee→leader→treasury；同一人連簽第二階 → 409；最後一階通過自動出庫：dispatched、庫存 new 減 2、帳本多一筆 estimated 料件分錄＝2×單價",
+    "actual": "MR-DEFAU-202612-01 dispatched；庫存 new 9→7；帳本 estimated 241.00",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.11
+  },
+  {
+    "id": "W-06b",
+    "area": "workflow",
+    "title": "重複送簽（409）與不存在的領料單（404）不會留下孤兒簽核鏈",
+    "endpoints": [
+      "GET /api/workflow/approvals/pending",
+      "POST /api/workflow/material-requests/{material_request_id}/submit-for-approval"
+    ],
+    "expected": "送簽被拒（409 / 404）之後，待簽清單裡沒有這張領料單（它的鏈在 W-06 已簽完）也沒有不存在的 ID 的待簽項目",
+    "actual": "W-06 的領料單鏈已簽完、另一個 ID 根本不存在，卻還有待簽項目（孤兒簽核鏈）：{'99e35d85/employee': 2, '6dc5ce78/employee': 1}",
+    "status": "fail",
+    "note": "",
+    "seconds": 0.03
+  },
+  {
+    "id": "W-07",
+    "area": "workflow",
+    "title": "領料單：收料、退料入庫、結案",
+    "endpoints": [
+      "GET /api/workflow/inventory/{item_id}",
+      "POST /api/workflow/material-requests/{material_request_id}/cancel",
+      "POST /api/workflow/material-requests/{material_request_id}/close",
+      "POST /api/workflow/material-requests/{material_request_id}/receive",
+      "POST /api/workflow/material-requests/{material_request_id}/returns"
+    ],
+    "expected": "receive 寫入 actual_qty（1）→ received；退 1 個用剩的回 used 庫存（+1）201；退超過領的量 → 422；組長 close → closed；出庫後 cancel → 409",
+    "actual": "received(actual 1) → 退 1（used 1→2）→ closed",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.05
+  },
+  {
+    "id": "W-08",
+    "area": "workflow",
+    "title": "領料單：庫存不足時簽核完不出庫，補庫存後手動出庫；取消；駁回",
+    "endpoints": [
+      "GET /api/workflow/approvals/pending",
+      "GET /api/workflow/material-requests",
+      "GET /api/workflow/material-requests/{material_request_id}",
+      "POST /api/workflow/approvals/{step_id}/approve",
+      "POST /api/workflow/approvals/{step_id}/reject",
+      "POST /api/workflow/inventory/{item_id}/adjust",
+      "POST /api/workflow/material-requests",
+      "POST /api/workflow/material-requests/{material_request_id}/cancel",
+      "POST /api/workflow/material-requests/{material_request_id}/dispatch",
+      "POST /api/workflow/material-requests/{material_request_id}/submit-for-approval"
+    ],
+    "expected": "領 50 個（庫存不夠）：最後一階簽完回 200 帶 subject_transition_error、領料單停在 approved；庫管補庫存後 POST dispatch → dispatched；draft 的領料單可取消；簽核駁回 → rejected（終態）",
+    "actual": "庫存不足：chain approved but dispatch failed: insufficient new stock for item 93…；補貨後手動出庫 dispatched；取消與駁回各 1 張",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.13
+  },
+  {
+    "id": "W-09",
+    "area": "workflow",
+    "title": "完工：進等簽核、建立簽核鏈、料件分錄轉 confirmed、機組離開維修模式",
+    "endpoints": [
+      "GET /api/control/{turbine_id}/status",
+      "GET /api/cost/ledger",
+      "POST /api/workflow/work-orders/{work_order_id}/finish"
+    ],
+    "expected": "finish 後 awaiting_signoff、signoff_chain_id 有值；領料單那筆分錄由 estimated 變 confirmed，金額＝實領 1×單價；WT002 service_mode=false；缺 actual_hours → 422",
+    "actual": "awaiting_signoff；領料分錄 confirmed 120.50；工單自己的分錄：['labour']",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.04
+  },
+  {
+    "id": "W-10",
+    "area": "workflow",
+    "title": "簽核：鏈沒簽完不能直接結案；兩階簽完 → 結案，並寫進被派工者的當日工作表",
+    "endpoints": [
+      "GET /api/workflow/approvals/pending",
+      "GET /api/workflow/day-work-forms/by-date",
+      "GET /api/workflow/work-orders/{work_order_id}",
+      "POST /api/workflow/approvals/{step_id}/approve",
+      "POST /api/workflow/work-orders/{work_order_id}/approve"
+    ],
+    "expected": "直接 POST approve → 409；跳階簽 leader 階 → 409；employee、leader 依序簽完 → closed；被派工者今天的日誌多一筆 completed_wo；已簽的 step 再簽 → 409；鏈完成後 POST approve → 409（已 closed）",
+    "actual": "WO-DEFAU-202612-002 closed；2026-12-10 的日誌多一筆 completed_wo",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.18
+  },
+  {
+    "id": "W-11",
+    "area": "workflow",
+    "title": "重開、簽核退回、直接 reject、撤單",
+    "endpoints": [
+      "GET /api/control/{turbine_id}/status",
+      "GET /api/workflow/approvals/pending",
+      "GET /api/workflow/work-orders/{work_order_id}",
+      "POST /api/workflow/approvals/{step_id}/reject",
+      "POST /api/workflow/work-orders/{work_order_id}/cancel",
+      "POST /api/workflow/work-orders/{work_order_id}/finish",
+      "POST /api/workflow/work-orders/{work_order_id}/reject",
+      "POST /api/workflow/work-orders/{work_order_id}/reopen",
+      "POST /api/workflow/work-orders/{work_order_id}/start-work"
+    ],
+    "expected": "closed → reopen → reopened → start-work → in_progress → finish → 簽核駁回 → 回 in_progress（reject_reason 有值）→ 再 finish → 直接 reject → in_progress → cancel → cancelled；cancelled 之後任何轉換 → 409",
+    "actual": "reopened → in_progress → 簽核駁回 → in_progress → 直接 reject → cancelled；之後的轉換都 409",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.12
+  },
+  {
+    "id": "W-12",
+    "area": "workflow",
+    "title": "工單的限制：critical 加主管階、同機組同警報碼不重複、一台機組最多 3 張未結案",
+    "endpoints": [
+      "GET /api/ext/v1/work-orders",
+      "GET /api/workflow/approvals/pending",
+      "GET /api/workflow/work-orders/{work_order_id}",
+      "POST /api/workflow/approvals/{step_id}/approve",
+      "POST /api/workflow/work-orders",
+      "POST /api/workflow/work-orders/{work_order_id}/cancel",
+      "POST /api/workflow/work-orders/{work_order_id}/dispatch",
+      "POST /api/workflow/work-orders/{work_order_id}/finish",
+      "POST /api/workflow/work-orders/{work_order_id}/start-work"
+    ],
+    "expected": "critical 工單完工後簽核鏈是 employee→leader→supervisor；同機組同 source_alarm_code 第二張 → 409；同機組第 4 張未結案 → 409；對不到機組的工單不出現在對外 API",
+    "actual": "critical 鏈三階並結案；同碼 409、第 4 張 409；非機組的工單不對外",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.12
+  },
+  {
+    "id": "W-13",
+    "area": "workflow",
+    "title": "當日工作表：建立（idempotent）、查詢、加活動、只能看 / 寫自己的",
+    "endpoints": [
+      "GET /api/workflow/day-work-forms",
+      "GET /api/workflow/day-work-forms/by-date",
+      "GET /api/workflow/day-work-forms/{form_id}",
+      "POST /api/workflow/day-work-forms",
+      "POST /api/workflow/day-work-forms/{form_id}/activities"
+    ],
+    "expected": "同一天 POST 兩次回同一份；body 帶別人的 employee_id 無效（取登入者）；加巡視活動成功、缺必填欄位 422；別的工程師 / 庫管看不到（403、列表只列自己的）、組長看得到但不能代填（403）；沒建過的日期 by-date → 404",
+    "actual": "2026-12-07 的日誌 2 筆活動；別人 403、組長可看不可寫、列表只列自己的",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.08
+  },
+  {
+    "id": "W-14",
+    "area": "workflow",
+    "title": "定檢排程：建立、查詢、修改、暫停 / 恢復、到期開定檢工單（不重複）",
+    "endpoints": [
+      "GET /api/workflow/inspection-schedules",
+      "GET /api/workflow/inspection-schedules/{schedule_id}",
+      "GET /api/workflow/work-orders/{work_order_id}",
+      "PATCH /api/workflow/inspection-schedules/{schedule_id}",
+      "POST /api/workflow/inspection-schedules",
+      "POST /api/workflow/inspection-schedules/run-scheduler",
+      "POST /api/workflow/inspection-schedules/{schedule_id}/activate",
+      "POST /api/workflow/inspection-schedules/{schedule_id}/deactivate"
+    ],
+    "expected": "建立 201（first_due_at 已到期）；PATCH 只改標題、next_due_at 不變；暫停時 run-scheduler 不開單；恢復後開一張 inspection / draft 工單、排程的 next_due_at 往後一個週期（30 天）、記下工單 id；再跑一次不重複開；custom_days 沒帶 interval_days → 422",
+    "actual": "排程 853e266a → 定檢工單 WO-DEFAU-202612-007；next_due_at 往後 30 天；再跑不重複",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.08
+  },
+  {
+    "id": "W-15",
+    "area": "workflow",
+    "title": "定檢工單有例行巡檢卡（管理端與對外都看得到）；試運轉工單沒有卡",
+    "endpoints": [
+      "GET /api/ext/v1/work-orders/{business_key}/briefing",
+      "GET /api/operations/work-orders/{work_order_id}/briefing",
+      "POST /api/operations/work-orders/{work_order_id}/briefing",
+      "POST /api/workflow/work-orders",
+      "POST /api/workflow/work-orders/{work_order_id}/cancel"
+    ],
+    "expected": "定檢工單的卡 kind=routine_inspection，有 checklist；對外回同一張卡；試運轉工單 GET 404、POST 補卡 409",
+    "actual": "routine_inspection 卡 11 項、order_changed=True；試運轉無卡",
+    "status": "pass",
+    "note": "",
+    "seconds": 18.07
+  },
+  {
+    "id": "O-01",
+    "area": "operations",
+    "title": "模擬維修班設定：讀、寫、檢查",
+    "endpoints": [
+      "GET /api/operations/crew",
+      "PUT /api/operations/crew"
+    ],
+    "expected": "預設關；PUT 之後 GET 讀回同樣的值；不認得的欄位、負的分鐘數、crews=0、enabled 不是布林 → 422，設定不變",
+    "actual": "預設 enabled=false；PUT→GET 一致；被拒（422）：不認得的欄位、response_minutes=-1、crews=0、enabled='yes'",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.03
+  },
+  {
+    "id": "O-02",
+    "area": "operations",
+    "title": "持續警報開單設定：讀、寫、檢查",
+    "endpoints": [
+      "GET /api/operations/alarm-orders",
+      "PUT /api/operations/alarm-orders"
+    ],
+    "expected": "預設開（DEC-20261202-06：既有風場升級後預設就開）、hours=4；PUT 之後讀回同樣的值；hours=0、hours=25、不認得的欄位 → 422",
+    "actual": "預設 enabled=true；PUT→GET 一致；被拒（422）：hours=0、hours=25、不認得的欄位",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.02
+  },
+  {
+    "id": "O-03",
+    "area": "operations",
+    "title": "自動定檢計畫設定：讀、寫、檢查",
+    "endpoints": [
+      "GET /api/operations/inspection-plan",
+      "PUT /api/operations/inspection-plan"
+    ],
+    "expected": "預設關；PUT 之後讀回同樣的值；interval_days=0、731、1.5、不認得的欄位 → 422",
+    "actual": "預設 enabled=false；PUT→GET 一致；被拒（422）：interval_days=0、interval_days=731、interval_days=1.5、不認得的欄位",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.03
+  },
+  {
+    "id": "O-04",
+    "area": "operations",
+    "title": "故障產生器設定：讀、寫、檢查",
+    "endpoints": [
+      "GET /api/faults/scenarios",
+      "GET /api/operations/fault-generator",
+      "PUT /api/operations/fault-generator"
+    ],
+    "expected": "預設關；PUT 之後讀回同樣的值；mean_days_between_faults=0、不存在的情境、不存在的機組、不認得的欄位 → 422",
+    "actual": "預設 enabled=false；PUT→GET 一致；被拒（422）：mean_days_between_faults=0、不存在的情境、不存在的機組、不認得的欄位",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.03
+  },
+  {
+    "id": "O-05",
+    "area": "operations",
+    "title": "風場事件產生器設定：讀、寫、檢查",
+    "endpoints": [
+      "GET /api/operations/farm-events",
+      "PUT /api/operations/farm-events"
+    ],
+    "expected": "預設關；PUT 之後讀回同樣的值；不存在的事件種類、duration 超過 6 小時、mean_days_between=0、不認得的欄位 → 422",
+    "actual": "預設 enabled=false；PUT→GET 一致；被拒（422）：不存在的事件種類、duration_max_s=30000、mean_days_between=0、不認得的欄位",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.02
+  },
+  {
+    "id": "O-06",
+    "area": "operations",
+    "title": "歷史回填：狀態與參數檢查（真的回填在另一台空的伺服器上測）",
+    "endpoints": [
+      "GET /api/ext/v1/status",
+      "GET /api/operations/backfill",
+      "POST /api/operations/backfill"
+    ],
+    "expected": "GET 回目前的狀態（沒有在回填）；days=0、days 不是數字、沒給 days、wind_series_id 不是整數 → 422；不存在的 wind_series_id → 404；被拒的請求不會重啟即時模擬（live_epoch 不變）",
+    "actual": "狀態 {\"active\": false, \"running\": false, \"start\": null, \"finished_at\": null, \"sim_clock\": null, \"behind_s\": null, \"rate\": nul…；days=0=422、days='abc'=422、{}=422、wind_series_id='x'=422、wind_series_id=99999=404",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.02
+  },
+  {
+    "id": "A-00",
+    "area": "automatic",
+    "title": "打開自動運轉並把時間倍率調到 60",
+    "endpoints": [
+      "GET /api/ext/v1/status",
+      "GET /api/workflow/inspection-schedules",
+      "GET /api/workflow/work-orders",
+      "POST /api/config/simulation/time-scale",
+      "POST /api/faults/inject",
+      "PUT /api/operations/alarm-orders",
+      "PUT /api/operations/crew",
+      "PUT /api/operations/farm-events",
+      "PUT /api/operations/fault-generator",
+      "PUT /api/operations/inspection-plan"
+    ],
+    "expected": "五個設定都 200（風場事件先關著、A-04 才開）；定檢計畫替 14 台機組各建一個排程（created_by＝計畫的固定 ID、到期時間彼此錯開）；在 WT005 注入斷線故障、WT007 注入只會響警報的故障",
+    "actual": "14 個排程，第一個 1.72 模擬小時後到期；時間倍率 60",
+    "status": "pass",
+    "note": "",
+    "seconds": 6.07
+  },
+  {
+    "id": "R-01",
+    "area": "role-matrix",
+    "title": "角色矩陣：auth（6 個端點 × 5 種角色＋沒登入）",
+    "endpoints": [
+      "DELETE /api/auth/api-keys/{key_id}",
+      "GET /api/auth/api-keys",
+      "GET /api/auth/me",
+      "GET /api/auth/users",
+      "POST /api/auth/api-keys",
+      "POST /api/auth/users"
+    ],
+    "expected": "沒帶 token → 401；角色不在允許清單 → 403（回應有 detail）；允許的角色不是 401 / 403 也不是 5xx；admin 全部放行",
+    "actual": "36 個請求都符合（其中 20 個 403、6 個 401）",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.11
+  },
+  {
+    "id": "R-02",
+    "area": "role-matrix",
+    "title": "角色矩陣：workflow-工單（11 個端點 × 5 種角色＋沒登入）",
+    "endpoints": [
+      "GET /api/workflow/work-orders",
+      "GET /api/workflow/work-orders/{work_order_id}",
+      "POST /api/workflow/work-orders",
+      "POST /api/workflow/work-orders/{work_order_id}/approve",
+      "POST /api/workflow/work-orders/{work_order_id}/cancel",
+      "POST /api/workflow/work-orders/{work_order_id}/dispatch",
+      "POST /api/workflow/work-orders/{work_order_id}/finish",
+      "POST /api/workflow/work-orders/{work_order_id}/reject",
+      "POST /api/workflow/work-orders/{work_order_id}/reopen",
+      "POST /api/workflow/work-orders/{work_order_id}/start-work",
+      "POST /api/workflow/work-orders/{work_order_id}/update-progress"
+    ],
+    "expected": "沒帶 token → 401；角色不在允許清單 → 403（回應有 detail）；允許的角色不是 401 / 403 也不是 5xx；admin 全部放行",
+    "actual": "66 個請求都符合（其中 12 個 403、11 個 401）",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.48
+  },
+  {
+    "id": "R-03",
+    "area": "role-matrix",
+    "title": "角色矩陣：workflow-庫存與領料（17 個端點 × 5 種角色＋沒登入）",
+    "endpoints": [
+      "GET /api/workflow/inventory",
+      "GET /api/workflow/inventory/{item_id}",
+      "GET /api/workflow/inventory/{item_id}/adjustments",
+      "GET /api/workflow/material-requests",
+      "GET /api/workflow/material-requests/{material_request_id}",
+      "GET /api/workflow/warehouses",
+      "PATCH /api/workflow/inventory/{item_id}",
+      "POST /api/workflow/inventory",
+      "POST /api/workflow/inventory/{item_id}/adjust",
+      "POST /api/workflow/material-requests",
+      "POST /api/workflow/material-requests/{material_request_id}/cancel",
+      "POST /api/workflow/material-requests/{material_request_id}/close",
+      "POST /api/workflow/material-requests/{material_request_id}/dispatch",
+      "POST /api/workflow/material-requests/{material_request_id}/receive",
+      "POST /api/workflow/material-requests/{material_request_id}/returns",
+      "POST /api/workflow/material-requests/{material_request_id}/submit-for-approval",
+      "POST /api/workflow/warehouses"
+    ],
+    "expected": "沒帶 token → 401；角色不在允許清單 → 403（回應有 detail）；允許的角色不是 401 / 403 也不是 5xx；admin 全部放行",
+    "actual": "102 個請求都符合（其中 22 個 403、17 個 401）",
+    "status": "pass",
+    "note": "",
+    "seconds": 1.98
+  },
+  {
+    "id": "R-04",
+    "area": "role-matrix",
+    "title": "角色矩陣：workflow-簽核、日誌、定檢（15 個端點 × 5 種角色＋沒登入）",
+    "endpoints": [
+      "GET /api/workflow/approvals/pending",
+      "GET /api/workflow/day-work-forms",
+      "GET /api/workflow/day-work-forms/by-date",
+      "GET /api/workflow/day-work-forms/{form_id}",
+      "GET /api/workflow/inspection-schedules",
+      "GET /api/workflow/inspection-schedules/{schedule_id}",
+      "PATCH /api/workflow/inspection-schedules/{schedule_id}",
+      "POST /api/workflow/approvals/{step_id}/approve",
+      "POST /api/workflow/approvals/{step_id}/reject",
+      "POST /api/workflow/day-work-forms",
+      "POST /api/workflow/day-work-forms/{form_id}/activities",
+      "POST /api/workflow/inspection-schedules",
+      "POST /api/workflow/inspection-schedules/run-scheduler",
+      "POST /api/workflow/inspection-schedules/{schedule_id}/activate",
+      "POST /api/workflow/inspection-schedules/{schedule_id}/deactivate"
+    ],
+    "expected": "沒帶 token → 401；角色不在允許清單 → 403（回應有 detail）；允許的角色不是 401 / 403 也不是 5xx；admin 全部放行",
+    "actual": "90 個請求都符合（其中 13 個 403、15 個 401）",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.28
+  },
+  {
+    "id": "R-05",
+    "area": "role-matrix",
+    "title": "角色矩陣：operations（20 個端點 × 5 種角色＋沒登入）",
+    "endpoints": [
+      "GET /api/operations/alarm-orders",
+      "GET /api/operations/availability",
+      "GET /api/operations/backfill",
+      "GET /api/operations/crew",
+      "GET /api/operations/failure-rates",
+      "GET /api/operations/farm-events",
+      "GET /api/operations/fault-generator",
+      "GET /api/operations/fault-records",
+      "GET /api/operations/finance",
+      "GET /api/operations/inspection-plan",
+      "GET /api/operations/live-ground-truth",
+      "GET /api/operations/work-orders/{work_order_id}/briefing",
+      "GET /api/operations/work-orders/{work_order_id}/briefing/score",
+      "POST /api/operations/backfill",
+      "POST /api/operations/work-orders/{work_order_id}/briefing",
+      "PUT /api/operations/alarm-orders",
+      "PUT /api/operations/crew",
+      "PUT /api/operations/farm-events",
+      "PUT /api/operations/fault-generator",
+      "PUT /api/operations/inspection-plan"
+    ],
+    "expected": "沒帶 token → 401；角色不在允許清單 → 403（回應有 detail）；允許的角色不是 401 / 403 也不是 5xx；admin 全部放行",
+    "actual": "120 個請求都符合（其中 53 個 403、20 個 401）",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.35
+  },
+  {
+    "id": "R-06",
+    "area": "role-matrix",
+    "title": "角色矩陣：cost、reporting、knowledge（13 個端點 × 5 種角色＋沒登入）",
+    "endpoints": [
+      "GET /api/cost/ledger",
+      "GET /api/cost/ledger/summary",
+      "GET /api/knowledge/info",
+      "GET /api/reporting/templates",
+      "POST /api/cost/forecast",
+      "POST /api/cost/lcoe",
+      "POST /api/cost/monte-carlo",
+      "POST /api/cost/monte-carlo/empirical",
+      "POST /api/cost/var-fluct",
+      "POST /api/knowledge/alert",
+      "POST /api/knowledge/query",
+      "POST /api/reporting/annual-budget",
+      "POST /api/reporting/monthly"
+    ],
+    "expected": "沒帶 token → 401；角色不在允許清單 → 403（回應有 detail）；允許的角色不是 401 / 403 也不是 5xx；admin 全部放行",
+    "actual": "78 個請求都符合（其中 30 個 403、13 個 401）",
+    "status": "pass",
+    "note": "",
+    "seconds": 1.76
+  },
+  {
+    "id": "R-07",
+    "area": "role-matrix",
+    "title": "永遠強制的主管端點：工程師、組長、庫管都拿不到答案",
+    "endpoints": [
+      "GET /api/operations/failure-rates",
+      "GET /api/operations/fault-records",
+      "GET /api/operations/finance",
+      "GET /api/operations/live-ground-truth",
+      "GET /api/operations/work-orders/{work_order_id}/briefing/score",
+      "POST /api/cost/monte-carlo/empirical"
+    ],
+    "expected": "對真的存在的工單與資料，employee / leader / treasury 一律 403，回應裡沒有任何答案欄位；supervisor 與 admin 200",
+    "actual": "5 個端點 × employee / leader / treasury 都 403，supervisor / admin 200",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.11
+  },
+  {
+    "id": "R-08",
+    "area": "role-matrix",
+    "title": "JWT 的檢查：亂寫、被改過、簽章不對的 token 都不收",
+    "endpoints": [
+      "GET /api/auth/me"
+    ],
+    "expected": "Bearer 後面是亂碼、改掉一個字的 token、用別的 secret 簽的 token、Basic 認證 → 401",
+    "actual": "都 401：亂碼、改過簽章、空的、Basic、alg=none",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.02
+  },
+  {
+    "id": "R-09",
+    "area": "role-matrix",
+    "title": "API 金鑰只在 /api/ext/v1 有效；JWT 在 /api/ext/v1 無效",
+    "endpoints": [
+      "GET /api/auth/me",
+      "GET /api/auth/users",
+      "GET /api/cost/ledger",
+      "GET /api/ext/v1/alarm-catalog",
+      "GET /api/ext/v1/alarms/active",
+      "GET /api/ext/v1/events",
+      "GET /api/ext/v1/farm",
+      "GET /api/ext/v1/readings",
+      "GET /api/ext/v1/readings/latest",
+      "GET /api/ext/v1/stats-10min",
+      "GET /api/ext/v1/status",
+      "GET /api/ext/v1/tags",
+      "GET /api/ext/v1/work-orders",
+      "GET /api/ext/v1/work-orders/{business_key}/briefing",
+      "GET /api/knowledge/info",
+      "GET /api/operations/availability",
+      "GET /api/operations/fault-records",
+      "GET /api/operations/finance",
+      "GET /api/reporting/templates",
+      "GET /api/workflow/work-orders"
+    ],
+    "expected": "只帶 X-API-Key 打管理端的端點 → 401；只帶 JWT（連 admin）打 /api/ext/v1 的每個端點 → 401；沒帶金鑰、亂寫的金鑰、把金鑰放在 Authorization: Bearer → 401；金鑰正確 → 200",
+    "actual": "金鑰打 9 個管理端點都 401；11 個對外端點 × 5 種錯的憑證都 401",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.16
+  },
+  {
+    "id": "E-01",
+    "area": "external",
+    "title": "/status 只有白名單欄位",
+    "endpoints": [
+      "GET /api/config/simulation/time-scale",
+      "GET /api/ext/v1/status"
+    ],
+    "expected": "鍵剛好是文件 §3.1 的 10 個；api_version=1.2、contract_version=1.8、sample_period_s=10、raw_retention_days=183、other_endpoints_require_login=true、time_scale＝目前的倍率",
+    "actual": "{\"api_version\": \"1.2\", \"contract_version\": \"1.8\", \"server_time\": \"2026-12-10T12:03:29.207035Z\", \"live\": true, \"live_epoch\": 1, \"time_scale\": 60.0, \"sample_period_s\": 10.0, \"raw_retention_days\": 183, \"latest_reading_ts\": \"2026-12-10T13:46:00.000000Z\", \"other_en…",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.01
+  },
+  {
+    "id": "E-02",
+    "area": "external",
+    "title": "/farm 只有白名單欄位、不含風場名稱",
+    "endpoints": [
+      "GET /api/ext/v1/farm",
+      "GET /api/farms"
+    ],
+    "expected": "鍵剛好 8 個（contract_version、turbine_model、turbines、site_timezone、rated_power_kw、sample_period_s、stats_window_s、stats_convention）；turbine_model=Z72、14 台機組；沒有風場名稱",
+    "actual": "{\"contract_version\": \"1.8\", \"turbine_model\": \"Z72\", \"turbines\": [\"WT001\", \"WT002\", \"WT003\", \"WT004\", \"WT005\", \"WT006\", \"WT007\", \"WT008\", \"WT009\", \"WT010\", \"WT011\", \"WT012\", \"WT013\", \"WT014\"], \"site_timezone\": \"Asia/Taipei\", \"rated_power_kw\": 2000.0, \"sample_pe…",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.01
+  },
+  {
+    "id": "E-03",
+    "area": "external",
+    "title": "/tags 與 /readings/latest：欄位＝盲測版資料包的 113 個，沒有模型內部量",
+    "endpoints": [
+      "GET /api/ext/v1/readings/latest",
+      "GET /api/ext/v1/tags"
+    ],
+    "expected": "tags 113 個、沒有 MODEL_INTERNAL_TAGS 裡的 25 個；齒輪箱欄位有註明；latest 每台機組一筆（14 筆）、values 的鍵＝tags 的名稱、時間都是同一批",
+    "actual": "113 個 tag、沒有內部量；latest 14 筆同一批（2026-12-10T13:46:00.000000Z）；齒輪箱欄位 4 個、有註明 8 個",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.02
+  },
+  {
+    "id": "E-04",
+    "area": "external",
+    "title": "/readings 游標翻頁：翻到 has_more=false，不重複、不漏、依寫入順序",
+    "endpoints": [
+      "GET /api/ext/v1/readings"
+    ],
+    "expected": "limit=97 一路翻完＝一次 limit=2000 取到的同一批（到同一個游標為止）；(turbine, ts) 不重複、時間遞增、間隔 10 秒；start / end 是 [start, end)；limit=2001、limit=0、沒給 turbine_id → 422",
+    "actual": "639 筆 / 7 頁，不重複、遞增，間隔 [8.0, 10.0] 秒；不存在的機組 → 200",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.35
+  },
+  {
+    "id": "E-05",
+    "area": "external",
+    "title": "/events 游標翻頁，而且只有可觀測事件（和管理端的事件逐筆比對）",
+    "endpoints": [
+      "GET /api/export/events",
+      "GET /api/ext/v1/events"
+    ],
+    "expected": "limit=7 翻完＝大頁取到的同一批，不重複；每筆 14 個欄位（合約 §4）；管理端事件裡 source=plc 與運轉狀態轉換的那些，和對外的事件一對一；其他來源（故障注入、工單、操作員…）一筆都不在對外的事件裡",
+    "actual": "64 筆 / 10 頁不重複；與管理端可觀測事件 64 筆一對一；被擋掉 25 筆（來源 ['control', 'faults', 'simulator', 'workflow']）；event_type ['alarm_raised', 'reset', 'state_change', 'trip', 'trip_cleared']",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.07
+  },
+  {
+    "id": "E-06",
+    "area": "external",
+    "title": "/alarms/active 與 /alarm-catalog",
+    "endpoints": [
+      "GET /api/ext/v1/alarm-catalog",
+      "GET /api/ext/v1/alarms/active"
+    ],
+    "expected": "active：每台機組一筆（alarm / trip1 / trip2 三個陣列）；catalog 315 筆（含手冊獨有的 A039），242 是 T1；每筆有 code / event_id / level / text / cause / rectification / manual_page",
+    "actual": "active 14 台（鍵 ['alarm', 'trip1', 'trip2', 'turbine_id']）；catalog 315 筆；242={\"code\": 242, \"event_id\": \"T_242\", \"level\": \"T1\", \"text\": \"Bearing 1 temperature fault\", \"plc_tag\": \"Z72PLC__ActiveTrip1\", \"cause\": \"The I/O…",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.01
+  },
+  {
+    "id": "E-07",
+    "area": "external",
+    "title": "/stats-10min：只回收齊的整 10 分鐘窗，值和自己拿 /readings 重算的一樣",
+    "endpoints": [
+      "GET /api/ext/v1/readings",
+      "GET /api/ext/v1/stats-10min",
+      "GET /api/ext/v1/status"
+    ],
+    "expected": "窗對齊 UTC 整 10 分鐘、完整落在 [start, end) 內；功率的 _avg / _min / _max 與用 /readings 的 60 筆（float32）重算的相同；超過 24 小時、end ≤ start、缺參數 → 422",
+    "actual": "4 個窗；Z72PLC__UI_Loc_WTUR_Analogue_TotPwrAt_avg=369.6833＝重算 369.6833（60 筆，都是 float32）；查兩次相同",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.07
+  },
+  {
+    "id": "E-08",
+    "area": "external",
+    "title": "/work-orders 游標翻頁與篩選",
+    "endpoints": [
+      "GET /api/ext/v1/work-orders",
+      "GET /api/workflow/work-orders"
+    ],
+    "expected": "limit=1 一路翻完＝一次取完的同一批，不重複、依建立時間排序；open_only 只有未結案的；turbine_id 篩選；每筆只有 12 個欄位；limit=501、limit=0 → 422",
+    "actual": "8 張 / 8 頁，不重複、依建立時間；open_only 1 張；WT003 1 張；亂寫的游標 → 422",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.09
+  },
+  {
+    "id": "E-09",
+    "area": "external",
+    "title": "準備卡端點的 404 / 422",
+    "endpoints": [
+      "GET /api/ext/v1/work-orders/{business_key}/briefing"
+    ],
+    "expected": "不存在的工單編號 → 404；編號裡有不允許的字元 → 422；已有卡片的工單 → 200（閉環案例已比對內容）",
+    "actual": "404 / 422 / 200 都符合",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.01
+  },
+  {
+    "id": "E-10",
+    "area": "external",
+    "title": "只收 GET：其他方法一律不接受",
+    "endpoints": [
+      "DELETE /api/ext/v1/alarm-catalog",
+      "DELETE /api/ext/v1/alarms/active",
+      "DELETE /api/ext/v1/events",
+      "DELETE /api/ext/v1/farm",
+      "DELETE /api/ext/v1/readings",
+      "DELETE /api/ext/v1/readings/latest",
+      "DELETE /api/ext/v1/stats-10min",
+      "DELETE /api/ext/v1/status",
+      "DELETE /api/ext/v1/tags",
+      "DELETE /api/ext/v1/work-orders",
+      "DELETE /api/ext/v1/work-orders/{business_key}/briefing",
+      "GET /api/ext/v1/farm",
+      "GET /api/ext/v1/status",
+      "PATCH /api/ext/v1/alarm-catalog",
+      "PATCH /api/ext/v1/alarms/active",
+      "PATCH /api/ext/v1/events",
+      "PATCH /api/ext/v1/farm",
+      "PATCH /api/ext/v1/readings",
+      "PATCH /api/ext/v1/readings/latest",
+      "PATCH /api/ext/v1/stats-10min",
+      "PATCH /api/ext/v1/status",
+      "PATCH /api/ext/v1/tags",
+      "PATCH /api/ext/v1/work-orders",
+      "PATCH /api/ext/v1/work-orders/{business_key}/briefing",
+      "POST /api/ext/v1/alarm-catalog",
+      "POST /api/ext/v1/alarms/active",
+      "POST /api/ext/v1/events",
+      "POST /api/ext/v1/farm",
+      "POST /api/ext/v1/readings",
+      "POST /api/ext/v1/readings/latest",
+      "POST /api/ext/v1/stats-10min",
+      "POST /api/ext/v1/status",
+      "POST /api/ext/v1/tags",
+      "POST /api/ext/v1/work-orders",
+      "POST /api/ext/v1/work-orders/{business_key}/briefing",
+      "PUT /api/ext/v1/alarm-catalog",
+      "PUT /api/ext/v1/alarms/active",
+      "PUT /api/ext/v1/events",
+      "PUT /api/ext/v1/farm",
+      "PUT /api/ext/v1/readings",
+      "PUT /api/ext/v1/readings/latest",
+      "PUT /api/ext/v1/stats-10min",
+      "PUT /api/ext/v1/status",
+      "PUT /api/ext/v1/tags",
+      "PUT /api/ext/v1/work-orders",
+      "PUT /api/ext/v1/work-orders/{business_key}/briefing"
+    ],
+    "expected": "11 個端點各打 POST / PUT / PATCH / DELETE（帶有效金鑰）→ 不接受（404 或 405；文件只說「全部端點都是 GET」、沒指定 405），沒有任何一個 2xx、不改變資料",
+    "actual": "44 個請求都被拒：{404: 44}（文件沒指定 405；實際是 404，見觀察）",
+    "status": "pass",
+    "note": "",
+    "seconds": 1.18
+  },
+  {
+    "id": "E-11",
+    "area": "external",
+    "title": "對外資料整體掃一次：沒有故障情境、根因、注入資訊、自訂文字",
+    "endpoints": [
+      "GET /api/ext/v1/alarms/active",
+      "GET /api/ext/v1/events",
+      "GET /api/ext/v1/farm",
+      "GET /api/ext/v1/readings/latest",
+      "GET /api/ext/v1/status",
+      "GET /api/ext/v1/work-orders",
+      "GET /api/ext/v1/work-orders/{business_key}/briefing"
+    ],
+    "expected": "把 /status、/farm、/readings/latest、/events、/alarms/active、/work-orders 與每一張準備卡的 JSON 接起來，找不到任何情境 ID / 名稱、風場事件種類、工單標題與說明、root_cause / severity 等字",
+    "actual": "掃了 203829 字（8 張工單、7 張卡）：沒有答案類的鍵、情境 ID / 名稱、風場名稱，7 個自訂文字都沒出現",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.53
+  },
+  {
+    "id": "C-01",
+    "area": "cost",
+    "title": "成本預測與 LCOE",
+    "endpoints": [
+      "POST /api/cost/forecast",
+      "POST /api/cost/lcoe"
+    ],
+    "expected": "k13 與 farm:<風場> 都回 200、有數字；farm:<不存在的風場> 照設計落到 K13（200、dataset_meta.is_fallback=true 並附 warning）；不認得的資料集 → 404；格式不對的資料集 → 422；LCOE 隨 capex 增加而增加",
+    "actual": "forecast 鍵 ['availability_energy', 'availability_time', 'cost_per_kwh', 'dataset_meta', 'seasonal', 'total_effort', 'total_repair_cost', 'total_revenue_loss']；lcoe：65.7421 → 94.5354",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.03
+  },
+  {
+    "id": "C-02",
+    "area": "cost",
+    "title": "Monte Carlo 與變動分析",
+    "endpoints": [
+      "POST /api/cost/monte-carlo",
+      "POST /api/cost/var-fluct"
+    ],
+    "expected": "同一個 seed 跑兩次結果相同、換 seed 不同；n_simulations=5、10001 → 422；var-fluct 三種故障率模型都回 200、不認得的模型 → 422",
+    "actual": "monte-carlo 鍵 ['dataset_meta', 'deterministic', 'empirical', 'n_simulations', 'percentiles', 'seed']，同 seed 相同；var-fluct ['bathtub', 'constant'] 都 200",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.22
+  },
+  {
+    "id": "C-03",
+    "area": "cost",
+    "title": "用本風場的故障率跑 Monte Carlo（主管端點）",
+    "endpoints": [
+      "POST /api/cost/monte-carlo/empirical"
+    ],
+    "expected": "dataset 不是 farm:… → 422；farm:<不存在的風場> → 409（程式註明「不是正在運轉的仿真風場」）；運轉中的仿真風場 200（結果含這座風場的故障率），沒有觀測時 409",
+    "actual": "200；鍵 ['dataset_meta', 'deterministic', 'empirical', 'n_simulations', 'percentiles', 'seed']",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.03
+  },
+  {
+    "id": "C-04",
+    "area": "cost",
+    "title": "成本帳本的篩選與分頁",
+    "endpoints": [
+      "GET /api/cost/ledger",
+      "GET /api/cost/ledger/summary"
+    ],
+    "expected": "category / status / source_type 篩出來的每一筆都符合；limit / offset 分頁不重複；from > to 或不認得的 category → 4xx；summary 的各類小計＝同條件分錄相加",
+    "actual": "7 筆分錄；篩選、分頁、summary（confirmed 1016.66）一致",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.06
+  },
+  {
+    "id": "C-05",
+    "area": "reporting",
+    "title": "報表範本清單",
+    "endpoints": [
+      "GET /api/reporting/templates"
+    ],
+    "expected": "列出月報與年度預算兩個範本",
+    "actual": "{\"total\": 2, \"items\": [{\"id\": \"monthly_v1\", \"name\": \"Monthly Operations Report\", \"name_zh\": \"月運維報表\", \"description\": \"封面 + KPI + 4 大成本 + 工單統計 + 可用率 + 重大事件 timeline\", \"sections\": [\"cover\", \"kpi\", \"cost\"…",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.0
+  },
+  {
+    "id": "C-06",
+    "area": "reporting",
+    "title": "月報：JSON、HTML 預覽、PDF 下載",
+    "endpoints": [
+      "GET /api/ext/v1/status",
+      "GET /api/operations/finance",
+      "POST /api/reporting/monthly"
+    ],
+    "expected": "format=json 回結構化資料（含這個月的發電收入與工單）；html 回 text/html；pdf 回 application/pdf、內容以 %PDF 開頭、有 Content-Disposition；month=13、format=docx、缺 year → 422",
+    "actual": "json 鍵 ['availability', 'cost', 'farm_id', 'farm_name', 'generated_at', 'generation', 'kpi', 'month', 'notable_events', 'period_end']（有 revenue；收支端點的收入 1583.69）；html 6522 字；pdf 4392 bytes、attachment; filename=\"monthly_report_default_z72_2mw_202612.pdf\"",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.12
+  },
+  {
+    "id": "C-07",
+    "area": "reporting",
+    "title": "年度預算：JSON 與 PDF",
+    "endpoints": [
+      "POST /api/reporting/annual-budget"
+    ],
+    "expected": "format=json 回 200、有 12 個月的數字；pdf 回 %PDF；format=html、history_window=13、不認得的 method → 4xx",
+    "actual": "json 鍵 ['annual_actual_total', 'annual_forecast_total', 'farm_id', 'farm_name', 'generated_at', 'method', 'months', 'notes', 'year']；pdf 3000 bytes；不認得的 method → 422",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.04
+  },
+  {
+    "id": "C-08",
+    "area": "knowledge",
+    "title": "知識模組：後端資訊",
+    "endpoints": [
+      "GET /api/knowledge/info"
+    ],
+    "expected": "回報用的是哪一種檢索（預設是關鍵字基準 baseline_keyword）與語料",
+    "actual": "{\"strategy_name\": \"z72_manual_baseline\", \"oem\": \"Bachmann\", \"model\": \"Z72\", \"retriever\": \"baseline_keyword\", \"is_baseline\": true, \"top_k\": 3}",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.0
+  },
+  {
+    "id": "C-09",
+    "area": "knowledge",
+    "title": "警報查手冊：真實的 Z72 警報碼 242",
+    "endpoints": [
+      "POST /api/knowledge/alert"
+    ],
+    "expected": "alarm_code=242（T1）回 200，結果裡有警報目錄的資訊與引用的段落；alarm_code=0、level=T9、缺 turbine_id → 422",
+    "actual": "鍵 ['alert', 'chunks', 'is_baseline', 'query', 'retriever', 'strategy_name']；{\"alert\": {\"alarm_code\": 242, \"alarm_level\": \"T1\", \"turbine_id\": \"WT003\", \"oem\": \"Bachmann\", \"model\": \"Z72\", \"scenario_id\": null, \"abnormal_tags\": [], \"description\": null, \"severity\": null, \"timestamp\": null}, \"query\": {…；目錄沒有的碼 99999 → 200；後端 {\"strategy_name\": \"z72_manual_baseline\", \"oem\": \"Bachmann\", \"model\": \"Z72\", \"retriever\": \"baseline_k…",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.02
+  },
+  {
+    "id": "C-10",
+    "area": "knowledge",
+    "title": "手冊檢索",
+    "endpoints": [
+      "POST /api/knowledge/query"
+    ],
+    "expected": "一段文字查詢回 200，結果不超過 top_k；缺 text → 422",
+    "actual": "鍵 ['is_baseline', 'items', 'retriever', 'total']；0 筆；[]",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.01
+  },
+  {
+    "id": "N-01",
+    "area": "negative",
+    "title": "登入的錯誤處理",
+    "endpoints": [
+      "POST /api/auth/login"
+    ],
+    "expected": "密碼錯、帳號不存在 → 401（訊息相同，不透露帳號存不存在）；缺欄位、空字串、不是 JSON → 422；沒有 5xx",
+    "actual": "401 訊息一致（帳號或密碼錯誤）；缺欄位 / 壞 JSON 都 422；登入回應鍵 ['access_token', 'actor', 'token_type']",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.11
+  },
+  {
+    "id": "N-02",
+    "area": "negative",
+    "title": "不存在的 ID → 404、格式不對的 ID → 422（workflow）",
+    "endpoints": [
+      "DELETE /api/auth/api-keys/{key_id}",
+      "GET /api/operations/work-orders/{work_order_id}/briefing",
+      "GET /api/operations/work-orders/{work_order_id}/briefing/score",
+      "GET /api/workflow/day-work-forms/{form_id}",
+      "GET /api/workflow/inspection-schedules/{schedule_id}",
+      "GET /api/workflow/inventory/{item_id}",
+      "GET /api/workflow/inventory/{item_id}/adjustments",
+      "GET /api/workflow/material-requests/{material_request_id}",
+      "GET /api/workflow/work-orders/{work_order_id}",
+      "PATCH /api/workflow/inspection-schedules/{schedule_id}",
+      "PATCH /api/workflow/inventory/{item_id}",
+      "POST /api/operations/work-orders/{work_order_id}/briefing",
+      "POST /api/workflow/approvals/{step_id}/approve",
+      "POST /api/workflow/approvals/{step_id}/reject",
+      "POST /api/workflow/day-work-forms/{form_id}/activities",
+      "POST /api/workflow/inspection-schedules/{schedule_id}/activate",
+      "POST /api/workflow/inventory/{item_id}/adjust",
+      "POST /api/workflow/material-requests/{material_request_id}/close",
+      "POST /api/workflow/material-requests/{material_request_id}/submit-for-approval",
+      "POST /api/workflow/work-orders/{work_order_id}/dispatch",
+      "POST /api/workflow/work-orders/{work_order_id}/finish"
+    ],
+    "expected": "合法 UUID 但查不到 → 404；不是 UUID → 422；缺 farm_id → 422；都有 detail、沒有 5xx（不存在的 farm_id 另在 N-05；查不到料件的異動紀錄回 200 空清單，見觀察）",
+    "actual": "22 個請求都符合",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.1
+  },
+  {
+    "id": "N-03",
+    "area": "negative",
+    "title": "不合法的 body → 4xx 並附說明（workflow / operations / cost）",
+    "endpoints": [
+      "GET /api/operations/availability",
+      "GET /api/operations/fault-records",
+      "GET /api/operations/finance",
+      "GET /api/operations/live-ground-truth",
+      "GET /api/workflow/approvals/pending",
+      "GET /api/workflow/work-orders",
+      "POST /api/cost/monte-carlo",
+      "POST /api/cost/var-fluct",
+      "POST /api/workflow/day-work-forms",
+      "POST /api/workflow/inspection-schedules",
+      "POST /api/workflow/inventory",
+      "POST /api/workflow/material-requests",
+      "POST /api/workflow/work-orders"
+    ],
+    "expected": "型別不對、列舉值不對、數量是負的、必填欄位缺、JSON 壞掉 → 422（或 409 / 404），回應有 detail，沒有 5xx",
+    "actual": "24 個請求都是 4xx 並附 detail：{422: 23}",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.07
+  },
+  {
+    "id": "N-05",
+    "area": "negative",
+    "title": "不存在的 farm_id → 404（不是 500）：所有帶 farm_id 的 workflow / cost 端點",
+    "endpoints": [
+      "GET /api/cost/ledger",
+      "GET /api/cost/ledger/summary",
+      "GET /api/workflow/day-work-forms",
+      "GET /api/workflow/day-work-forms/{form_id}",
+      "GET /api/workflow/inspection-schedules",
+      "GET /api/workflow/inspection-schedules/{schedule_id}",
+      "GET /api/workflow/inventory",
+      "GET /api/workflow/inventory/{item_id}",
+      "GET /api/workflow/inventory/{item_id}/adjustments",
+      "GET /api/workflow/material-requests",
+      "GET /api/workflow/material-requests/{material_request_id}",
+      "GET /api/workflow/warehouses",
+      "GET /api/workflow/work-orders",
+      "GET /api/workflow/work-orders/{work_order_id}",
+      "POST /api/reporting/monthly",
+      "POST /api/workflow/work-orders"
+    ],
+    "expected": "shared/farm_registry_provider.resolve_farm_db_path 的註解寫「找不到 farm → 404」；GET /api/workflow/{work-orders,inventory,material-requests,warehouses,day-work-forms,inspection-schedules}、/api/cost/ledger、/api/cost/ledger/summary、POST /api/workflow/work-orders、POST /api/reporting/monthly 都該回 404、沒有 5xx",
+    "actual": "16 個端點對不存在的 farm_id 不是 404：GET /api/workflow/work-orders → 500；GET /api/workflow/inventory → 500；GET /api/workflow/material-requests → 500；GET /api/workflow/warehouses → 500；GET /api/workflow/day-work-forms → 500；GET /api/workflow/inspection-schedules → 500；GET /api/workflow/work-orders/{work_order_id} → 500；GET /api/workflow/inventory/{item_id} → 500；GET /api/workflow/inventory/{item_id}/adjustments → 500；GET /api/workflow/material-requests/{material_request_id} → 500；GET /api/workflow/day-work-forms/{form_id} → 500；GET /api/workflow/inspection-schedules/{schedule_id} → 500；GET /api/cost/ledger → 500；GET /api/cost/ledger/summary → 500；POST /api/workflow/work-orders → 500；POST /api/reporting/monthly → 500",
+    "status": "fail",
+    "note": "有 5xx 回應：GET /api/workflow/work-orders→500; GET /api/workflow/inventory→500; GET /api/workflow/material-requests→500; GET /api/workflow/warehouses→500; GET /api/workflow/day-work-forms→500",
+    "seconds": 0.12
+  },
+  {
+    "id": "N-06",
+    "area": "negative",
+    "title": "farm_id 不能跳出風場資料夾（farm_id=.. 不會在資料夾外建出資料庫檔）",
+    "endpoints": [
+      "GET /api/workflow/warehouses"
+    ],
+    "expected": "farm_id 只該是登錄過的風場；`..`、`a/b` 這種值回 404 / 422，FARM_DATA_DIR 底下不會多出 wind_farm.db",
+    "actual": "farm_id 的回應 {'..': 200, '../farms/default_z72_2mw': 200, 'a/b': 500}；FARM_DATA_DIR 多出 ['wind_farm.db', 'wind_farm.db-shm', 'wind_farm.db-wal']",
+    "status": "fail",
+    "note": "有 5xx 回應：GET /api/workflow/warehouses→500",
+    "seconds": 0.02
+  },
+  {
+    "id": "N-07",
+    "area": "negative",
+    "title": "領料單的料件 ID 必須是存在的料件",
+    "endpoints": [
+      "POST /api/workflow/material-requests"
+    ],
+    "expected": "item_id 不存在的明細 → 4xx（404 / 422），不是 201 建出一張 sku / name 都是 null 的領料單",
+    "actual": "不存在的料件 → 201 {\"id\":\"3f43fc1e-8f16-43e5-ba4b-efd03c44ac32\",\"business_key\":\"MR-DEFAU-202612-05\",\"farm_id\":\"default_z72_2mw\",\"requester_id\":\"66e140b8-6485-47f0-9b83-87058fc46541\",\"work_order_id\":null,\"status\":\"draft\",\"items\":[{\"id\":\"8cc…",
+    "status": "fail",
+    "note": "",
+    "seconds": 0.02
+  },
+  {
+    "id": "N-04",
+    "area": "negative",
+    "title": "/api/ 底下不存在的路徑回 JSON 404（不是前端的 index.html）",
+    "endpoints": [
+      "GET /api/ext/v1/nope",
+      "GET /api/no-such-thing",
+      "GET /api/operations/nope",
+      "GET /api/workflow/nope"
+    ],
+    "expected": "GET /api/no-such-thing、/api/ext/v1/nope、/api/workflow/nope → 404、Content-Type 是 application/json",
+    "actual": "都是 JSON 404",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.15
+  },
+  {
+    "id": "A-01",
+    "area": "automatic",
+    "title": "維修班自己把跳機的工單做完：派工 → 開工 → 完工 → 結案，沒有人動手",
+    "endpoints": [
+      "GET /api/control/{turbine_id}/status",
+      "GET /api/operations/fault-records",
+      "GET /api/workflow/day-work-forms",
+      "GET /api/workflow/work-orders"
+    ],
+    "expected": "WT005 的 242 工單 closed：dispatched_by＝維修班組長、assignee＝維修班技師、開工在建單 5 模擬分鐘後、完工再 10 分鐘後；故障紀錄 cleared_by＝這張工單；機組回到發電；維修班不寫當日工作表",
+    "actual": "WO-DEFAU-202612-009：到場 5.9 分、修 10.0 分、closed；cleared_by 這張工單",
+    "status": "pass",
+    "note": "",
+    "seconds": 31.07
+  },
+  {
+    "id": "A-02",
+    "area": "automatic",
+    "title": "持續的警報自動開工單（沒有跳機），維修班做完之後警報的故障也修好",
+    "endpoints": [
+      "GET /api/ext/v1/alarms/active",
+      "GET /api/ext/v1/work-orders",
+      "GET /api/operations/fault-records",
+      "GET /api/workflow/work-orders"
+    ],
+    "expected": "WT007 的 A 423 持續超過設定的時數 → 自動開 corrective / normal 工單，source_alarm_code=423、說明只寫看得到的東西；對外看得到同一張；維修班結案後故障紀錄 cleared_by＝這張工單、警報解除",
+    "actual": "WO-DEFAU-202612-010（WT007 A_423 Cooling water conductivity high（警報持續））→ 維修班結案，故障修好、警報解除",
+    "status": "pass",
+    "note": "",
+    "seconds": 12.68
+  },
+  {
+    "id": "A-03",
+    "area": "automatic",
+    "title": "故障產生器：只在設定的機組、只產生設定的情境，產生的故障走完整個閉環",
+    "endpoints": [
+      "GET /api/operations/fault-generator",
+      "GET /api/operations/fault-records"
+    ],
+    "expected": "故障紀錄出現 source=generator 的紀錄，機組只有 WT009 / WT010、情境只有斷線；它觸發的工單由維修班結案、紀錄的 cleared_by 是工單",
+    "actual": "產生 1 筆（['WT009']），工單修好 1 筆；狀態 {\"config\": {\"enabled\": true, \"mean_days_between_faults\": 0.03, \"scenario_weights\": {\"bearing_wear\": 0.0, \"generator_over…",
+    "status": "pass",
+    "note": "",
+    "seconds": 327.62
+  },
+  {
+    "id": "A-04",
+    "area": "automatic",
+    "title": "風場事件的機率觸發：答案只記在不對外的故障紀錄",
+    "endpoints": [
+      "GET /api/ext/v1/events",
+      "GET /api/ext/v1/work-orders",
+      "GET /api/operations/farm-events",
+      "GET /api/operations/fault-records",
+      "PUT /api/operations/farm-events"
+    ],
+    "expected": "故障紀錄有 source=farm_event 的紀錄（每台機組一筆）；事件種類不出現在對外的事件、工單與準備卡裡",
+    "actual": "14 筆紀錄、種類 ['rapid_wind_direction_change']、14 台機組；狀態 {\"config\": {\"enabled\": false, \"seed\": 7, \"kinds\": {\"grid_frequency_excursion\": {\"mean_days_between\":…；對外資料沒有事件種類",
+    "status": "pass",
+    "note": "",
+    "seconds": 25.05
+  },
+  {
+    "id": "A-05",
+    "area": "automatic",
+    "title": "自動定檢計畫：依風場時鐘到期開定檢工單，維修班做完",
+    "endpoints": [
+      "GET /api/operations/work-orders/{work_order_id}/briefing",
+      "GET /api/workflow/inspection-schedules",
+      "GET /api/workflow/work-orders"
+    ],
+    "expected": "第一個排程到期（約 1.7 模擬小時）後出現 inspection 工單（created_by＝計畫的固定 ID）、排程往後一個週期（1 天）；工單有例行巡檢卡；維修班把它結案",
+    "actual": "WO-DEFAU-202612-011（WT001）建於到期後 129 秒；有巡檢卡；維修班結案",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.05
+  },
+  {
+    "id": "A-06",
+    "area": "automatic",
+    "title": "本風場的故障率回饋（主管端點）",
+    "endpoints": [
+      "GET /api/operations/failure-rates"
+    ],
+    "expected": "回 200，內容含先驗機組年、運轉機組年與各元件的年故障率；prior_turbine_years=0 → 422",
+    "actual": "欄位 ['components', 'end', 'excluded_manual', 'prior_turbine_years', 'start', 'turbine_years', 'unmapped']；{\"start\": \"2000-01-01T00:00:00.000000+00:00\", \"end\": \"2026-12-10T17:00:00.000000+00:00\", \"turbine_years\": 0.0072, \"prior_turbine_years\": 14.0, \"components\": [{\"…",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.01
+  },
+  {
+    "id": "A-07",
+    "area": "automatic",
+    "title": "關掉自動運轉、時間倍率調回 1",
+    "endpoints": [
+      "GET /api/config/simulation/time-scale",
+      "GET /api/ext/v1/status",
+      "GET /api/operations/alarm-orders",
+      "GET /api/operations/crew",
+      "GET /api/operations/farm-events",
+      "GET /api/operations/fault-generator",
+      "GET /api/operations/inspection-plan",
+      "POST /api/config/simulation/time-scale",
+      "PUT /api/operations/alarm-orders",
+      "PUT /api/operations/crew",
+      "PUT /api/operations/farm-events",
+      "PUT /api/operations/fault-generator",
+      "PUT /api/operations/inspection-plan"
+    ],
+    "expected": "五個設定都關回去（200），GET 讀回 enabled=false；時間倍率 1",
+    "actual": "都關了；自動運轉期間風場時鐘走了 2.79 小時；time-scale {\"time_scale\": 1.0}",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.05
+  },
+  {
+    "id": "U-01",
+    "area": "auth",
+    "title": "帳號：admin 用 API 建帳號、列出帳號",
+    "endpoints": [
+      "GET /api/auth/me",
+      "GET /api/auth/users",
+      "POST /api/auth/login",
+      "POST /api/auth/users"
+    ],
+    "expected": "建立 201、馬上能登入、/me 的角色正確；同名再建 409；密碼不到 8 碼、不存在的角色 → 422；列表有全部帳號、沒有密碼雜湊",
+    "actual": "7 個帳號：{'admin': 'admin', 'api-made': 'leader', 'emp1': 'employee', 'emp2': 'employee', 'lead1': 'leader', 'sup1': 'supervisor', 'tre1': 'treasury'}",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.12
+  },
+  {
+    "id": "U-02",
+    "area": "auth",
+    "title": "API 金鑰：admin 用 API 發、列、撤銷",
+    "endpoints": [
+      "DELETE /api/auth/api-keys/{key_id}",
+      "GET /api/auth/api-keys",
+      "GET /api/ext/v1/readings/latest",
+      "GET /api/ext/v1/status",
+      "POST /api/auth/api-keys"
+    ],
+    "expected": "POST 回金鑰明文（只有這一次）；金鑰馬上能用；列表不含明文；DELETE 之後這把金鑰打 /api/ext/v1 → 401、別把金鑰不受影響；再 DELETE 一次 → 404 或照樣成功；缺 name → 422",
+    "actual": "發 → 用 → 撤銷 → 401；再撤銷 → 200；撤銷後列表裡的狀態 [{\"id\": \"9440e292-12e6-4da3-8124-ec99c6ed9cf4\", \"name\": \"ft-b-api-key\", \"prefix\": \"wmk_qAdgCo\", \"scope\": \"external:read\", \"created_at\": \"2026-12-10T12:10:09+00:…",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.05
+  },
+  {
+    "id": "T-01",
+    "area": "tools",
+    "title": "manage_users.py：list、重設密碼、停用、恢復，以及對登入的影響",
+    "endpoints": [
+      "CLI tools/manage_users.py",
+      "GET /api/auth/me",
+      "POST /api/auth/login"
+    ],
+    "expected": "list 列出帳號與角色；set-password 之後舊密碼 401、新密碼 200；deactivate 之後不能登入（既有 token 見 T-01b）；activate 之後又能登入；同名再 create、密碼太短、不存在的帳號 → exit code 非 0；伺服器都不必重啟",
+    "actual": "重設密碼：舊 401 / 新 200（重設後舊 token 打 /me → 200）；停用：登入 401、舊 token 打 /me → 200；list 顯示「emp2             employee   已停用  測試 emp2」；恢復後 200",
+    "status": "pass",
+    "note": "",
+    "seconds": 6.66
+  },
+  {
+    "id": "T-01b",
+    "area": "tools",
+    "title": "manage_users.py deactivate：帳號停用後，已經發出去的登入憑證（JWT）也立刻失效",
+    "endpoints": [
+      "CLI tools/manage_users.py",
+      "GET /api/auth/me",
+      "GET /api/workflow/work-orders",
+      "POST /api/auth/login"
+    ],
+    "expected": "停用帳號之後，用停用前取得的 token 打 /api/auth/me 與 /api/workflow/work-orders → 401（文件沒明講；停用的目的是讓人進不來，token 預設 12 小時才過期）",
+    "actual": "停用後原本的 token：/me → 200、工單清單 → 200",
+    "status": "fail",
+    "note": "",
+    "seconds": 1.27
+  },
+  {
+    "id": "T-02",
+    "area": "tools",
+    "title": "external_api_keys.py：create、list、revoke，以及對 /api/ext/v1 的影響",
+    "endpoints": [
+      "CLI tools/external_api_keys.py",
+      "GET /api/ext/v1/status"
+    ],
+    "expected": "create 的金鑰馬上能用；list 有名稱、沒有金鑰明文；revoke 之後立刻 401（伺服器不必重啟）、別把金鑰不受影響；revoke 不存在的 ID → exit code 非 0",
+    "actual": "create → 200；revoke → 401（API 金鑰無效或已撤銷）；list 顯示「b427557d-400c-4808-891a-fd4618f216b2  wmk_pvXLpd…  已撤銷 2026-12-10T12:10:18+00:00  建立 2026-」",
+    "status": "pass",
+    "note": "",
+    "seconds": 3.08
+  },
+  {
+    "id": "B-01",
+    "area": "backup",
+    "title": "準備：留一個跳機鎖存、還沒修的故障，等它進存檔",
+    "endpoints": [
+      "GET /api/ext/v1/alarms/active",
+      "GET /api/operations/crew",
+      "GET /api/workflow/work-orders",
+      "POST /api/faults/inject"
+    ],
+    "expected": "維修班關著；在 WT011 注入斷線故障 → 跳機 242、自動開工單（留在 draft）；等超過一個存檔間隔（30 秒）",
+    "actual": "WT011 跳機 242，工單 WO-DEFAU-202612-013（draft）；等了 40 秒",
+    "status": "pass",
+    "note": "",
+    "seconds": 43.03
+  },
+  {
+    "id": "B-02",
+    "area": "backup",
+    "title": "backup_data.py：伺服器跑著時備份",
+    "endpoints": [
+      "CLI tools/backup_data.py",
+      "GET /api/auth/users",
+      "GET /api/cost/ledger/summary",
+      "GET /api/ext/v1/events",
+      "GET /api/ext/v1/readings",
+      "GET /api/ext/v1/status",
+      "GET /api/ext/v1/work-orders/{business_key}/briefing",
+      "GET /api/operations/alarm-orders",
+      "GET /api/operations/crew",
+      "GET /api/operations/farm-events",
+      "GET /api/operations/fault-generator",
+      "GET /api/operations/fault-records",
+      "GET /api/operations/inspection-plan",
+      "GET /api/workflow/inspection-schedules",
+      "GET /api/workflow/work-orders"
+    ],
+    "expected": "--dry-run 只列檔、不寫任何東西；正式備份 exit code 0，備到風場登錄、每座風場的 DB、即時模擬存檔、帳號資料庫；備出來的 SQLite 檔通過 integrity_check；備份期間伺服器照常回應",
+    "actual": "0.5 秒；DB ['data/farms.db', 'data/farms/default_z72_2mw/wind_farm.db', 'data/wind_farm_data.db', 'data/wmom_auth.db']；存檔 ['data/farms/default_z72_2mw/live_checkpoint.pkl']；輸出：已備份 4 個資料庫、複製 2 個檔案（已有、跳過 0 個歸檔日檔）→ /tmp/claude-0/s/495216176644/scratchpad/full2/ft_b/run",
+    "status": "pass",
+    "note": "",
+    "seconds": 1.35
+  },
+  {
+    "id": "B-03",
+    "area": "backup",
+    "title": "還原到新的資料夾，在 8204 起第二台伺服器：帳號、金鑰、工單、讀值都在，風場從存檔接著跑",
+    "endpoints": [
+      "GET /api/auth/users",
+      "GET /api/cost/ledger/summary",
+      "GET /api/ext/v1/alarms/active",
+      "GET /api/ext/v1/events",
+      "GET /api/ext/v1/readings",
+      "GET /api/ext/v1/status",
+      "GET /api/ext/v1/work-orders/{business_key}/briefing",
+      "GET /api/faults/active",
+      "GET /api/operations/alarm-orders",
+      "GET /api/operations/crew",
+      "GET /api/operations/farm-events",
+      "GET /api/operations/fault-generator",
+      "GET /api/operations/fault-records",
+      "GET /api/operations/inspection-plan",
+      "GET /api/workflow/inspection-schedules",
+      "GET /api/workflow/work-orders",
+      "POST /api/auth/login"
+    ],
+    "expected": "啟動紀錄寫 resumed from checkpoint；各帳號用原密碼能登入、帳號清單相同；原本的 API 金鑰能用；工單、故障紀錄、成本帳本、準備卡與備份當下相同；讀值的開頭相同、備份前的那段都在、之後每 10 秒一筆沒有斷；live_epoch 不變；WT011 的跳機 242 仍然鎖存、故障仍在；自動運轉的設定照舊",
+    "actual": "[Server] Active farm: default_z72_2mw (autostart: live simulation, resumed from checkpoint)；帳號 8、工單 13、故障紀錄 20、帳本 ('8603.99', [('labour', '578.99'), ('material', '8025.00')]) 都相同；讀值 1637 筆、間隔 [10.0]；WT011 trip1=[242]",
+    "status": "pass",
+    "note": "",
+    "seconds": 39.52
+  },
+  {
+    "id": "B-04",
+    "area": "backup",
+    "title": "第二台伺服器收到 SIGTERM 正常結束",
+    "endpoints": [
+      "GET /api/ext/v1/status"
+    ],
+    "expected": "SIGTERM 之後 60 秒內結束、exit code 0 或 -15（uvicorn 優雅關閉後重送 SIGTERM）、紀錄有 Application shutdown complete；原本那台伺服器不受影響",
+    "actual": "0.3 秒內結束（exit code -15、紀錄有 Application shutdown complete）",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.27
+  },
+  {
+    "id": "F-01",
+    "area": "backfill",
+    "title": "空的伺服器（沒有自動啟動）上真的回填一段歷史",
+    "endpoints": [
+      "GET /api/ext/v1/events",
+      "GET /api/ext/v1/readings",
+      "GET /api/ext/v1/status",
+      "GET /api/operations/backfill",
+      "POST /api/auth/api-keys",
+      "POST /api/auth/login",
+      "POST /api/config/simulation/time-scale",
+      "POST /api/operations/backfill"
+    ],
+    "expected": "啟動後 live=false、沒有讀值；POST days=0.01（約 14 分鐘）回 200、active=true、起點≈現在往回 0.01 天；回填中改時間倍率 → 409；補完後 active=false、finished_at 有值；讀值從起點開始、每 10 秒一筆、一路接到現在；live=true",
+    "actual": "起點 2026-12-10T11:57:30.000000+00:00；22 秒補完（約 38 倍）；88 筆讀值、間隔 [10.0]；回填中改時間倍率 → 409；finished_at=2026-12-10T12:12:08.000000+00:00",
+    "status": "pass",
+    "note": "",
+    "seconds": 24.44
+  },
+  {
+    "id": "F-02",
+    "area": "backfill",
+    "title": "第三台伺服器收到 SIGTERM 正常結束",
+    "endpoints": [],
+    "expected": "60 秒內結束、exit code 0 或 -15、紀錄有 Application shutdown complete",
+    "actual": "exit code -15、正常關閉",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.32
+  },
+  {
+    "id": "Z-01",
+    "area": "log",
+    "title": "主伺服器收到 SIGTERM 正常結束，並留下即時模擬的存檔",
+    "endpoints": [],
+    "expected": "SIGTERM 之後 60 秒內結束、exit code 0 或 -15（uvicorn 優雅關閉後重送 SIGTERM）、紀錄有 Application shutdown complete；資料夾裡有 live_checkpoint.pkl",
+    "actual": "0.4 秒內結束，exit code -15、紀錄有 Application shutdown complete；存檔 1655 KB",
+    "status": "pass",
+    "note": "",
+    "seconds": 0.37
+  },
+  {
+    "id": "Z-02",
+    "area": "log",
+    "title": "整批測試期間：沒有 5xx 回應、伺服器紀錄沒有 Traceback",
+    "endpoints": [],
+    "expected": "測試程式收到的回應沒有任何 5xx；三份伺服器紀錄（server.log / server2.log / server3.log）沒有 Traceback、access log 沒有 5xx",
+    "actual": "17 個 5xx 回應：GET /api/cost/ledger/summary→500（N-05）；GET /api/cost/ledger→500（N-05）；GET /api/workflow/day-work-forms/{form_id}→500（N-05）；GET /api/workflow/day-work-forms→500（N-05）；GET /api/workflow/inspection-schedules/{schedule_id}→500（N-05）；GET /api/workflow/inspection-schedules→500（N-05）；GET /api/workflow/inventory/{item_id}/adjustments→500（N-05）；GET /api/workflow/inventory/{item_id}→500（N-05）；server.log：Traceback 34 處、access log 5xx 17 筆 ['\"GET /api/cost/ledger/summary?farm_id=no-such-farm HTTP/1.1\" 500', '\"GET /api/cost/ledger?farm_id=no-such-farm HTTP/1.1\" 500', '\"GET /api/workflow/day-work-forms/5bc5f04e-2876-475f-b8ec-48c463f7a8ae?farm_id=no-such-farm HTTP/1.1\" 500', '\"GET /api/workflow/day-work-forms?farm_id=no-such-farm HTTP/1.1\" 500']",
+    "status": "fail",
+    "note": "",
+    "seconds": 0.01
+  }
+]

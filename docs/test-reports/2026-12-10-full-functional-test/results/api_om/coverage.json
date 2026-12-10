@@ -1,0 +1,509 @@
+{
+  "summary": {
+    "operations_in_scope": 94,
+    "covered_success_path": 93,
+    "not_covered": [
+      "POST /api/workflow/work-orders/{work_order_id}/approve"
+    ],
+    "also_exercised_in_role_matrix_or_negative": 94,
+    "cli_tools_covered": 3,
+    "note": "列在每個 operation 底下的是「至少拿到一次 2xx 回應」的案例 ID；角色矩陣（R-*）對每個端點另外打了 6 種身分，那些請求只有允許的角色、而且剛好是 2xx 時才列進來"
+  },
+  "operations": {
+    "GET /api/auth/api-keys": [
+      "R-01",
+      "U-02"
+    ],
+    "POST /api/auth/api-keys": [
+      "U-02",
+      "F-01"
+    ],
+    "DELETE /api/auth/api-keys/{key_id}": [
+      "U-02"
+    ],
+    "POST /api/auth/login": [
+      "S-01",
+      "N-01",
+      "U-01",
+      "T-01",
+      "T-01b",
+      "B-03",
+      "F-01"
+    ],
+    "GET /api/auth/me": [
+      "S-01",
+      "R-01",
+      "U-01",
+      "T-01",
+      "T-01b"
+    ],
+    "GET /api/auth/users": [
+      "R-01",
+      "U-01",
+      "B-02",
+      "B-03"
+    ],
+    "POST /api/auth/users": [
+      "U-01"
+    ],
+    "POST /api/cost/forecast": [
+      "C-01"
+    ],
+    "POST /api/cost/lcoe": [
+      "C-01"
+    ],
+    "GET /api/cost/ledger": [
+      "L-10",
+      "W-06",
+      "W-09",
+      "R-06",
+      "C-04"
+    ],
+    "GET /api/cost/ledger/summary": [
+      "L-10",
+      "R-06",
+      "C-04",
+      "B-02",
+      "B-03"
+    ],
+    "POST /api/cost/monte-carlo": [
+      "C-02"
+    ],
+    "POST /api/cost/monte-carlo/empirical": [
+      "C-03"
+    ],
+    "POST /api/cost/var-fluct": [
+      "C-02"
+    ],
+    "GET /api/ext/v1/alarm-catalog": [
+      "E-06"
+    ],
+    "GET /api/ext/v1/alarms/active": [
+      "L-01",
+      "L-02",
+      "L-07",
+      "E-06",
+      "E-11",
+      "A-02",
+      "B-01",
+      "B-03"
+    ],
+    "GET /api/ext/v1/events": [
+      "L-01",
+      "L-02",
+      "L-04",
+      "L-05",
+      "E-05",
+      "E-11",
+      "A-04",
+      "B-02",
+      "B-03",
+      "F-01"
+    ],
+    "GET /api/ext/v1/farm": [
+      "E-02",
+      "E-11"
+    ],
+    "GET /api/ext/v1/readings": [
+      "E-04",
+      "E-07",
+      "B-02",
+      "B-03",
+      "F-01"
+    ],
+    "GET /api/ext/v1/readings/latest": [
+      "L-06",
+      "E-03",
+      "E-11"
+    ],
+    "GET /api/ext/v1/stats-10min": [
+      "E-07"
+    ],
+    "GET /api/ext/v1/status": [
+      "S-02",
+      "S-03",
+      "L-01",
+      "O-06",
+      "A-00",
+      "R-09",
+      "E-01",
+      "E-07",
+      "E-11",
+      "C-06",
+      "A-07",
+      "U-02",
+      "T-02",
+      "B-02",
+      "B-03",
+      "B-04",
+      "F-01"
+    ],
+    "GET /api/ext/v1/tags": [
+      "E-03"
+    ],
+    "GET /api/ext/v1/work-orders": [
+      "L-04",
+      "L-06",
+      "L-08",
+      "W-03",
+      "W-12",
+      "E-08",
+      "E-11",
+      "A-02",
+      "A-04"
+    ],
+    "GET /api/ext/v1/work-orders/{business_key}/briefing": [
+      "L-04",
+      "W-15",
+      "E-09",
+      "E-11",
+      "B-02",
+      "B-03"
+    ],
+    "POST /api/knowledge/alert": [
+      "C-09"
+    ],
+    "GET /api/knowledge/info": [
+      "R-06",
+      "C-08"
+    ],
+    "POST /api/knowledge/query": [
+      "C-10"
+    ],
+    "GET /api/operations/alarm-orders": [
+      "O-02",
+      "R-05",
+      "A-07",
+      "B-02",
+      "B-03"
+    ],
+    "PUT /api/operations/alarm-orders": [
+      "O-02",
+      "A-00",
+      "A-07"
+    ],
+    "GET /api/operations/availability": [
+      "L-09",
+      "R-05"
+    ],
+    "GET /api/operations/backfill": [
+      "O-06",
+      "R-05",
+      "F-01"
+    ],
+    "POST /api/operations/backfill": [
+      "F-01"
+    ],
+    "GET /api/operations/crew": [
+      "O-01",
+      "R-05",
+      "A-07",
+      "B-01",
+      "B-02",
+      "B-03"
+    ],
+    "PUT /api/operations/crew": [
+      "O-01",
+      "A-00",
+      "A-07"
+    ],
+    "GET /api/operations/failure-rates": [
+      "R-05",
+      "R-07",
+      "A-06"
+    ],
+    "GET /api/operations/farm-events": [
+      "O-05",
+      "R-05",
+      "A-04",
+      "A-07",
+      "B-02",
+      "B-03"
+    ],
+    "PUT /api/operations/farm-events": [
+      "O-05",
+      "A-00",
+      "A-04",
+      "A-07"
+    ],
+    "GET /api/operations/fault-generator": [
+      "O-04",
+      "R-05",
+      "A-03",
+      "A-07",
+      "B-02",
+      "B-03"
+    ],
+    "PUT /api/operations/fault-generator": [
+      "O-04",
+      "A-00",
+      "A-07"
+    ],
+    "GET /api/operations/fault-records": [
+      "L-07",
+      "R-05",
+      "R-07",
+      "A-01",
+      "A-02",
+      "A-03",
+      "A-04",
+      "B-02",
+      "B-03"
+    ],
+    "GET /api/operations/finance": [
+      "L-10",
+      "R-05",
+      "R-07",
+      "C-06"
+    ],
+    "GET /api/operations/inspection-plan": [
+      "O-03",
+      "R-05",
+      "A-07",
+      "B-02",
+      "B-03"
+    ],
+    "PUT /api/operations/inspection-plan": [
+      "O-03",
+      "A-00",
+      "A-07"
+    ],
+    "GET /api/operations/live-ground-truth": [
+      "L-12",
+      "R-05",
+      "R-07"
+    ],
+    "GET /api/operations/work-orders/{work_order_id}/briefing": [
+      "L-03",
+      "W-15",
+      "A-05"
+    ],
+    "POST /api/operations/work-orders/{work_order_id}/briefing": [
+      "L-13"
+    ],
+    "GET /api/operations/work-orders/{work_order_id}/briefing/score": [
+      "L-11",
+      "R-07"
+    ],
+    "POST /api/reporting/annual-budget": [
+      "R-06",
+      "C-07"
+    ],
+    "POST /api/reporting/monthly": [
+      "R-06",
+      "C-06"
+    ],
+    "GET /api/reporting/templates": [
+      "R-06",
+      "C-05"
+    ],
+    "GET /api/workflow/approvals/pending": [
+      "L-08",
+      "W-06",
+      "W-06b",
+      "W-08",
+      "W-10",
+      "W-11",
+      "W-12",
+      "R-04"
+    ],
+    "POST /api/workflow/approvals/{step_id}/approve": [
+      "L-08",
+      "W-06",
+      "W-08",
+      "W-10",
+      "W-12"
+    ],
+    "POST /api/workflow/approvals/{step_id}/reject": [
+      "W-08",
+      "W-11"
+    ],
+    "POST /api/workflow/day-work-forms": [
+      "W-13"
+    ],
+    "GET /api/workflow/day-work-forms": [
+      "W-13",
+      "R-04",
+      "A-01"
+    ],
+    "GET /api/workflow/day-work-forms/by-date": [
+      "W-10",
+      "W-13"
+    ],
+    "GET /api/workflow/day-work-forms/{form_id}": [
+      "W-13"
+    ],
+    "POST /api/workflow/day-work-forms/{form_id}/activities": [
+      "W-13"
+    ],
+    "POST /api/workflow/inspection-schedules": [
+      "W-14"
+    ],
+    "GET /api/workflow/inspection-schedules": [
+      "W-14",
+      "A-00",
+      "R-04",
+      "A-05",
+      "B-02",
+      "B-03"
+    ],
+    "POST /api/workflow/inspection-schedules/run-scheduler": [
+      "W-14",
+      "R-04"
+    ],
+    "GET /api/workflow/inspection-schedules/{schedule_id}": [
+      "W-14"
+    ],
+    "PATCH /api/workflow/inspection-schedules/{schedule_id}": [
+      "W-14"
+    ],
+    "POST /api/workflow/inspection-schedules/{schedule_id}/activate": [
+      "W-14"
+    ],
+    "POST /api/workflow/inspection-schedules/{schedule_id}/deactivate": [
+      "W-14"
+    ],
+    "POST /api/workflow/inventory": [
+      "W-02"
+    ],
+    "GET /api/workflow/inventory": [
+      "W-02",
+      "R-03"
+    ],
+    "GET /api/workflow/inventory/{item_id}": [
+      "W-02",
+      "W-06",
+      "W-07"
+    ],
+    "PATCH /api/workflow/inventory/{item_id}": [
+      "W-02"
+    ],
+    "POST /api/workflow/inventory/{item_id}/adjust": [
+      "W-02",
+      "W-08"
+    ],
+    "GET /api/workflow/inventory/{item_id}/adjustments": [
+      "W-02",
+      "R-03",
+      "N-02"
+    ],
+    "POST /api/workflow/material-requests": [
+      "W-06",
+      "W-08",
+      "N-07"
+    ],
+    "GET /api/workflow/material-requests": [
+      "W-06",
+      "W-08",
+      "R-03"
+    ],
+    "GET /api/workflow/material-requests/{material_request_id}": [
+      "W-06",
+      "W-08"
+    ],
+    "POST /api/workflow/material-requests/{material_request_id}/cancel": [
+      "W-08"
+    ],
+    "POST /api/workflow/material-requests/{material_request_id}/close": [
+      "W-07"
+    ],
+    "POST /api/workflow/material-requests/{material_request_id}/dispatch": [
+      "W-08"
+    ],
+    "POST /api/workflow/material-requests/{material_request_id}/receive": [
+      "W-07"
+    ],
+    "POST /api/workflow/material-requests/{material_request_id}/returns": [
+      "W-07"
+    ],
+    "POST /api/workflow/material-requests/{material_request_id}/submit-for-approval": [
+      "W-06",
+      "W-08"
+    ],
+    "POST /api/workflow/warehouses": [
+      "W-01"
+    ],
+    "GET /api/workflow/warehouses": [
+      "W-01",
+      "R-03",
+      "N-06"
+    ],
+    "POST /api/workflow/work-orders": [
+      "W-03",
+      "W-12",
+      "W-15"
+    ],
+    "GET /api/workflow/work-orders": [
+      "L-01",
+      "L-02",
+      "L-05",
+      "W-03",
+      "A-00",
+      "R-02",
+      "E-08",
+      "A-01",
+      "A-02",
+      "A-05",
+      "T-01b",
+      "B-01",
+      "B-02",
+      "B-03"
+    ],
+    "GET /api/workflow/work-orders/{work_order_id}": [
+      "L-08",
+      "W-03",
+      "W-04",
+      "W-10",
+      "W-11",
+      "W-12",
+      "W-14"
+    ],
+    "POST /api/workflow/work-orders/{work_order_id}/approve": "沒有測到成功路徑，只測到錯誤 / 權限路徑（案例 W-04, W-10, R-02）",
+    "POST /api/workflow/work-orders/{work_order_id}/cancel": [
+      "W-11",
+      "W-12",
+      "W-15"
+    ],
+    "POST /api/workflow/work-orders/{work_order_id}/dispatch": [
+      "L-06",
+      "W-05",
+      "W-12"
+    ],
+    "POST /api/workflow/work-orders/{work_order_id}/finish": [
+      "L-07",
+      "W-09",
+      "W-11",
+      "W-12"
+    ],
+    "POST /api/workflow/work-orders/{work_order_id}/reject": [
+      "W-11"
+    ],
+    "POST /api/workflow/work-orders/{work_order_id}/reopen": [
+      "W-11"
+    ],
+    "POST /api/workflow/work-orders/{work_order_id}/start-work": [
+      "L-06",
+      "W-05",
+      "W-11",
+      "W-12"
+    ],
+    "POST /api/workflow/work-orders/{work_order_id}/update-progress": [
+      "L-07",
+      "W-05"
+    ]
+  },
+  "cli_tools": {
+    "tools/manage_users.py": [
+      "S-01",
+      "T-01",
+      "T-01b"
+    ],
+    "tools/external_api_keys.py": [
+      "S-02",
+      "T-02"
+    ],
+    "tools/backup_data.py": [
+      "B-02"
+    ]
+  }
+}
