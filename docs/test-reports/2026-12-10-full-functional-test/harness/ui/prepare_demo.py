@@ -3,7 +3,6 @@ python prepare_demo.py  → 寫 restore_check.json"""
 import json, os, sqlite3, subprocess, sys, time, urllib.request
 from pathlib import Path
 S = Path("/tmp/claude-0/s/495216176644/scratchpad"); D = S / "full2/demo"; BASE = "http://127.0.0.1:8205"
-LEADER_PW, ENGINEER_PW = os.environ["DEMO_LEADER_PW"], os.environ["DEMO_ENGINEER_PW"]
 ENV = dict(l.split("=", 1) for l in (D / "env.txt").read_text().splitlines() if "=" in l)
 
 def call(method, path, body=None, tok=None, key=None):
@@ -56,7 +55,7 @@ R["archive_files"] = sorted(p.name for p in arch.glob("*.parquet"))
 # 示範帳號
 out = subprocess.run([sys.executable, "tools/manage_users.py", "list"], cwd="/workspace/windMindOM", env={**os.environ, **ENV}, capture_output=True, text=True).stdout
 R["users_before"] = out.strip().splitlines()
-for u, name, role, pw in (("wang", "王組長", "leader", LEADER_PW), ("chen", "陳工程師", "employee", ENGINEER_PW)):
+for u, name, role, pw in (("wang", "王組長", "leader", os.environ["DEMO_LEADER_PW"]), ("chen", "陳工程師", "employee", os.environ["DEMO_ENGINEER_PW"])):
     if u not in out:
         r = subprocess.run([sys.executable, "tools/manage_users.py", "create", u, "--name", name, "--role", role, "--password-stdin"],
                            cwd="/workspace/windMindOM", env={**os.environ, **ENV}, input=pw + "\n", capture_output=True, text=True)
