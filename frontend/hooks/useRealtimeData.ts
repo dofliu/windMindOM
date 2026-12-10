@@ -1,6 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { type TurbineData, TurbineStatus, type FaultInfo } from '../types';
-import { authFetch } from '../services/authClient';
+import {
+  authFetch,
+  getAuthToken,
+  handleUnauthorized,
+  onAuthTokenChange,
+} from '../services/authClient';
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 const WS_ENV = import.meta.env.VITE_WS_URL as string | undefined;
@@ -18,6 +23,19 @@ export function realtimeWsUrl(env: string | undefined = WS_ENV, page: Location =
   if (env) return env;
   const scheme = page.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${scheme}//${page.host}/ws/realtime`;
+}
+
+/** 後端以這個碼關閉＝沒登入 / token 無效或到期（`server/realtime_access.py`，WMOM-20261210-02）。 */
+export const WS_UNAUTHORIZED_CLOSE_CODE = 4401;
+
+/**
+ * 連上之後的第一則訊息：有登入就送 token（`{"type": "auth", "token": ...}`），沒有就送 `ping`。
+ *
+ * 登入的 token 不放進網址：伺服器會把 WebSocket 的網址（含查詢字串）寫進 log。後端強制登入時
+ * 驗這則訊息；不強制登入時後端不看它。
+ */
+export function realtimeHello(token: string | null): string {
+  return token ? JSON.stringify({ type: 'auth', token }) : 'ping';
 }
 
 export interface ApiTurbineReading {
@@ -240,10 +258,12 @@ export const useRealtimeData = () => {
   // Initial REST fetch
   useEffect(() => {
     let cancelled = false;
+    const token = getAuthToken();
     authFetch(`${API_BASE}/api/turbines`)
       .then(res => res.json())
       .then((data: ApiTurbineReading[]) => {
-        if (!cancelled) setTurbines(data.map(apiToTurbineData));
+        // 回來之前換了登入：這是上一個身分看得到的讀值，不用（WMOM-20261210-02）
+        if (!cancelled && getAuthToken() === token) setTurbines(data.map(apiToTurbineData));
       })
       .catch(err => {
         console.warn('[useRealtimeData] Initial fetch failed, will retry via WebSocket:', err.message);
@@ -261,51 +281,142 @@ export const useRealtimeData = () => {
     // 雙觸發會讓殭屍持續累積（每條都在每次 push 呼叫 setTurbines），即觀察到的
     // dev 環境記憶體 / CPU 緩慢成長。disposed guard + 卸載時解除 handler 即根治。
     let disposed = false;
+    // 後端以 4401 拒絕之後在等登入：記的是那時候的 token（處理完一定是 null——帶了 token
+    // 被拒會清掉，沒帶就本來沒有），token 換成別的值才再連；undefined＝沒有在等。
+    let rejectedToken: string | null | undefined;
+
+    const waitingForLogin = (): boolean =>
+      rejectedToken !== undefined && getAuthToken() === rejectedToken;
+
+    function clearReconnectTimer() {
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+    }
+
+    function scheduleReconnect() {
+      clearReconnectTimer();
+      reconnectTimerRef.current = setTimeout(() => {
+        reconnectTimerRef.current = null;
+        if (disposed) return;
+        if (waitingForLogin()) {
+          // 還沒登入：不連（連了也會被拒），3 秒後再看。登入時下面的 token listener
+          // 會馬上重連，這裡只是它漏掉時（例如同一個分頁直接改 localStorage）的後備
+          scheduleReconnect();
+          return;
+        }
+        rejectedToken = undefined;
+        connect();
+      }, 3000);
+    }
+
+    /** 收掉目前的連線：先解除 handler 再 close，它之後的事件一律不管（不會排重連）。 */
+    function dropConnection() {
+      const ws = wsRef.current;
+      if (!ws) return;
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onclose = null;
+      ws.onerror = null;
+      ws.close();
+      wsRef.current = null;
+    }
+
+    /** 換了登入：關掉用舊 token 登入的連線，馬上用現在的 token 重連。 */
+    function reconnectNow() {
+      clearReconnectTimer();
+      rejectedToken = undefined;
+      dropConnection();
+      connect();
+    }
 
     function connect() {
       if (disposed) return;
       const url = realtimeWsUrl();
       const ws = new WebSocket(url);
       wsRef.current = ws;
+      // 這條連線拿來登入的 token（連上時送出）
+      let sentToken: string | null = getAuthToken();
+      // 已經被換掉的連線（換了登入、卸載）晚到的事件一律不管：
+      // 舊身分的讀值不能再進畫面，它被拒的 4401 也不能清掉新的登入
+      const stale = (): boolean => disposed || wsRef.current !== ws;
 
       ws.onopen = () => {
-        if (disposed) return;
+        if (stale()) return;
         console.log('[WS] Connected to', url);
-        ws.send('ping');
+        sentToken = getAuthToken();
+        ws.send(realtimeHello(sentToken));
       };
 
       ws.onmessage = (event) => {
-        if (disposed) return;
+        if (stale()) return;
         try {
-          const data: ApiTurbineReading[] = JSON.parse(event.data);
-          setTurbines(data.map(apiToTurbineData));
+          const data: unknown = JSON.parse(event.data);
+          // 讀值是陣列；後端拒絕連線前送的 {"type": "error"} 不是（接著就會以 4401 關閉）
+          if (!Array.isArray(data)) return;
+          setTurbines((data as ApiTurbineReading[]).map(apiToTurbineData));
         } catch (e) {
           // ignore parse errors
         }
       };
 
-      ws.onclose = () => {
-        if (disposed) return; // 卸載後不再重連，避免殭屍 WebSocket
-        console.log('[WS] Disconnected, reconnecting in 3s...');
-        reconnectTimerRef.current = setTimeout(connect, 3000);
+      ws.onclose = (event?: CloseEvent) => {
+        if (stale()) return; // 卸載後不再重連，避免殭屍 WebSocket
+        wsRef.current = null;
+        if (event?.code === WS_UNAUTHORIZED_CLOSE_CODE && getAuthToken() === sentToken) {
+          // 用的就是現在的 token 還被拒＝沒登入 / 登入失效。先記下在等登入，
+          // 再清 token（清的時候 token listener 會被叫到，它看到在等登入就不重連）
+          rejectedToken = null;
+          if (sentToken !== null) {
+            // 帶了 token 被拒＝登入失效：和 REST 的 401 一樣清 token、導回登入
+            console.log('[WS] 登入失效（4401），重新登入後再連線');
+            handleUnauthorized();
+          } else {
+            // 沒登入（剛按了登出也是）：不另外彈登入頁，登入之後再連
+            console.log('[WS] 需要登入（4401），登入後再連線');
+          }
+        } else {
+          // 其他關閉碼；或 4401 但 token 已經換了（舊 token 被拒）：不動現在的登入，照常重連
+          console.log('[WS] Disconnected, reconnecting in 3s...');
+        }
+        scheduleReconnect();
       };
 
       ws.onerror = () => {
-        if (disposed) return;
+        if (stale()) return;
         ws.close();
       };
     }
 
     connect();
 
+    // 換了登入（登出、換人登入、別的分頁）：舊的連線照舊收上一個人看得到的讀值
+    //（主管登出、員工登入之後還收得到 activeFaults）——馬上關掉、用新的 token 重連。
+    // 畫面上的 activeFaults 先拿掉：新的身分不一定看得到，看得到的話新連線的下一批讀值會帶回來
+    const stopListening = onAuthTokenChange(() => {
+      if (disposed) return;
+      if (waitingForLogin()) return; // 自己處理登入失效時清掉的 token：繼續等登入
+      setTurbines(prev =>
+        prev.some(t => t.activeFaults !== undefined)
+          ? prev.map(t => (t.activeFaults === undefined ? t : { ...t, activeFaults: undefined }))
+          : prev,
+      );
+      reconnectNow();
+    });
+
     // Also poll REST as fallback every 5s
     const pollInterval = setInterval(() => {
       if (disposed) return;
+      // 被以 4401 拒絕、還沒重新登入：REST 也會是 401（每 5 秒再彈一次登入頁），登入之後再輪詢
+      if (waitingForLogin()) return;
       if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+        const token = getAuthToken();
         authFetch(`${API_BASE}/api/turbines`)
           .then(res => res.json())
           .then((data: ApiTurbineReading[]) => {
-            if (!disposed) setTurbines(data.map(apiToTurbineData));
+            // 回來之前換了登入：這是上一個身分看得到的讀值，不用
+            if (!disposed && getAuthToken() === token) setTurbines(data.map(apiToTurbineData));
           })
           .catch(() => {});
       }
@@ -313,21 +424,11 @@ export const useRealtimeData = () => {
 
     return () => {
       disposed = true;
-      if (reconnectTimerRef.current) {
-        clearTimeout(reconnectTimerRef.current);
-        reconnectTimerRef.current = null;
-      }
+      stopListening();
+      clearReconnectTimer();
       clearInterval(pollInterval);
-      const ws = wsRef.current;
-      if (ws) {
-        // 先解除 handler 再 close：避免 close() 觸發的 onclose 重新排程重連
-        ws.onopen = null;
-        ws.onmessage = null;
-        ws.onclose = null;
-        ws.onerror = null;
-        ws.close();
-        wsRef.current = null;
-      }
+      // 先解除 handler 再 close：避免 close() 觸發的 onclose 重新排程重連
+      dropConnection();
     };
   }, []);
 

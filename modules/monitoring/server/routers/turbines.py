@@ -1,9 +1,10 @@
 import asyncio
-from fastapi import APIRouter, Depends, HTTPException, Query
-from modules.auth.dependencies import require_authenticated
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from modules.auth.dependencies import require_authenticated, resolve_actor_when_enforced
 from typing import Dict, Optional, List
 from datetime import timedelta
 from server.models import TurbineReading, FarmStatus
+from server.realtime_access import hide_active_faults, sees_active_faults
 from simulator.time_utils import iso_utc, utc_now
 
 router = APIRouter(prefix="/api/turbines", tags=["turbines"])
@@ -21,9 +22,15 @@ def get_broker():
     # WMOM-20260716-05h-2：監控檢視＝任何登入者。enforce=false 放行。
     dependencies=[Depends(require_authenticated())],
 )
-async def list_turbines():
-    """List all turbines with latest data."""
-    return get_broker().get_all_turbines()
+async def list_turbines(request: Request):
+    """List all turbines with latest data.
+
+    強制登入時 ``activeFaults``（故障情境＝答案）只給主管與管理員，其他角色是 null（WMOM-20261210-02）。
+    """
+    turbines = get_broker().get_all_turbines()
+    if sees_active_faults(resolve_actor_when_enforced(request)):
+        return turbines
+    return hide_active_faults(turbines)
 
 
 @router.get(
@@ -147,12 +154,14 @@ async def farm_trend(
     # WMOM-20260716-05h-2：監控檢視＝任何登入者。enforce=false 放行。
     dependencies=[Depends(require_authenticated())],
 )
-async def get_turbine(turbine_id: str):
-    """Get single turbine current data."""
+async def get_turbine(turbine_id: str, request: Request):
+    """Get single turbine current data（``activeFaults`` 的規則同 ``list_turbines``）."""
     reading = get_broker().get_turbine(turbine_id)
     if not reading:
         raise HTTPException(status_code=404, detail=f"Turbine {turbine_id} not found")
-    return reading
+    if sees_active_faults(resolve_actor_when_enforced(request)):
+        return reading
+    return hide_active_faults([reading])[0]
 
 
 @router.get(

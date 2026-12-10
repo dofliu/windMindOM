@@ -46,7 +46,7 @@ Open in browser: `http://localhost:8100/docs` (Swagger UI)
 | Host Binding | `0.0.0.0` (all interfaces) |
 | LAN Access | `http://<server-ip>:8100` |
 | CORS | Open (`*`) |
-| Authentication | None (open access) |
+| Authentication | None in development; with `WMOM_AUTH_ENFORCE=true` every endpoint needs a login token (`Authorization: Bearer <JWT>` from `POST /api/auth/login`), the WebSocket included — see below. External systems use `/api/ext/v1` with an API key |
 | WebSocket | `ws://<server-ip>:8100/ws/realtime` |
 
 ---
@@ -283,13 +283,24 @@ Export event log.
 
 ### WebSocket Realtime Stream
 
-All turbines broadcast every 2 seconds.
+All turbines broadcast every 2 seconds (the same readings as `GET /api/turbines`).
+
+**Login (WMOM-20261210-02).** When the server runs with `WMOM_AUTH_ENFORCE=true` the connection needs a login
+token, sent either as the first message `{"type": "auth", "token": "<JWT>"}` (browsers) or as an
+`Authorization: Bearer <JWT>` header (other programs; then nothing has to be sent). Without a valid token — none,
+invalid, expired, or no first message within 5 seconds — the server sends `{"type": "error", "code": 4401, ...}` and
+closes with code 4401; a connection whose token expires is closed the same way. Do not put the token in the URL: the
+server writes WebSocket URLs, query string included, to its log, so `?token=` is ignored. `activeFaults` (the
+injected fault scenario — the answer) is only filled in for supervisors and admins; other roles get `null`. Without
+`WMOM_AUTH_ENFORCE` no token is needed and everything is sent, as before.
 
 ```python
 import websocket
 import json
 
-ws = websocket.create_connection("ws://localhost:8100/ws/realtime")
+# On a server with WMOM_AUTH_ENFORCE=true send the login token (without it the server closes with 4401)
+ws = websocket.create_connection("ws://localhost:8100/ws/realtime",
+                                 header=["Authorization: Bearer <JWT>"])
 while True:
     msg = ws.recv()
     turbines = json.loads(msg)  # List of 14 TurbineReading objects

@@ -16,6 +16,8 @@ import {
   authFetch,
   authApi,
   onUnauthorized,
+  handleUnauthorized,
+  onAuthTokenChange,
 } from '../authClient';
 
 const fetchMock = vi.fn();
@@ -55,6 +57,91 @@ describe('token 存取', () => {
   });
 });
 
+// 即時資料的 WebSocket 只在連上時送一次 token，換了登入要靠這個通知重連（WMOM-20261210-02）
+describe('onAuthTokenChange', () => {
+  it('登入、換人、登出都通知；值沒變不通知', () => {
+    const listener = vi.fn();
+    const stop = onAuthTokenChange(listener);
+
+    setAuthToken('a');
+    expect(listener).toHaveBeenCalledTimes(1);
+    setAuthToken('a'); // 同一個 token 重存
+    expect(listener).toHaveBeenCalledTimes(1);
+    setAuthToken('b');
+    expect(listener).toHaveBeenCalledTimes(2);
+    clearAuthToken();
+    expect(listener).toHaveBeenCalledTimes(3);
+    clearAuthToken(); // 本來就沒有
+    expect(listener).toHaveBeenCalledTimes(3);
+    stop();
+  });
+
+  it('登入失效（authFetch 的 401 / handleUnauthorized）清掉 token 也通知', async () => {
+    setAuthToken('stale');
+    const listener = vi.fn();
+    const stop = onAuthTokenChange(listener);
+    fetchMock.mockResolvedValue(mockResp(401));
+
+    await authFetch('/api/x');
+
+    expect(listener).toHaveBeenCalledOnce();
+    stop();
+  });
+
+  it('別的分頁換了登入（storage 事件）通知；別的 key 不通知；localStorage.clear()（key＝null）通知', () => {
+    const listener = vi.fn();
+    const stop = onAuthTokenChange(listener);
+
+    window.dispatchEvent(new StorageEvent('storage', { key: AUTH_TOKEN_STORAGE_KEY }));
+    expect(listener).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'wmom_auth_actor' }));
+    expect(listener).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    stop();
+    window.dispatchEvent(new StorageEvent('storage', { key: AUTH_TOKEN_STORAGE_KEY }));
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('取消訂閱之後不再通知；同一個函式訂閱兩次各自取消', () => {
+    const listener = vi.fn();
+    const stopFirst = onAuthTokenChange(listener);
+    const stopSecond = onAuthTokenChange(listener);
+
+    setAuthToken('a');
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    stopFirst();
+    stopFirst(); // 呼叫兩次無妨
+    setAuthToken('b');
+    expect(listener).toHaveBeenCalledTimes(3);
+
+    stopSecond();
+    setAuthToken('c');
+    expect(listener).toHaveBeenCalledTimes(3);
+  });
+
+  it('一個 listener 出錯不影響其他 listener，也不讓存 token 失敗', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const broken = vi.fn(() => {
+      throw new Error('boom');
+    });
+    const ok = vi.fn();
+    const stopBroken = onAuthTokenChange(broken);
+    const stopOk = onAuthTokenChange(ok);
+
+    expect(() => setAuthToken('a')).not.toThrow();
+    expect(getAuthToken()).toBe('a');
+    expect(ok).toHaveBeenCalledOnce();
+    expect(errorSpy).toHaveBeenCalled();
+
+    stopBroken();
+    stopOk();
+    errorSpy.mockRestore();
+  });
+});
+
 describe('authHeaders', () => {
   it('有 token → Authorization header', () => {
     setAuthToken('abc');
@@ -90,6 +177,17 @@ describe('authFetch', () => {
     fetchMock.mockResolvedValue(mockResp(401));
 
     await authFetch('/api/x');
+
+    expect(getAuthToken()).toBeNull();
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
+  it('handleUnauthorized（WebSocket 的 4401 也用）→ 清 token + 觸發 handler', () => {
+    setAuthToken('expired');
+    const handler = vi.fn();
+    onUnauthorized(handler);
+
+    handleUnauthorized();
 
     expect(getAuthToken()).toBeNull();
     expect(handler).toHaveBeenCalledOnce();

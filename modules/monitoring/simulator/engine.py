@@ -411,6 +411,13 @@ class WindFarmSimulator:
             wake_added_ti = self._per_turbine_wind.get_wake_added_ti(idx)
 
             turbine_faults = [f for f in self.fault_engine.active_faults if f.turbine_id == tid]
+            # 故障從這台機組拿掉＝修好了：補回故障消耗掉、不會自己回來的物理狀態（冷卻水，WMOM-20261210-13）。
+            # 不論走哪條清除路徑（工單完工、/api/faults/clear、情境開頭清故障）；在 Live 執行緒、這一步的物理
+            # 之前做，不和 API 執行緒搶著改機組。上一步給機組的故障清單會跟著狀態存檔，續跑時比得一樣
+            removed = ({f["scenario_id"] for f in model.active_faults}
+                       - {f.scenario_id for f in turbine_faults})
+            if removed:
+                model.restore_after_repair(removed)
             model.active_faults = [
                 {
                     "scenario_id": fault.scenario_id,

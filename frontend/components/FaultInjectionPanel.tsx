@@ -104,8 +104,9 @@ const FaultInjectionPanel: React.FC<Props> = ({ lang = 'zh' }) => {
   }, []);
 
   const refreshActive = () => {
+    // 注入中的故障只給主管（WMOM-20261210-02）：其他角色拿到 403，當作沒有
     authFetch(`${API_BASE}/api/faults/active`)
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : []))
       .then(setActiveFaults)
       .catch(() => {});
   };

@@ -15,7 +15,7 @@ import math
 import numpy as np
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, Dict, List, Mapping, Optional, Tuple
+from typing import Deque, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from simulator.physics.power_curve import PowerCurveModel, RotorSpeedModel
 from simulator.physics.thermal_model import ThermalSystem
@@ -118,6 +118,13 @@ _CONDUCTIVITY_TEMP_COEF = 0.02
 DEIONIZER_RISE_MAX_US_CM = 0.9
 # yaw_misalignment 滿嚴重度時風向標的安裝偏差（度；兩支風向標一起偏，WMOM-20261021-08-c）
 YAW_MISALIGNMENT_MAX_DEG = 16.0
+# 故障修好時要補回的東西（WMOM-20261210-13）：故障在物理上消耗掉、拿掉故障也不會自己回來的狀態。其他故障的
+# 效果每一步由 _get_fault_physics 重算，故障拿掉就沒了，不必補。新增會讓狀態一直累積的故障（漏液、耗材）時
+# 要列進來（test_repair_restores.py 會擋漏液的）
+REPAIR_RESTORES: Dict[str, Tuple[str, ...]] = {
+    # O 型環漏掉的冷卻水：修漏之後補液（情境的 expected_actions「補液並修漏」）
+    "converter_cooling_fault": ("coolant",),
+}
 
 
 @dataclass
@@ -1680,6 +1687,25 @@ class TurbinePhysicsModel:
             "stop_mode": self._stop_mode if self._stop_requested or self.tur_state == 7 else None,
             "shutdown_cause": self._shutdown_cause,
         }
+
+    def restore_after_repair(self, scenario_ids: Iterable[str]) -> List[str]:
+        """故障修好了：補回那些故障消耗掉、不會自己回來的物理狀態（``REPAIR_RESTORES``，WMOM-20261210-13）。
+
+        以前修掉變頻器冷卻故障只停止洩漏、沒有補水，冷卻水留在見底，流量停在額定的 5 %，機組每次重啟發電
+        幾秒就再跳 439 / 021。由引擎在故障從這台機組拿掉後的那一步、物理之前呼叫（不論哪一條清除路徑）。
+        不抽亂數、不改其他狀態。
+
+        Args:
+            scenario_ids: 這一步從這台機組拿掉的故障情境 ID。
+
+        Returns:
+            補了哪些（例：``["coolant"]``），依名稱排序；沒有要補的回空串列。
+        """
+        items = sorted({item for sid in scenario_ids for item in REPAIR_RESTORES.get(sid, ())})
+        for item in items:
+            if item == "coolant":
+                self.cooling.refill_coolant()
+        return items
 
     def reset(self):
         """Full reset of turbine physics state to initial idle conditions.

@@ -141,6 +141,8 @@ let fetchMock: Mock;
 interface FetchOpts {
   scenarios?: FaultScenario[];
   testPlans?: TestPlanFixture[];
+  /** `/api/faults/active` 回 403（不是主管，WMOM-20261210-02）。 */
+  activeForbidden?: boolean;
   active?: ActiveFaultFixture[];
   /** GET 系（mount 用的 3 條）全部 reject，驗證元件不崩潰、維持預設空陣列狀態。 */
   rejectMount?: boolean;
@@ -167,7 +169,11 @@ function installFetch(opts: FetchOpts = {}) {
     }
     if (method === 'GET' && url.includes('/api/faults/scenarios')) return jsonRes(scenarios);
     if (method === 'GET' && url.includes('/api/faults/test-plans')) return jsonRes(testPlans);
-    if (method === 'GET' && url.includes('/api/faults/active')) return jsonRes(active);
+    if (method === 'GET' && url.includes('/api/faults/active')) {
+      return opts.activeForbidden
+        ? jsonRes({ detail: '角色 employee 無此操作權限' }, false)
+        : jsonRes(active);
+    }
     if (method === 'POST' && url.includes('/api/faults/inject')) {
       return jsonRes({}, opts.injectOk ?? true);
     }
@@ -262,6 +268,19 @@ describe('FaultInjectionPanel — 殼層 / PageHeader', () => {
     expect(callsTo('/api/faults/scenarios')).toHaveLength(1);
     expect(callsTo('/api/faults/test-plans')).toHaveLength(1);
     expect(callsTo('/api/faults/active')).toHaveLength(1);
+  });
+
+  it('注入中的故障回 403（不是主管）→ 當作沒有，不崩潰（WMOM-20261210-02）', async () => {
+    installFetch({ activeForbidden: true });
+    await renderPanel();
+    expect(callsTo('/api/faults/active')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: '故障模擬' })).toBeInTheDocument();
+    expect(screen.queryByText(/活躍故障/)).not.toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(callsTo('/api/faults/active')).toHaveLength(2);
+    expect(screen.queryByText(/活躍故障/)).not.toBeInTheDocument();
   });
 
   it('mount fetch 全部失敗（rejectMount）→ 不崩潰，維持空狀態', async () => {

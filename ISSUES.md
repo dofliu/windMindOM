@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 18 |
+| open | 17 |
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 196 |
-| **total** | **218** |
+| done | 198 |
+| **total** | **219** |
 
-最後更新：2026-12-10（**WMOM-20261210-01 done**：完整功能測試——自動化測試、API 功能測試 170 個案例、操作介面 13 頁＋示範影片的 34 步、即時介面、長時間運轉（9.3 個模擬天、停機 5 次都從存檔接著跑，資料沒有缺漏）、備份與還原；報告與示範影片在 `docs/test-reports/2026-12-10-full-functional-test/`。新開 **WMOM-20261210-02 ～ -15**（高 2：-02 `/ws/realtime` 不用登入、-13 冷卻故障修好後冷卻水沒補回；中 7；低 5），`pypdf` 釘 `<7`（-12）。open 18 / in_progress 2 / deferred 2 / done 196 = 218。詳見 `work-logs/2026-12/2026-12-10-full-functional-test.md`）。
+最後更新：2026-12-10（**WMOM-20261210-02 / -13 done**（DEC-20261210-01）：強制登入時 `/ws/realtime` 要登入的 token（第一則訊息或 `Authorization` 標頭，不放網址——uvicorn 會把網址寫進 log），沒有 / 無效 / 到期以 4401 關閉；`activeFaults` 與 `GET /api/faults/active` 只給主管與管理員。故障修好時補回它消耗掉的物理狀態（`REPAIR_RESTORES`，冷卻故障補冷卻水），端到端 4 個模擬天完工後再跳從 36 次降到 0。新開 **WMOM-20261210-16**（帳號內其他看得到故障情境的地方）。open 17 / in_progress 2 / deferred 2 / done 198 = 219。詳見 `work-logs/2026-12/2026-12-10-fix-realtime-auth-and-coolant.md`）。
+
+前次最後更新：2026-12-10（**WMOM-20261210-01 done**：完整功能測試——自動化測試、API 功能測試 170 個案例、操作介面 13 頁＋示範影片的 34 步、即時介面、長時間運轉（9.3 個模擬天、停機 5 次都從存檔接著跑，資料沒有缺漏）、備份與還原；報告與示範影片在 `docs/test-reports/2026-12-10-full-functional-test/`。新開 **WMOM-20261210-02 ～ -15**（高 2：-02 `/ws/realtime` 不用登入、-13 冷卻故障修好後冷卻水沒補回；中 7；低 5），`pypdf` 釘 `<7`（-12）。open 18 / in_progress 2 / deferred 2 / done 196 = 218。詳見 `work-logs/2026-12/2026-12-10-full-functional-test.md`）。
 
 前次最後更新：2026-12-07（**WMOM-20261207-01 done**：72 模擬小時長跑跑完——每台 26,022 筆讀值在 5 次停機〔24 h SIGTERM、48 h SIGKILL、兩次容器重啟＝斷電〕前後都連續、沒有重複；外部 RAG 助理收到的事件和 DB 重建的逐筆相同；找到並修了兩個錯誤：重啟後換成另一座空風場〔舊資料庫遷移，`test_legacy_db_migration.py`〕、事件快照的保留期看實際時間〔`test_snapshot_retention_follows_the_data_clock`〕；實測數字寫進部署文件 §8.2 / §10。**WMOM-20261207-02 done**（DEC-20261207-01）：長期運轉的部署流程 `docs/deploy/long_term_deployment.md`〔Windows＋NSSM / Docker Compose / Linux systemd〕與範本 `deploys/`、部署修正與工具。新開 **WMOM-20261207-03**〔低風速時 1 ↔ 2 來回〕。open 4 / in_progress 2 / deferred 2 / done 195 = 203。詳見 `work-logs/2026-12/2026-12-07-long-run-and-deployment.md`）。
 
@@ -2178,7 +2180,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261210-02 — `/ws/realtime` 不用登入就連得上，訊息裡帶著故障情境（盲測邊界）
 
-- **Status**: open
+- **Status**: done（2026-12-10，DEC-20261210-01。強制登入時 `/ws/realtime` 要登入的 token：連上之後第一則訊息 `{"type": "auth", "token": ...}`，或 `Authorization: Bearer` 標頭；沒有、無效、到期都送 `{"type": "error", "code": 4401}` 再以 4401 關閉，連線期間 token 到期也關。**沒有照下面寫的用查詢參數帶**：uvicorn 每接受一條 WebSocket 連線就把含查詢字串的路徑寫進 log，在實際的伺服器上確認過，登入的 token 會留在 log 裡。`activeFaults` 只給主管與管理員（`/ws/realtime` 每條連線依角色收、`GET /api/turbines`、`/api/turbines/{id}`、`/api/export/snapshot`），`GET /api/faults/active` 改成主管；不強制登入時照舊。程式：`modules/monitoring/server/realtime_access.py`（新）、`app.py`、三個 router；前端 `hooks/useRealtimeData.ts` 送 auth 訊息、4401 時和 REST 的 401 一樣導回登入（`authClient.handleUnauthorized`），重新登入後才再連；換了登入（登出、換人、別的分頁，`authClient.onAuthTokenChange`）馬上關掉舊的連線、用新的 token 重連，畫面上的 `activeFaults` 先拿掉，已經換掉的連線晚到的事件不管（審查找到：舊的連線會照舊用上一個人的權限、晚到的 4401 會清掉新的 token）；故障模擬頁的輪詢收到 403 當作沒有。測試：`test_realtime_access.py` 36 個（拿掉登入檢查、遮蔽、到期檢查三種變異都會失敗）、前端 21 個（六種前端變異都會失敗）；實際的 uvicorn（強制登入）16 項檢查通過（含：放在網址的 token 真的出現在 log）。部署文件的驗收清單加一條。帳號內其他看得到故障情境的地方另開 WMOM-20261210-16。詳見 `work-logs/2026-12/2026-12-10-fix-realtime-auth-and-coolant.md`）
 - **Milestone**: EPIC-SF（對外驗證）
 - **Priority**: high
 - **Estimate**: 0.5 天
@@ -2299,7 +2301,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261210-13 — 變頻器冷卻故障修好之後冷卻水沒有補回，機組每次重啟 5 秒就再跳 439 / 021，維修班無止境地開單
 
-- **Status**: open
+- **Status**: done（2026-12-10。故障從機組拿掉時——不論工單完工、`/api/faults/clear` 或情境開頭清故障——引擎在下一步的物理之前補回那個故障消耗掉、不會自己回來的狀態：`turbine_physics.REPAIR_RESTORES`（目前只有 `converter_cooling_fault` → 補冷卻水）、`TurbinePhysicsModel.restore_after_repair`，不抽亂數、不動其他狀態；上一步給機組的故障清單會跟著狀態存檔，續跑時也補得到。其他故障逐一檢查過（24 個情境各在嚴重度 1 跑 2 小時、拿掉故障再跑 1 小時，和同種子的健康機組比）：只有冷卻水位是累積的狀態，液壓洩漏、泵磨耗、樹脂、結垢每一步由故障重算，拿掉就回到正常。測試：`test_om_loop.py` 加「注入 → 跳機 → 工單完工 → 回到發電、15 分鐘沒有再跳」（修正前失敗）；`test_repair_restores.py` 31 個（會漏液的故障一定要列在 `REPAIR_RESTORES`、補水不動亂數、三條清除路徑、狀態存檔）。端到端（3 台、故障產生器只產生冷卻故障、維修班開著、4 個模擬天）：修正前 39 張工單、25 張什麼都沒修到、完工後再跳 36 次、冷卻水全見底；修正後 14 張、0、0。「完工後同一個碼馬上又跳時改提醒主管」沒有做：根因修掉後不再發生，要的話另開。詳見 `work-logs/2026-12/2026-12-10-fix-realtime-auth-and-coolant.md`）
 - **Milestone**: EPIC-SF
 - **Priority**: high
 - **Estimate**: 0.5 天
@@ -2329,6 +2331,17 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Source**: WMOM-20261210-01 的長時間運轉測試（`results/long_run/monitor.jsonl`，每 30 秒的 RSS）。
 - **Description**: 長跑的第 3 段（48 → 120 模擬小時）與第 4 段（120 → 210 模擬小時）都沒有重啟，伺服器的 RSS 在開機後幾個模擬小時升到 700–750 MB，之後**呈階梯狀慢慢往上**：每天同一個時刻取樣，第 3 段 727 → 786 → 813 MB，第 4 段 749 → 769 → 837 → 840 MB——每個資料日 +3 到 +68 MB，平均約 35 MB。階梯大多出現在每個資料日的保留期執行時（每次 +10–25 MB；寫完日檔後回落約 20 MB）。最後一天只多 3 MB，可能快要停了，但這次每一段最長 90 個模擬小時，判斷不了。前兩次長跑（WMOM-20261126-01、WMOM-20261207-01）每段更短，看起來持平。時間倍率 1 的實際部署一天就是一個資料日，如果不會停，半年會多好幾 GB（DEC-20261207-01 的長期運轉）。做法：起一台不重啟的伺服器跑 14 個以上的資料日（回填即可，`WMOM_BACKFILL_DAYS`），每天同一個時刻記 RSS；會一直往上的話，用 tracemalloc 比較保留期執行前後的配置（先看 `live_archive` 的 pyarrow / pandas 與保留期的分批刪除），若是 glibc 的 arena 碎片，試 `MALLOC_ARENA_MAX` 或保留期之後 `malloc_trim`。
 - **Depends on**: -
+
+### WMOM-20261210-16 — 員工 / 組長的帳號在其他地方仍看得到故障情境（歷史事件、模擬器內部量）
+
+- **Status**: open
+- **Milestone**: EPIC-SF（對外驗證）
+- **Priority**: medium
+- **Estimate**: 1 天
+- **Owner**: -
+- **Source**: WMOM-20261210-02 修的時候順手盤點（DEC-20261210-01 的「不做」）。
+- **Description**: -02 之後 `activeFaults` 只給主管與管理員，但同樣的答案還有別的路給任何登入者：(1) `GET /api/turbines/{id}/history` 的 `events` 與 `GET /api/export/events` 回傳全部歷史事件，包括 `/api/faults/inject` 記的「Fault injected: <情境>」與清除故障的事件（沒有經過 `storage.is_observable_event`）；(2) 讀值的 `scadaTags`（`/ws/realtime`、`/api/turbines`、`/api/export/snapshot`）是完整的 SCADA dict，帶 `scenario_pack.MODEL_INTERNAL_TAGS`（疲勞損傷、剩餘壽命、不平衡力、齒面磨耗、電驛狀態、單齒缺陷嚴重度），有幾個會透露劣化程度；(3) 待盤點：`GET /api/faults/test-plans` 列出每個測試計畫用到的情境與機組（是範本、不是即時的狀態）、情境清單的設定。外部 RAG 助理只用 API 金鑰、碰不到這些（對外 API 照舊）；問題在仿真風場裡「現場工程師」這個角色看得到答案。做法：先定政策（建議比照 -02：答案只給主管與管理員），歷史事件對其他角色只給可觀測事件、`scadaTags` 拿掉內部量（機組詳情頁的疲勞 / 剩餘壽命是管理端功能，要一起決定給誰看），每條路補「員工看不到」的測試。
+- **Depends on**: WMOM-20261210-02
 
 ### WMOM-20261206-01 — 回答文字的評分：和人的判定對照（抽查校準）
 
