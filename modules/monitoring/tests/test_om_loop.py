@@ -730,6 +730,48 @@ def test_one_stop_one_work_order_and_no_retrip_after_the_repair(tmp_path) -> Non
         wo_repo.clear_engine_cache_for_test()
 
 
+def test_a_repaired_coolant_leak_refills_the_loop_and_does_not_trip_again(tmp_path) -> None:
+    """WMOM-20261210-13 長跑實測：變頻器冷卻故障（O 型環洩漏）把冷卻水漏到見底，工單完工只停止洩漏、沒有補水，
+    流量停在額定的 5 %，WT012 每次重啟發電 5 秒就再跳 439 / 021，維修班一張接一張開什麼都修不到的工單。
+    修掉故障時要把冷卻水補回去：完工後回到發電、不再跳、不再開單。"""
+    farm = Farm(tmp_path, turbines=2)
+    try:
+        sim = farm.broker.simulator
+        assert sim is not None
+        sim.retrip_after_restart = True
+        farm.drive(300)
+        assert farm.model().tur_state == 6, "測試前提：健康時在發電"
+        farm.inject("converter_cooling_fault", "WT001")
+        model = farm.model("WT001")
+        water = model.cooling.water_loop
+        water._coolant_level_pct = 15.0   # 等同漏了好幾個小時（嚴重度 1 每小時 12 L，迴路 80 L）
+        for _ in range(600):
+            farm.drive(1)
+            if 439 in model.plc.active_codes():
+                break
+        assert 439 in model.plc.active_codes(), "測試前提：流量太低跳 439"
+        farm.drive(30)
+        assert model.maintenance_lock
+        orders = farm.orders()
+        assert len(orders) == 1, [o.source_alarm_code for o in orders]
+        farm.start(orders[0])
+        farm.drive(30)
+        farm.finish(orders[0])
+        assert farm.faults() == []
+        farm.until_producing()
+        trips = []
+        for _ in range(900):
+            farm.drive(1)
+            trips += [c for c, level in model.plc.active_codes().items() if level in ("T1", "T2")]
+        assert trips == [], f"修好之後不再跳：{sorted(set(trips))}"
+        assert water.coolant_level_pct == 100.0, "修好時補滿冷卻水"
+        assert model.tur_state == 6
+        assert len(farm.orders()) == 1, "不再開單"
+    finally:
+        hooks.clear_work_order_listeners()
+        wo_repo.clear_engine_cache_for_test()
+
+
 def test_batch_scenarios_keep_the_maintenance_lock(tmp_path) -> None:
     """批次情境（題庫）不受影響：跳機後機組停到維護清除，不自動重啟。"""
     farm = Farm(tmp_path, turbines=5)
