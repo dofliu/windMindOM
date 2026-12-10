@@ -3,6 +3,7 @@
  *
  * 純邏輯、無 React 依賴，職責：
  *  - token 存取（localStorage，key `wmom_auth_token`）
+ *  - `onAuthTokenChange()`：token 變了（登入、登出、失效、別的分頁）通知訂閱者
  *  - `authHeaders()`：有 token → `{ Authorization: 'Bearer <token>' }`，否則 `{}`
  *  - `authFetch()`：包 `fetch`，注入 auth header + 攔 401（清 token + 呼叫已註冊 handler）
  *  - `authApi.login` / `me`：打 `/api/auth/*`
@@ -33,6 +34,56 @@ interface LoginResult {
   actor: AuthActor;
 }
 
+// ─── token 變更通知（WMOM-20261210-02）──────────────────────────────────────
+//
+// 即時資料的 WebSocket 只在連上時送一次 token，之後換了登入（登出、換人登入、
+// 別的分頁登入 / 登出）它不會知道：舊的連線會照舊用上一個人的權限收讀值
+//（主管登出、員工登入之後還收得到 activeFaults）。所以 token 一變就通知訂閱者重連。
+
+type TokenListener = () => void;
+const _tokenListeners = new Set<TokenListener>();
+
+function _notifyTokenChange(): void {
+  // 複製一份再逐一呼叫：listener 可能在回呼裡取消訂閱；一個 listener 出錯不影響其他的
+  //（也不影響呼叫 setAuthToken 的登入流程）
+  for (const listener of Array.from(_tokenListeners)) {
+    try {
+      listener();
+    } catch (err) {
+      console.error('[authClient] token listener failed:', err);
+    }
+  }
+}
+
+function _onStorage(event: StorageEvent): void {
+  // 別的分頁換了登入（localStorage.clear() 時 key 是 null）；同一個分頁的改動不會有這個事件
+  if (event.key === AUTH_TOKEN_STORAGE_KEY || event.key === null) _notifyTokenChange();
+}
+
+/**
+ * 訂閱 token 的變更：登入、登出、登入失效清掉 token、別的分頁換了登入。
+ *
+ * 只在值真的變了才通知（重存同一個 token、清掉本來就沒有的 token 不算）。
+ * listener 不帶參數，要看新的值就呼叫 `getAuthToken()`。
+ *
+ * @param listener token 變更時呼叫
+ * @returns 取消訂閱的函式（呼叫多次無妨）
+ */
+export function onAuthTokenChange(listener: TokenListener): () => void {
+  // 每次訂閱包一層：同一個函式訂閱兩次也各自取消、互不影響
+  const entry: TokenListener = () => listener();
+  if (_tokenListeners.size === 0 && typeof window !== 'undefined') {
+    window.addEventListener('storage', _onStorage);
+  }
+  _tokenListeners.add(entry);
+  return () => {
+    if (!_tokenListeners.delete(entry)) return;
+    if (_tokenListeners.size === 0 && typeof window !== 'undefined') {
+      window.removeEventListener('storage', _onStorage);
+    }
+  };
+}
+
 // ─── token 存取 ─────────────────────────────────────────────────────────────
 
 export function getAuthToken(): string | null {
@@ -42,12 +93,16 @@ export function getAuthToken(): string | null {
 
 export function setAuthToken(token: string): void {
   if (typeof window === 'undefined') return;
+  const changed = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) !== token;
   window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+  if (changed) _notifyTokenChange();
 }
 
 export function clearAuthToken(): void {
   if (typeof window === 'undefined') return;
+  const had = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) !== null;
   window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+  if (had) _notifyTokenChange();
 }
 
 /** 目前是否持有 token（≠ token 一定有效；有效性由後端驗）。 */
@@ -74,6 +129,15 @@ export function onUnauthorized(handler: UnauthorizedHandler | null): void {
   _unauthorizedHandler = handler;
 }
 
+/**
+ * 登入失效的共同處理：清 token，再呼叫 `onUnauthorized` 註冊的 handler（導回登入）。
+ * `authFetch` 收到 401、即時資料的 WebSocket 被以 4401 關閉（WMOM-20261210-02）時呼叫。
+ */
+export function handleUnauthorized(): void {
+  clearAuthToken();
+  _unauthorizedHandler?.();
+}
+
 // ─── authFetch：所有業務 API 走此，統一帶 token + 攔 401 ──────────────────
 
 /**
@@ -92,8 +156,7 @@ export async function authFetch(input: string, init: RequestInit = {}): Promise<
   const resp = await fetch(input, merged);
   if (resp.status === 401) {
     // token 失效 / cutover 後未登入 → 清 token 並通知 handler（導回登入）。
-    clearAuthToken();
-    _unauthorizedHandler?.();
+    handleUnauthorized();
   }
   return resp;
 }

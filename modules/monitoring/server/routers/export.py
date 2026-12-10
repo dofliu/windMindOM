@@ -1,10 +1,12 @@
 import csv
 import io
 import json
-from fastapi import APIRouter, Depends, Query
-from modules.auth.dependencies import require_authenticated
+from fastapi import APIRouter, Depends, Query, Request
+from modules.auth.dependencies import require_authenticated, resolve_actor_when_enforced
 from fastapi.responses import StreamingResponse
 from typing import Optional
+
+from server.realtime_access import hide_active_faults, sees_active_faults
 
 router = APIRouter(prefix="/api/export", tags=["export"])
 
@@ -59,9 +61,14 @@ EVENT_SEVERITY = {
     # WMOM-20260716-05h-2：監控檢視＝任何登入者。enforce=false 放行。
     dependencies=[Depends(require_authenticated())],
 )
-async def export_snapshot():
-    """Export current state of all turbines (JSON with full SCADA tags)."""
+async def export_snapshot(request: Request):
+    """Export current state of all turbines (JSON with full SCADA tags).
+
+    ``activeFaults`` 的規則同 ``GET /api/turbines``：強制登入時只給主管與管理員（WMOM-20261210-02）。
+    """
     turbines = get_broker().get_all_turbines()
+    if not sees_active_faults(resolve_actor_when_enforced(request)):
+        turbines = hide_active_faults(turbines)
     return {
         "count": len(turbines),
         "data": [t.model_dump() for t in turbines],

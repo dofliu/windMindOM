@@ -1,10 +1,9 @@
 import asyncio
-import json
 import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -17,14 +16,15 @@ if TYPE_CHECKING:
 from server.models import DataSourceConfig, DataSourceMode, SimulationConfig
 from server.farm_registry import FarmRegistry
 from server.data_broker import DataBroker
+from server import realtime_access
 from simulator.time_utils import iso_utc
 
 # Global instances
 farm_registry = FarmRegistry()
 broker = DataBroker(farm_registry=farm_registry)
 
-# WebSocket connection manager
-ws_clients: List[WebSocket] = []
+# /ws/realtime 開著的連線與各自看得到什麼（強制登入時要 token、activeFaults 只給主管，WMOM-20261210-02）
+ws_clients = realtime_access.RealtimeHub()
 
 
 @asynccontextmanager
@@ -507,46 +507,46 @@ async def health():
 
 @app.websocket("/ws/realtime")
 async def websocket_realtime(ws: WebSocket):
-    """Handle a WebSocket connection for real-time SCADA data streaming."""
+    """即時資料的 WebSocket：每 2 秒收到全部機組目前的讀值（和 ``GET /api/turbines`` 同一份）。
+
+    強制登入（``WMOM_AUTH_ENFORCE=true``）時要登入的 token：連上之後第一則訊息送
+    ``{"type": "auth", "token": "<token>"}``，或帶 ``Authorization: Bearer`` 標頭；沒有或無效就送一則
+    ``{"type": "error", "code": 4401}`` 再以 4401 關閉。``activeFaults`` 只給主管與管理員
+    （``server/realtime_access.py``，WMOM-20261210-02）。之後收到的訊息一律丟掉。
+    """
     await ws.accept()
-    ws_clients.append(ws)
+    try:
+        viewer = await realtime_access.authenticate(ws)
+    except realtime_access.RealtimeAuthError as exc:
+        await realtime_access.reject(ws, str(exc))
+        return
+    except WebSocketDisconnect:
+        return
+    ws_clients.add(ws, viewer)
     try:
         while True:
-            # Keep connection alive, receive any client messages (ignored)
-            await ws.receive_text()
-    except WebSocketDisconnect:
+            # 連線保持開著；收到的訊息（前端的 ping、不強制登入時的 auth）丟掉
+            message = await ws.receive()
+            if message.get("type") == "websocket.disconnect":
+                break
+    except (WebSocketDisconnect, RuntimeError):  # RuntimeError：廣播那邊已經以 4401 關掉這條連線
         pass
     finally:
-        if ws in ws_clients:
-            ws_clients.remove(ws)
+        ws_clients.discard(ws)
 
 
 async def _ws_broadcast_loop():
-    """Broadcast turbine data to all WebSocket clients every 2 seconds."""
+    """每 2 秒把全部機組目前的讀值送給 ``/ws/realtime`` 的每一條連線（依各自的檢視範圍）。"""
     while True:
         await asyncio.sleep(2)
-        if not ws_clients:
+        if not len(ws_clients):
             continue
 
         turbines = broker.get_all_turbines()
         if not turbines:
             continue
 
-        data = json.dumps(
-            [t.model_dump(mode='json') for t in turbines],
-            default=str,
-        )
-
-        disconnected = []
-        for ws in ws_clients:
-            try:
-                await ws.send_text(data)
-            except Exception:
-                disconnected.append(ws)
-
-        for ws in disconnected:
-            if ws in ws_clients:
-                ws_clients.remove(ws)
+        await ws_clients.broadcast(turbines)
 
 
 def mount_frontend(application: FastAPI, dist_dir: Optional[str]) -> bool:

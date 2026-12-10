@@ -371,11 +371,20 @@ sudo systemctl daemon-reload && sudo systemctl enable --now windmindom
 | 1 | 瀏覽器開 `http://<IP>:8100` | 登入頁；登入後風場總覽 14 台在動，側欄左下「後端正常」 |
 | 2 | `http://<IP>:8100/api/health` | `"sourceActive": true`、`"sourceKind": "simulation"`、`"turbineCount": 14` |
 | 3 | 不登入打 `http://<IP>:8100/api/operations/fault-records` | 401（正式模式擋住） |
-| 4 | 帶金鑰打 `/api/ext/v1/status`（下面的指令） | 200，`other_endpoints_require_login: true` |
-| 5 | 部署的電腦重開機，等 2 分鐘 | 服務自己起來；風場總覽接著跑，log 有 `resumed from checkpoint` |
-| 6 | 隔天看 `C:\windMindOM-data\farms\<風場>\live_archive\` | 開始出現每日的 `.parquet`（熱資料天數過了之後） |
+| 4 | 不登入連即時資料的 WebSocket（下面的指令） | 約 5 秒後印出 `關閉碼 4401`（正式模式擋住；沒擋的話會一直收到讀值，WMOM-20261210-02） |
+| 5 | 帶金鑰打 `/api/ext/v1/status`（下面的指令） | 200，`other_endpoints_require_login: true` |
+| 6 | 部署的電腦重開機，等 2 分鐘 | 服務自己起來；風場總覽接著跑，log 有 `resumed from checkpoint` |
+| 7 | 隔天看 `C:\windMindOM-data\farms\<風場>\live_archive\` | 開始出現每日的 `.parquet`（熱資料天數過了之後） |
 
-第 4 項（PowerShell）：
+第 4 項：在另一台電腦的瀏覽器開 `http://<IP>:8100`（停在登入頁、不要登入；https 的網頁連不了 `ws://`），按 F12 →「Console」貼上：
+
+```js
+const ws = new WebSocket('ws://<IP>:8100/ws/realtime'); ws.onclose = (e) => console.log('關閉碼', e.code);
+```
+
+（登入的前端連上之後第一則訊息送 token；什麼都不送的連線 5 秒後被關。token 不放在網址裡——伺服器會把 WebSocket 的網址寫進 log。）
+
+第 5 項（PowerShell）：
 
 ```powershell
 Invoke-RestMethod http://<IP>:8100/api/ext/v1/status -Headers @{ "X-API-Key" = "<金鑰>" }

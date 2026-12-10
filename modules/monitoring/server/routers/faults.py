@@ -91,8 +91,9 @@ async def inject_fault(req: FaultInjectionRequest):
 
 @router.get(
     "/active",
-    # WMOM-20260716-05h-2：檢視＝任何登入者
-    dependencies=[Depends(require_authenticated())],
+    # 注入中的故障（情境、注入時間）是答案：和注入 / 清除同樣只給主管（WMOM-20261210-02；
+    # 原本 WMOM-20260716-05h-2 是任何登入者）。enforce=false 放行
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def get_active_faults():
     """Get status of all active faults across the farm."""
