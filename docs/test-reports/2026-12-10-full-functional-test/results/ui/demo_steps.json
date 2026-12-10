@@ -1,0 +1,308 @@
+[
+ {
+  "id": "login-01",
+  "chapter": "login",
+  "title": "登入系統",
+  "sub": "正式模式下必須先登入；帳號由管理員用 tools/manage_users.py 建立",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/login-01.png"
+ },
+ {
+  "id": "overview-01",
+  "chapter": "overview",
+  "title": "風場總覽",
+  "sub": "14 台 Z72 的即時功率、運轉台數、故障台數與平均風速，每秒更新",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/overview-01.png"
+ },
+ {
+  "id": "overview-02",
+  "chapter": "overview",
+  "title": "風場功率趨勢",
+  "sub": "切換 1H / 6H / 24H / 7D；長時間範圍讀的是 1 分鐘、10 分鐘彙整資料",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/overview-02.png"
+ },
+ {
+  "id": "overview-03",
+  "chapter": "overview",
+  "title": "機組清單的三種檢視",
+  "sub": "卡片、摘要、列表",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/overview-03.png"
+ },
+ {
+  "id": "turbine-01",
+  "chapter": "turbine",
+  "title": "進入風機細節",
+  "sub": "點選 WTG-04：即時功率、風速、轉速、溫度與操作控制",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/turbine-01.png"
+ },
+ {
+  "id": "turbine-02",
+  "chapter": "turbine",
+  "title": "即時趨勢圖",
+  "sub": "預設組合：溫度監控、振動與轉速、葉片角度、變頻器…也可以自訂 SCADA 標籤",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/turbine-02.png"
+ },
+ {
+  "id": "turbine-03",
+  "chapter": "turbine",
+  "title": "子系統健康與明細",
+  "sub": "發電機、旋角系統、變頻器、轉向系統…每個子系統的即時讀值",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/turbine-03.png"
+ },
+ {
+  "id": "fault-01",
+  "chapter": "fault",
+  "title": "故障模擬：注入一個故障",
+  "sub": "在 WT004 注入「偏航煞車壓力感測器斷線」——測試與教學用的後門，實際運轉由故障產生器依機率產生",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/fault-01.png"
+ },
+ {
+  "id": "fault-02",
+  "chapter": "fault",
+  "title": "PLC 保護動作：機組跳機",
+  "sub": "量測回路斷線 → PLC 送出手冊上的真實事件碼 T1 229 → WTG-04 停機，風場總覽的「故障中」多一台",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/fault-02.png"
+ },
+ {
+  "id": "workorder-01",
+  "chapter": "workorder",
+  "title": "跳機自動開工單",
+  "sub": "運維閉環：一次停機一張故障維修工單，工單上只寫看得到的事件碼與訊號值",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/workorder-01.png"
+ },
+ {
+  "id": "workorder-02",
+  "chapter": "workorder",
+  "title": "出發前準備卡",
+  "sub": "工單建立當下自動產生：本次事件、近 7 天事件、相關訊號和同場比較、手冊原因與處置——只整理可觀測資料，不判定根因",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/workorder-02.png"
+ },
+ {
+  "id": "workorder-03",
+  "chapter": "workorder",
+  "title": "派工",
+  "sub": "指派技師；工單狀態：草稿 → 已派工",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/workorder-03.png"
+ },
+ {
+  "id": "workorder-04",
+  "chapter": "workorder",
+  "title": "開始作業：機組進維修模式",
+  "sub": "開工後機組由運維閉環鎖在停機狀態，施工中不會自動重啟",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/workorder-04.png"
+ },
+ {
+  "id": "workorder-05",
+  "chapter": "workorder",
+  "title": "完工：填工時與工作摘要",
+  "sub": "完工這一刻故障才真的被修好（操作員按復位不等於修好）",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/workorder-05.png"
+ },
+ {
+  "id": "workorder-06",
+  "chapter": "workorder",
+  "title": "完工摘要、等待簽核",
+  "sub": "工單狀態：進行中 → 待簽核；人工與料件成本同時寫進成本帳本",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/workorder-06.png"
+ },
+ {
+  "id": "signoff-01",
+  "chapter": "signoff",
+  "title": "簽核第一階：員工",
+  "sub": "簽核頁依層級列出待簽項目；每一階的簽核人、時間與備註都寫進稽核紀錄",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/signoff-01.png"
+ },
+ {
+  "id": "signoff-02",
+  "chapter": "signoff",
+  "title": "職責分離：換組長的帳號登入",
+  "sub": "同一個人不能連簽兩階——登出，改用組長的帳號",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/signoff-02.png"
+ },
+ {
+  "id": "signoff-03",
+  "chapter": "signoff",
+  "title": "簽核第二階：組長 → 結案",
+  "sub": "最後一階通過，工單自動結案",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/signoff-03.png"
+ },
+ {
+  "id": "signoff-04",
+  "chapter": "signoff",
+  "title": "機組恢復發電",
+  "sub": "故障修好 → PLC 鎖存解除 → 機組自動重啟、併網",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/signoff-04.png"
+ },
+ {
+  "id": "signoff-05",
+  "chapter": "signoff",
+  "title": "換回管理員帳號",
+  "sub": "收支、故障紀錄等管理功能只有主管以上的角色看得到",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/signoff-05.png"
+ },
+ {
+  "id": "field-01",
+  "chapter": "field",
+  "title": "現場查詢：用警報碼查手冊",
+  "sub": "現場工程師輸入事件碼 229，查到手冊的原因與處置",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/field-01.png"
+ },
+ {
+  "id": "field-02",
+  "chapter": "field",
+  "title": "現場查詢：我的工單",
+  "sub": "現場路徑也看得到指派給自己的工單與出發前準備卡",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/field-02.png"
+ },
+ {
+  "id": "operations-01",
+  "chapter": "operations",
+  "title": "營運：收支與可用率",
+  "sub": "發電收入與停機少收的錢由運轉狀態紀錄 × 電價計算；支出來自工單的人工、料件與固定成本",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/operations-01.png"
+ },
+ {
+  "id": "operations-02",
+  "chapter": "operations",
+  "title": "營運：自動運轉",
+  "sub": "故障產生器、風場事件、歷史回填、持續警報開單、模擬維修班、自動定檢計畫——讓風場自己像真的一樣運轉",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/operations-02.png"
+ },
+ {
+  "id": "operations-03",
+  "chapter": "operations",
+  "title": "營運：實測風況",
+  "sub": "匯入測風塔 / SCADA 的 CSV，風場就照實測序列運轉",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/operations-03.png"
+ },
+ {
+  "id": "reports-01",
+  "chapter": "reports",
+  "title": "月報",
+  "sub": "選年月 → 生成月報：發電量、可用率、工單、成本與發電收入",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/reports-01.png"
+ },
+ {
+  "id": "reports-02",
+  "chapter": "reports",
+  "title": "成本模型",
+  "sub": "ECN 運維成本模型：情境、LCOE、蒙地卡羅 20 年模擬；故障率可以用本風場的維修紀錄回饋",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/reports-02.png"
+ },
+ {
+  "id": "history-01",
+  "chapter": "history",
+  "title": "歷史資料",
+  "sub": "選機組與時間範圍，看 WT004 剛才那次跳機前後的訊號；可以匯出 CSV",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/history-01.png"
+ },
+ {
+  "id": "history-02",
+  "chapter": "history",
+  "title": "匯出 CSV",
+  "sub": "帶登入憑證下載（正式模式下直接開網址會被擋）",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/history-02.png"
+ },
+ {
+  "id": "scenario-01",
+  "chapter": "scenario",
+  "title": "情境模擬：設定一個附標準答案的題目",
+  "sub": "風況、時長、解析度與故障排程；生成的資料集可以匯出盲測版資料包給外部的 RAG 維修助理",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/scenario-01.png"
+ },
+ {
+  "id": "scenario-02",
+  "chapter": "scenario",
+  "title": "生成情境",
+  "sub": "批次在背景執行緒產生；期間即時風場暫停、結束後接著跑",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/scenario-02.png"
+ },
+ {
+  "id": "scenario_view-01",
+  "chapter": "scenario_view",
+  "title": "觀察生成的情境",
+  "sub": "趨勢圖上標出故障注入的時刻；標準答案與盲測版資料包由主管用 API 或 tools/export_scenario_pack.py 匯出",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/scenario_view-01.png"
+ },
+ {
+  "id": "wrap-01",
+  "chapter": "wrap",
+  "title": "回到風場總覽",
+  "sub": "風場持續運轉：資料循環保存、重啟後接著跑、對外 API 同步提供給外部的 RAG 運維助理",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/wrap-01.png"
+ },
+ {
+  "id": "mobile-01",
+  "chapter": "mobile",
+  "title": "手機：現場工程師查警報",
+  "sub": "員工帳號在手機尺寸的畫面登入，從選單進「現場查詢」，用事件碼 229 查手冊的原因與處置",
+  "status": "pass",
+  "note": "",
+  "shot": "shots/mobile-01.png"
+ }
+]

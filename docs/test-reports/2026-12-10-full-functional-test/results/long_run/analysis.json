@@ -1,0 +1,2432 @@
+{
+ "readings": {
+  "WT001": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT002": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT003": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT004": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT005": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT006": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT007": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT008": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT009": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT010": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT011": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT012": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT013": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  },
+  "WT014": {
+   "n": 79986,
+   "first": "2026-12-02T06:05:51.000000+00:00",
+   "last": "2026-12-11T12:16:40.000000+00:00",
+   "intervals": {
+    "10": 79984,
+    "9": 1
+   },
+   "dup_ts": 0,
+   "backwards": 0,
+   "gaps_over_10s": []
+  }
+ },
+ "relay_tags": {
+  "WT001": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 336.70001220703125
+  },
+  "WT002": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 336.1000061035156
+  },
+  "WT003": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 339.5
+  },
+  "WT004": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 342.3999938964844
+  },
+  "WT005": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 339.29998779296875
+  },
+  "WT006": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 335.3999938964844
+  },
+  "WT007": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 333.6000061035156
+  },
+  "WT008": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 337.8999938964844
+  },
+  "WT009": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 327.8999938964844
+  },
+  "WT010": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 329.3999938964844
+  },
+  "WT011": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 328.5
+  },
+  "WT012": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 317.1000061035156
+  },
+  "WT013": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 337.79998779296875
+  },
+  "WT014": {
+   "max_51_travel": 0.0,
+   "51_picked": 0,
+   "27_operated_rows": 2,
+   "81_operated_rows": 1,
+   "59_operated_rows": 0,
+   "trip_count_last": 4.0,
+   "max_current_A": 334.20001220703125
+  }
+ },
+ "plc_kinds": {
+  "trip": 185,
+  "trip_cleared": 182,
+  "alarm_raised": 16,
+  "operator_reset": 24,
+  "alarm_cleared": 16
+ },
+ "trip_codes": {
+  "482": 35,
+  "21": 69,
+  "351": 14,
+  "489": 13,
+  "244": 4,
+  "439": 15,
+  "440": 6,
+  "231": 1,
+  "233": 5,
+  "223": 22,
+  "29": 1
+ },
+ "alarm_codes": {
+  "39": 8,
+  "264": 3,
+  "422": 1,
+  "432": 1,
+  "417": 1,
+  "423": 2
+ },
+ "event_sources": {
+  "simulator/state": 1986,
+  "simulator/fault_lifecycle": 63,
+  "workflow/maintenance": 248,
+  "simulator/operator": 86,
+  "plc/fault": 423,
+  "simulator/grid": 48,
+  "simulator/fault": 71
+ },
+ "state_changes": 2174,
+ "flapping_turbines": [
+  [
+   "WT001",
+   "2026-12-05T06:01:02+00:00"
+  ],
+  [
+   "WT004",
+   "2026-12-03T22:38:23+00:00"
+  ],
+  [
+   "WT011",
+   "2026-12-03T22:36:56+00:00"
+  ],
+  [
+   "WT012",
+   "2026-12-03T22:37:59+00:00"
+  ],
+  [
+   "WT002",
+   "2026-12-03T21:29:03+00:00"
+  ],
+  [
+   "WT005",
+   "2026-12-03T22:37:58+00:00"
+  ],
+  [
+   "WT007",
+   "2026-12-05T21:30:15+00:00"
+  ],
+  [
+   "WT013",
+   "2026-12-03T22:37:53+00:00"
+  ],
+  [
+   "WT003",
+   "2026-12-03T22:38:00+00:00"
+  ],
+  [
+   "WT006",
+   "2026-12-03T22:33:49+00:00"
+  ],
+  [
+   "WT010",
+   "2026-12-02T11:04:16+00:00"
+  ],
+  [
+   "WT014",
+   "2026-12-08T19:34:44+00:00"
+  ]
+ ],
+ "duplicate_events": 0,
+ "farm_event_list": [
+  {
+   "kind": "grid_voltage_dip",
+   "start": "2026-12-03T08:19:49.000000+00:00",
+   "duration_s": 12.432021,
+   "magnitude": 0.0,
+   "turbines": 14
+  },
+  {
+   "kind": "grid_frequency_excursion",
+   "start": "2026-12-04T22:44:49.000000+00:00",
+   "duration_s": 19.981688,
+   "magnitude": 0.0,
+   "turbines": 14
+  },
+  {
+   "kind": "grid_voltage_dip",
+   "start": "2026-12-05T01:15:49.000000+00:00",
+   "duration_s": 6.330528,
+   "magnitude": 0.0,
+   "turbines": 14
+  },
+  {
+   "kind": "rapid_wind_direction_change",
+   "start": "2026-12-08T21:05:49.000000+00:00",
+   "duration_s": 952.492715,
+   "magnitude": 0.0,
+   "turbines": 14
+  },
+  {
+   "kind": "rapid_wind_direction_change",
+   "start": "2026-12-09T21:16:49.000000+00:00",
+   "duration_s": 996.309333,
+   "magnitude": 0.0,
+   "turbines": 14
+  },
+  {
+   "kind": "grid_voltage_dip",
+   "start": "2026-12-11T06:10:49.000000+00:00",
+   "duration_s": 12.073485,
+   "magnitude": 0.0,
+   "turbines": 14
+  }
+ ],
+ "farm_events_seen": 6,
+ "farm_event_records": {
+  "grid_voltage_dip": 42,
+  "grid_frequency_excursion": 14,
+  "rapid_wind_direction_change": 28
+ },
+ "grid_events": [
+  {
+   "kind": "grid_voltage_dip",
+   "start": "2026-12-03T08:19:49.000000+00:00",
+   "duration_s": 12.4,
+   "magnitude": 0.0,
+   "turbines": {
+    "WT001": {
+     "state": 6,
+     "power": 606,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT002": {
+     "state": 1,
+     "power": -34,
+     "trip": []
+    },
+    "WT003": {
+     "state": 6,
+     "power": 518,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT004": {
+     "state": 6,
+     "power": 463,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT005": {
+     "state": 6,
+     "power": 343,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT006": {
+     "state": 6,
+     "power": 465,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT007": {
+     "state": 6,
+     "power": 605,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT008": {
+     "state": 6,
+     "power": 595,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT009": {
+     "state": 6,
+     "power": 417,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT010": {
+     "state": 6,
+     "power": 366,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT011": {
+     "state": 6,
+     "power": 466,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT012": {
+     "state": 6,
+     "power": 570,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT013": {
+     "state": 6,
+     "power": 427,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT014": {
+     "state": 6,
+     "power": 441,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    }
+   }
+  },
+  {
+   "kind": "grid_frequency_excursion",
+   "start": "2026-12-04T22:44:49.000000+00:00",
+   "duration_s": 20.0,
+   "magnitude": 0.0,
+   "turbines": {
+    "WT001": {
+     "state": 6,
+     "power": 740,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    },
+    "WT002": {
+     "state": 6,
+     "power": 1105,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    },
+    "WT003": {
+     "state": 6,
+     "power": 1026,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    },
+    "WT004": {
+     "state": 6,
+     "power": 729,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    },
+    "WT005": {
+     "state": 1,
+     "power": -1,
+     "trip": []
+    },
+    "WT006": {
+     "state": 6,
+     "power": 686,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    },
+    "WT007": {
+     "state": 6,
+     "power": 744,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    },
+    "WT008": {
+     "state": 6,
+     "power": 1002,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    },
+    "WT009": {
+     "state": 6,
+     "power": 833,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    },
+    "WT010": {
+     "state": 6,
+     "power": 513,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    },
+    "WT011": {
+     "state": 6,
+     "power": 1053,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    },
+    "WT012": {
+     "state": 6,
+     "power": 1048,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    },
+    "WT013": {
+     "state": 6,
+     "power": 932,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    },
+    "WT014": {
+     "state": 6,
+     "power": 688,
+     "trip": [
+      489,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.4
+    }
+   }
+  },
+  {
+   "kind": "grid_voltage_dip",
+   "start": "2026-12-05T01:15:49.000000+00:00",
+   "duration_s": 6.3,
+   "magnitude": 0.0,
+   "turbines": {
+    "WT001": {
+     "state": 1,
+     "power": 31,
+     "trip": []
+    },
+    "WT002": {
+     "state": 1,
+     "power": -24,
+     "trip": []
+    },
+    "WT003": {
+     "state": 6,
+     "power": 997,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.6
+    },
+    "WT004": {
+     "state": 6,
+     "power": 1230,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.6
+    },
+    "WT005": {
+     "state": 6,
+     "power": 901,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.6
+    },
+    "WT006": {
+     "state": 6,
+     "power": 821,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.6
+    },
+    "WT007": {
+     "state": 6,
+     "power": 1211,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.6
+    },
+    "WT008": {
+     "state": 6,
+     "power": 1392,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.6
+    },
+    "WT009": {
+     "state": 6,
+     "power": 1071,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.6
+    },
+    "WT010": {
+     "state": 6,
+     "power": 852,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.6
+    },
+    "WT011": {
+     "state": 6,
+     "power": 1175,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.6
+    },
+    "WT012": {
+     "state": 6,
+     "power": 1055,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.6
+    },
+    "WT013": {
+     "state": 6,
+     "power": 1346,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.6
+    },
+    "WT014": {
+     "state": 6,
+     "power": 691,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.6
+    }
+   }
+  },
+  {
+   "kind": "grid_voltage_dip",
+   "start": "2026-12-11T06:10:49.000000+00:00",
+   "duration_s": 12.1,
+   "magnitude": 0.0,
+   "turbines": {
+    "WT001": {
+     "state": 6,
+     "power": 574,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT002": {
+     "state": 1,
+     "power": -24,
+     "trip": []
+    },
+    "WT003": {
+     "state": 1,
+     "power": 2,
+     "trip": []
+    },
+    "WT004": {
+     "state": 6,
+     "power": 640,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT005": {
+     "state": 6,
+     "power": 530,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT006": {
+     "state": 6,
+     "power": 621,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT007": {
+     "state": 6,
+     "power": 641,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT008": {
+     "state": 6,
+     "power": 713,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT009": {
+     "state": 6,
+     "power": 393,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT010": {
+     "state": 6,
+     "power": 231,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT011": {
+     "state": 1,
+     "power": -6,
+     "trip": []
+    },
+    "WT012": {
+     "state": 1,
+     "power": 27,
+     "trip": []
+    },
+    "WT013": {
+     "state": 6,
+     "power": 560,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    },
+    "WT014": {
+     "state": 6,
+     "power": 615,
+     "trip": [
+      482,
+      21
+     ],
+     "delay_s": 2.0,
+     "back_to_production_min": 0.5
+    }
+   }
+  }
+ ],
+ "grid_trips_outside_events": [],
+ "grid_trips_while_not_connected": [],
+ "fault_records": [
+  {
+   "turbine_id": "WT004",
+   "scenario_id": "nacelle_cooling_failure",
+   "origin": "generator",
+   "onset_ts": "2026-12-02T06:09:50.000000+00:00",
+   "trip_ts": null,
+   "trip_code": null,
+   "cleared_ts": "2026-12-04T21:11:10.000000+00:00",
+   "cleared_by": "work_order:WO-DEFAU-202612-018"
+  },
+  {
+   "turbine_id": "WT002",
+   "scenario_id": "generator_overspeed",
+   "origin": "generator",
+   "onset_ts": "2026-12-03T19:08:50.000000+00:00",
+   "trip_ts": "2026-12-03T21:29:03.000000+00:00",
+   "trip_code": 351,
+   "cleared_ts": "2026-12-04T20:07:10.000000+00:00",
+   "cleared_by": "work_order:WO-DEFAU-202612-017"
+  },
+  {
+   "turbine_id": "WT009",
+   "scenario_id": "transformer_overheat",
+   "origin": "generator",
+   "onset_ts": "2026-12-03T21:21:50.000000+00:00",
+   "trip_ts": null,
+   "trip_code": null,
+   "cleared_ts": "2026-12-07T00:22:10.000000+00:00",
+   "cleared_by": "work_order:WO-DEFAU-202612-041"
+  },
+  {
+   "turbine_id": "WT003",
+   "scenario_id": "converter_cooling_pump_wear",
+   "origin": "generator",
+   "onset_ts": "2026-12-04T13:57:50.000000+00:00",
+   "trip_ts": null,
+   "trip_code": null,
+   "cleared_ts": "2026-12-04T17:11:10.000000+00:00",
+   "cleared_by": "work_order:WO-DEFAU-202612-016"
+  },
+  {
+   "turbine_id": "WT014",
+   "scenario_id": "stator_temp_sensor_drift",
+   "origin": "generator",
+   "onset_ts": "2026-12-05T00:23:50.000000+00:00",
+   "trip_ts": "2026-12-05T01:37:26.000000+00:00",
+   "trip_code": 244,
+   "cleared_ts": "2026-12-06T16:45:10.000000+00:00",
+   "cleared_by": "work_order:WO-DEFAU-202612-038"
+  },
+  {
+   "turbine_id": "WT012",
+   "scenario_id": "converter_cooling_fault",
+   "origin": "generator",
+   "onset_ts": "2026-12-05T01:43:50.000000+00:00",
+   "trip_ts": "2026-12-05T10:32:29.000000+00:00",
+   "trip_code": 21,
+   "cleared_ts": "2026-12-06T12:45:10.000000+00:00",
+   "cleared_by": "work_order:WO-DEFAU-202612-037"
+  },
+  {
+   "turbine_id": "WT001",
+   "scenario_id": "generator_overspeed",
+   "origin": "generator",
+   "onset_ts": "2026-12-05T05:12:50.000000+00:00",
+   "trip_ts": "2026-12-05T06:01:02.000000+00:00",
+   "trip_code": 351,
+   "cleared_ts": "2026-12-06T08:45:10.000000+00:00",
+   "cleared_by": "work_order:WO-DEFAU-202612-034"
+  },
+  {
+   "turbine_id": "WT001",
+   "scenario_id": "cooling_water_deionizer_exhausted",
+   "origin": "generator",
+   "onset_ts": "2026-12-07T19:35:50.000000+00:00",
+   "trip_ts": "2026-12-08T04:21:57.000000+00:00",
+   "trip_code": 21,
+   "cleared_ts": "2026-12-08T10:22:20.000000+00:00",
+   "cleared_by": "work_order:WO-DEFAU-202612-050"
+  },
+  {
+   "turbine_id": "WT012",
+   "scenario_id": "pitch_imbalance",
+   "origin": "generator",
+   "onset_ts": "2026-12-08T00:26:50.000000+00:00",
+   "trip_ts": null,
+   "trip_code": null,
+   "cleared_ts": "2026-12-08T12:52:20.000000+00:00",
+   "cleared_by": "work_order:WO-DEFAU-202612-051"
+  },
+  {
+   "turbine_id": "WT009",
+   "scenario_id": "wind_vane1_stuck",
+   "origin": "generator",
+   "onset_ts": "2026-12-08T09:59:50.000000+00:00",
+   "trip_ts": "2026-12-08T15:51:58.000000+00:00",
+   "trip_code": 231,
+   "cleared_ts": "2026-12-08T21:52:20.000000+00:00",
+   "cleared_by": "work_order:WO-DEFAU-202612-053"
+  },
+  {
+   "turbine_id": "WT007",
+   "scenario_id": "cooling_water_deionizer_exhausted",
+   "origin": "generator",
+   "onset_ts": "2026-12-08T23:09:50.000000+00:00",
+   "trip_ts": "2026-12-09T01:51:10.000000+00:00",
+   "trip_code": 21,
+   "cleared_ts": "2026-12-10T09:52:20.000000+00:00",
+   "cleared_by": "work_order:WO-DEFAU-202612-071"
+  },
+  {
+   "turbine_id": "WT011",
+   "scenario_id": "yaw_sensor_drift",
+   "origin": "generator",
+   "onset_ts": "2026-12-10T03:02:50.000000+00:00",
+   "trip_ts": "2026-12-10T04:14:43.000000+00:00",
+   "trip_code": 233,
+   "cleared_ts": "2026-12-11T12:09:50.000000+00:00",
+   "cleared_by": "work_order:WO-DEFAU-202612-084"
+  },
+  {
+   "turbine_id": "WT013",
+   "scenario_id": "rotor_speed_sensor_fault",
+   "origin": "generator",
+   "onset_ts": "2026-12-11T08:37:50.000000+00:00",
+   "trip_ts": "2026-12-11T09:46:46.000000+00:00",
+   "trip_code": 29,
+   "cleared_ts": null,
+   "cleared_by": null
+  }
+ ],
+ "work_orders_created_backwards": [],
+ "work_orders": {
+  "n": 96,
+  "by_type": {
+   "inspection": 18,
+   "corrective": 78
+  },
+  "by_status": {
+   "closed": 84,
+   "in_progress": 2,
+   "draft": 10
+  },
+  "by_code": {
+   "null": 20,
+   "482": 24,
+   "351": 2,
+   "489": 13,
+   "21": 14,
+   "231": 1,
+   "223": 21,
+   "233": 1
+  }
+ },
+ "work_order_list": [
+  {
+   "business_key": "WO-DEFAU-202612-001",
+   "turbine_id": "WT001",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-02 18:10:20.000000",
+   "started_at": "2026-12-02 20:11:00.000000",
+   "finished_at": "2026-12-03 00:11:00.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-002",
+   "turbine_id": "WT002",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-03 06:10:20.000000",
+   "started_at": "2026-12-03 08:11:00.000000",
+   "finished_at": "2026-12-03 12:11:00.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-003",
+   "turbine_id": "WT001",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-03 10:20:00.000000",
+   "finished_at": "2026-12-03 14:20:00.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-004",
+   "turbine_id": "WT003",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-03 12:11:00.000000",
+   "finished_at": "2026-12-03 16:11:00.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-005",
+   "turbine_id": "WT004",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-03 14:20:00.000000",
+   "finished_at": "2026-12-03 18:20:00.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-006",
+   "turbine_id": "WT005",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-03 16:11:00.000000",
+   "finished_at": "2026-12-03 20:11:00.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-007",
+   "turbine_id": "WT006",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-03 18:20:00.000000",
+   "finished_at": "2026-12-03 22:20:00.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-008",
+   "turbine_id": "WT007",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-03 21:11:00.000000",
+   "finished_at": "2026-12-04 01:11:00.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-009",
+   "turbine_id": "WT008",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-03 22:20:00.000000",
+   "finished_at": "2026-12-04 02:20:00.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-010",
+   "turbine_id": "WT009",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-04 01:11:00.000000",
+   "finished_at": "2026-12-04 05:11:00.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-011",
+   "turbine_id": "WT010",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-04 02:20:00.000000",
+   "finished_at": "2026-12-04 06:20:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-012",
+   "turbine_id": "WT011",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-04 05:11:00.000000",
+   "finished_at": "2026-12-04 09:11:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-013",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-04 08:07:10.000000",
+   "finished_at": "2026-12-04 12:07:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-014",
+   "turbine_id": "WT013",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-04 09:11:10.000000",
+   "finished_at": "2026-12-04 13:11:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-015",
+   "turbine_id": "WT014",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-03 08:19:51.000000",
+   "started_at": "2026-12-04 12:07:10.000000",
+   "finished_at": "2026-12-04 16:07:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-016",
+   "turbine_id": "WT003",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-03 18:10:20.000000",
+   "started_at": "2026-12-04 13:11:10.000000",
+   "finished_at": "2026-12-04 17:11:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-017",
+   "turbine_id": "WT002",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "351",
+   "created_at": "2026-12-03 21:29:03.000000",
+   "started_at": "2026-12-04 16:07:10.000000",
+   "finished_at": "2026-12-04 20:07:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-018",
+   "turbine_id": "WT004",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-04 06:22:10.000000",
+   "started_at": "2026-12-04 17:11:10.000000",
+   "finished_at": "2026-12-04 21:11:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-019",
+   "turbine_id": "WT005",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-04 18:22:10.000000",
+   "started_at": "2026-12-04 20:22:10.000000",
+   "finished_at": "2026-12-05 00:22:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-020",
+   "turbine_id": "WT001",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-05 00:45:10.000000",
+   "finished_at": "2026-12-05 04:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-021",
+   "turbine_id": "WT002",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-05 00:45:10.000000",
+   "finished_at": "2026-12-05 04:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-022",
+   "turbine_id": "WT003",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-05 04:45:10.000000",
+   "finished_at": "2026-12-05 08:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-023",
+   "turbine_id": "WT004",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-05 04:45:10.000000",
+   "finished_at": "2026-12-05 08:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-024",
+   "turbine_id": "WT006",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-05 08:45:10.000000",
+   "finished_at": "2026-12-05 12:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-025",
+   "turbine_id": "WT007",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-05 08:45:10.000000",
+   "finished_at": "2026-12-05 12:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-026",
+   "turbine_id": "WT008",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-05 12:45:10.000000",
+   "finished_at": "2026-12-05 16:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-027",
+   "turbine_id": "WT009",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-05 12:45:10.000000",
+   "finished_at": "2026-12-05 16:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-028",
+   "turbine_id": "WT010",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-05 16:45:10.000000",
+   "finished_at": "2026-12-05 20:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-029",
+   "turbine_id": "WT011",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-05 16:45:10.000000",
+   "finished_at": "2026-12-05 20:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-030",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-05 20:45:10.000000",
+   "finished_at": "2026-12-06 00:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-031",
+   "turbine_id": "WT013",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-05 20:45:10.000000",
+   "finished_at": "2026-12-06 00:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-032",
+   "turbine_id": "WT014",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "489",
+   "created_at": "2026-12-04 22:44:51.000000",
+   "started_at": "2026-12-06 00:45:10.000000",
+   "finished_at": "2026-12-06 04:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-033",
+   "turbine_id": "WT005",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-05 01:15:51.000000",
+   "started_at": "2026-12-06 00:45:10.000000",
+   "finished_at": "2026-12-06 04:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-034",
+   "turbine_id": "WT001",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "351",
+   "created_at": "2026-12-05 06:01:02.000000",
+   "started_at": "2026-12-06 04:45:10.000000",
+   "finished_at": "2026-12-06 08:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-035",
+   "turbine_id": "WT006",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-05 06:22:10.000000",
+   "started_at": "2026-12-06 04:45:10.000000",
+   "finished_at": "2026-12-06 08:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-036",
+   "turbine_id": "WT007",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-05 18:22:10.000000",
+   "started_at": "2026-12-06 08:45:10.000000",
+   "finished_at": "2026-12-06 12:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-037",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-06 00:45:28.000000",
+   "started_at": "2026-12-06 08:45:10.000000",
+   "finished_at": "2026-12-06 12:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-038",
+   "turbine_id": "WT014",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-06 04:47:10.000000",
+   "started_at": "2026-12-06 12:45:10.000000",
+   "finished_at": "2026-12-06 16:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-039",
+   "turbine_id": "WT008",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-06 06:22:10.000000",
+   "started_at": "2026-12-06 12:45:10.000000",
+   "finished_at": "2026-12-06 16:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-040",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-06 12:45:28.000000",
+   "started_at": "2026-12-06 16:45:10.000000",
+   "finished_at": "2026-12-06 20:45:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-041",
+   "turbine_id": "WT009",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-06 18:22:10.000000",
+   "started_at": "2026-12-06 20:22:10.000000",
+   "finished_at": "2026-12-07 00:22:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-042",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-06 20:45:31.000000",
+   "started_at": "2026-12-06 22:46:10.000000",
+   "finished_at": "2026-12-07 02:46:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-043",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-07 02:46:28.000000",
+   "started_at": "2026-12-07 04:47:10.000000",
+   "finished_at": "2026-12-07 08:47:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-044",
+   "turbine_id": "WT010",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-07 06:24:20.000000",
+   "started_at": "2026-12-07 08:24:20.000000",
+   "finished_at": "2026-12-07 12:24:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-045",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-07 08:47:42.000000",
+   "started_at": "2026-12-07 10:48:20.000000",
+   "finished_at": "2026-12-07 14:48:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-046",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-07 14:48:44.000000",
+   "started_at": "2026-12-07 16:49:20.000000",
+   "finished_at": "2026-12-07 20:49:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-047",
+   "turbine_id": "WT011",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-07 18:24:20.000000",
+   "started_at": "2026-12-07 20:24:20.000000",
+   "finished_at": "2026-12-08 00:24:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-048",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-07 20:49:46.000000",
+   "started_at": "2026-12-07 22:50:20.000000",
+   "finished_at": "2026-12-08 02:50:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-049",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-08 02:50:39.000000",
+   "started_at": "2026-12-08 04:51:20.000000",
+   "finished_at": "2026-12-08 08:51:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-050",
+   "turbine_id": "WT001",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-08 04:21:57.000000",
+   "started_at": "2026-12-08 06:22:20.000000",
+   "finished_at": "2026-12-08 10:22:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-051",
+   "turbine_id": "WT012",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-08 06:24:20.000000",
+   "started_at": "2026-12-08 08:52:20.000000",
+   "finished_at": "2026-12-08 12:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-052",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-08 08:51:47.000000",
+   "started_at": "2026-12-08 12:53:20.000000",
+   "finished_at": "2026-12-08 16:53:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-053",
+   "turbine_id": "WT009",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "231",
+   "created_at": "2026-12-08 15:51:58.000000",
+   "started_at": "2026-12-08 17:52:20.000000",
+   "finished_at": "2026-12-08 21:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-054",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-08 16:53:45.000000",
+   "started_at": "2026-12-08 18:54:20.000000",
+   "finished_at": "2026-12-08 22:54:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-055",
+   "turbine_id": "WT013",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-08 18:24:20.000000",
+   "started_at": "2026-12-08 21:52:20.000000",
+   "finished_at": "2026-12-09 01:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-056",
+   "turbine_id": "WT005",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-08 21:11:08.000000",
+   "started_at": "2026-12-08 23:11:20.000000",
+   "finished_at": "2026-12-09 03:11:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-057",
+   "turbine_id": "WT010",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-08 21:11:23.000000",
+   "started_at": "2026-12-09 01:52:20.000000",
+   "finished_at": "2026-12-09 05:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-058",
+   "turbine_id": "WT001",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-08 21:11:35.000000",
+   "started_at": "2026-12-09 03:11:20.000000",
+   "finished_at": "2026-12-09 07:11:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-059",
+   "turbine_id": "WT011",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-08 21:12:43.000000",
+   "started_at": "2026-12-09 05:52:20.000000",
+   "finished_at": "2026-12-09 09:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-060",
+   "turbine_id": "WT002",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-08 21:12:45.000000",
+   "started_at": "2026-12-09 07:11:20.000000",
+   "finished_at": "2026-12-09 11:11:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-061",
+   "turbine_id": "WT003",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-08 21:12:48.000000",
+   "started_at": "2026-12-09 09:52:20.000000",
+   "finished_at": "2026-12-09 13:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-062",
+   "turbine_id": "WT008",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-08 21:13:01.000000",
+   "started_at": "2026-12-09 11:11:20.000000",
+   "finished_at": "2026-12-09 15:11:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-063",
+   "turbine_id": "WT014",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-08 21:13:03.000000",
+   "started_at": "2026-12-09 13:52:20.000000",
+   "finished_at": "2026-12-09 17:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-064",
+   "turbine_id": "WT007",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-08 21:13:09.000000",
+   "started_at": "2026-12-09 15:11:20.000000",
+   "finished_at": "2026-12-09 19:11:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-065",
+   "turbine_id": "WT004",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-08 21:13:17.000000",
+   "started_at": "2026-12-09 17:52:20.000000",
+   "finished_at": "2026-12-09 21:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-066",
+   "turbine_id": "WT006",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-08 21:13:35.000000",
+   "started_at": "2026-12-09 19:11:20.000000",
+   "finished_at": "2026-12-09 23:11:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-067",
+   "turbine_id": "WT013",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-08 21:13:56.000000",
+   "started_at": "2026-12-09 21:52:20.000000",
+   "finished_at": "2026-12-10 01:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-068",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-08 22:54:39.000000",
+   "started_at": "2026-12-09 23:11:20.000000",
+   "finished_at": "2026-12-10 03:11:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-069",
+   "turbine_id": "WT014",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-09 06:24:20.000000",
+   "started_at": "2026-12-10 01:52:20.000000",
+   "finished_at": "2026-12-10 05:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-070",
+   "turbine_id": "WT001",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-09 18:24:20.000000",
+   "started_at": "2026-12-10 03:11:20.000000",
+   "finished_at": "2026-12-10 07:11:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-071",
+   "turbine_id": "WT007",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-09 19:19:20.000000",
+   "started_at": "2026-12-10 05:52:20.000000",
+   "finished_at": "2026-12-10 09:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-072",
+   "turbine_id": "WT003",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-09 21:21:40.000000",
+   "started_at": "2026-12-10 07:11:20.000000",
+   "finished_at": "2026-12-10 11:11:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-073",
+   "turbine_id": "WT010",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-09 21:21:47.000000",
+   "started_at": "2026-12-10 09:52:20.000000",
+   "finished_at": "2026-12-10 13:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-074",
+   "turbine_id": "WT001",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-09 21:21:54.000000",
+   "started_at": "2026-12-10 11:11:20.000000",
+   "finished_at": "2026-12-10 15:11:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-075",
+   "turbine_id": "WT009",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-09 21:21:59.000000",
+   "started_at": "2026-12-10 13:52:20.000000",
+   "finished_at": "2026-12-10 17:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-076",
+   "turbine_id": "WT011",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-09 21:22:23.000000",
+   "started_at": "2026-12-10 15:11:20.000000",
+   "finished_at": "2026-12-10 19:11:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-077",
+   "turbine_id": "WT002",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-09 21:25:21.000000",
+   "started_at": "2026-12-10 17:52:20.000000",
+   "finished_at": "2026-12-10 21:52:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-078",
+   "turbine_id": "WT008",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-09 21:25:25.000000",
+   "started_at": "2026-12-10 19:11:20.000000",
+   "finished_at": "2026-12-10 23:11:20.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-079",
+   "turbine_id": "WT014",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-09 21:25:36.000000",
+   "started_at": "2026-12-10 21:52:20.000000",
+   "finished_at": "2026-12-11 01:53:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-080",
+   "turbine_id": "WT005",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "223",
+   "created_at": "2026-12-09 21:26:43.000000",
+   "started_at": "2026-12-10 23:11:20.000000",
+   "finished_at": "2026-12-11 03:12:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-081",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-10 03:11:38.000000",
+   "started_at": "2026-12-11 02:07:10.000000",
+   "finished_at": "2026-12-11 06:07:10.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-082",
+   "turbine_id": "WT002",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-10 06:24:20.000000",
+   "started_at": "2026-12-11 03:12:10.000000",
+   "finished_at": "2026-12-11 07:12:50.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-083",
+   "turbine_id": "WT003",
+   "type": "inspection",
+   "status": "closed",
+   "source_alarm_code": null,
+   "created_at": "2026-12-10 18:24:20.000000",
+   "started_at": "2026-12-11 06:07:10.000000",
+   "finished_at": "2026-12-11 10:07:50.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-084",
+   "turbine_id": "WT011",
+   "type": "corrective",
+   "status": "closed",
+   "source_alarm_code": "233",
+   "created_at": "2026-12-10 19:12:21.000000",
+   "started_at": "2026-12-11 08:09:50.000000",
+   "finished_at": "2026-12-11 12:09:50.000000"
+  },
+  {
+   "business_key": "WO-DEFAU-202612-085",
+   "turbine_id": "WT012",
+   "type": "corrective",
+   "status": "in_progress",
+   "source_alarm_code": "21",
+   "created_at": "2026-12-11 06:07:33.000000",
+   "started_at": "2026-12-11 10:07:50.000000",
+   "finished_at": null
+  },
+  {
+   "business_key": "WO-DEFAU-202612-086",
+   "turbine_id": "WT001",
+   "type": "corrective",
+   "status": "in_progress",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-11 06:10:51.000000",
+   "started_at": "2026-12-11 12:09:50.000000",
+   "finished_at": null
+  },
+  {
+   "business_key": "WO-DEFAU-202612-087",
+   "turbine_id": "WT004",
+   "type": "corrective",
+   "status": "draft",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-11 06:10:51.000000",
+   "started_at": null,
+   "finished_at": null
+  },
+  {
+   "business_key": "WO-DEFAU-202612-088",
+   "turbine_id": "WT005",
+   "type": "corrective",
+   "status": "draft",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-11 06:10:51.000000",
+   "started_at": null,
+   "finished_at": null
+  },
+  {
+   "business_key": "WO-DEFAU-202612-089",
+   "turbine_id": "WT006",
+   "type": "corrective",
+   "status": "draft",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-11 06:10:51.000000",
+   "started_at": null,
+   "finished_at": null
+  },
+  {
+   "business_key": "WO-DEFAU-202612-090",
+   "turbine_id": "WT007",
+   "type": "corrective",
+   "status": "draft",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-11 06:10:51.000000",
+   "started_at": null,
+   "finished_at": null
+  },
+  {
+   "business_key": "WO-DEFAU-202612-091",
+   "turbine_id": "WT008",
+   "type": "corrective",
+   "status": "draft",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-11 06:10:51.000000",
+   "started_at": null,
+   "finished_at": null
+  },
+  {
+   "business_key": "WO-DEFAU-202612-092",
+   "turbine_id": "WT009",
+   "type": "corrective",
+   "status": "draft",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-11 06:10:51.000000",
+   "started_at": null,
+   "finished_at": null
+  },
+  {
+   "business_key": "WO-DEFAU-202612-093",
+   "turbine_id": "WT010",
+   "type": "corrective",
+   "status": "draft",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-11 06:10:51.000000",
+   "started_at": null,
+   "finished_at": null
+  },
+  {
+   "business_key": "WO-DEFAU-202612-094",
+   "turbine_id": "WT013",
+   "type": "corrective",
+   "status": "draft",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-11 06:10:51.000000",
+   "started_at": null,
+   "finished_at": null
+  },
+  {
+   "business_key": "WO-DEFAU-202612-095",
+   "turbine_id": "WT014",
+   "type": "corrective",
+   "status": "draft",
+   "source_alarm_code": "482",
+   "created_at": "2026-12-11 06:10:51.000000",
+   "started_at": null,
+   "finished_at": null
+  },
+  {
+   "business_key": "WO-DEFAU-202612-096",
+   "turbine_id": "WT004",
+   "type": "inspection",
+   "status": "draft",
+   "source_alarm_code": null,
+   "created_at": "2026-12-11 06:24:50.000000",
+   "started_at": null,
+   "finished_at": null
+  }
+ ],
+ "briefings": {
+  "routine_inspection": 18,
+  "fault_dispatch": 78
+ },
+ "availability": {
+  "time": 0.8254,
+  "energy": 0.823,
+  "planned_h": 72.0,
+  "unplanned_h": 471.1,
+  "energy_mwh": 1772.2
+ },
+ "unplanned_by_turbine_h": {
+  "WT012": 141.7,
+  "WT001": 48.4,
+  "WT014": 45.8,
+  "WT011": 43.9,
+  "WT007": 38.2,
+  "WT002": 32.6
+ },
+ "archive_days": [
+  "2026-12-02.parquet",
+  "2026-12-03.parquet",
+  "2026-12-04.parquet",
+  "2026-12-05.parquet",
+  "2026-12-06.parquet",
+  "2026-12-07.parquet",
+  "2026-12-08.parquet",
+  "2026-12-09.parquet",
+  "2026-12-10.parquet"
+ ],
+ "aggregates": {
+  "turbine_data_1m": [
+   186620,
+   186620,
+   "2026-12-11T12:14:00.000000+00:00"
+  ],
+  "turbine_data_10m": [
+   18662,
+   18662,
+   "2026-12-11T12:00:00.000000+00:00"
+  ]
+ },
+ "logs": {
+  "server_1.log": {
+   "errors": 0,
+   "warnings": 0,
+   "status_5xx": 0
+  },
+  "server_2.log": {
+   "errors": 0,
+   "warnings": 0,
+   "status_5xx": 0
+  },
+  "server_3.log": {
+   "errors": 0,
+   "warnings": 0,
+   "status_5xx": 0
+  },
+  "server_4.log": {
+   "errors": 0,
+   "warnings": 0,
+   "status_5xx": 0
+  },
+  "server_5.log": {
+   "errors": 0,
+   "warnings": 0,
+   "status_5xx": 0
+  },
+  "server_6.log": {
+   "errors": 0,
+   "warnings": 0,
+   "status_5xx": 0
+  }
+ },
+ "rss_mb": {
+  "1": [
+   455,
+   620,
+   743
+  ],
+  "2": [
+   349,
+   594,
+   597
+  ],
+  "3": [
+   296,
+   786,
+   831
+  ],
+  "4": [
+   308,
+   804,
+   864
+  ],
+  "5": [
+   176,
+   417,
+   707
+  ],
+  "6": [
+   195,
+   671,
+   672
+  ]
+ },
+ "db_mb_max": 2512,
+ "wal_mb_max": 87,
+ "wal_mb_last": 7,
+ "archive_mb_last": 142,
+ "assistant": {
+  "events": 2597,
+  "dup": 0,
+  "work_orders": 96,
+  "briefings": 96,
+  "errors": 6,
+  "leaks": [],
+  "compare_until": "2026-12-11T12:10:11.000000Z",
+  "db_events_after_cut": 0,
+  "expected_events": 2597,
+  "missing_vs_db": 0,
+  "extra_vs_db": 0,
+  "missing_samples": [],
+  "work_orders_missing": [],
+  "work_orders_extra": [],
+  "briefings_in_db": 96
+ },
+ "retrip_after_finish": {
+  "WT012": {
+   "n": 14,
+   "with_repair": 2,
+   "first": "2026-12-06T00:45:10.000000+00:00",
+   "last": "2026-12-11T06:07:10.000000+00:00",
+   "work_orders": [
+    "WO-DEFAU-202612-030",
+    "WO-DEFAU-202612-037",
+    "WO-DEFAU-202612-040",
+    "WO-DEFAU-202612-042",
+    "WO-DEFAU-202612-043",
+    "WO-DEFAU-202612-045",
+    "WO-DEFAU-202612-046",
+    "WO-DEFAU-202612-048",
+    "WO-DEFAU-202612-049",
+    "WO-DEFAU-202612-051",
+    "WO-DEFAU-202612-052",
+    "WO-DEFAU-202612-054",
+    "WO-DEFAU-202612-068",
+    "WO-DEFAU-202612-081"
+   ]
+  },
+  "WT011": {
+   "n": 1,
+   "with_repair": 0,
+   "first": "2026-12-10T19:11:20.000000+00:00",
+   "last": "2026-12-10T19:11:20.000000+00:00",
+   "work_orders": [
+    "WO-DEFAU-202612-076"
+   ]
+  }
+ },
+ "work_orders_by_turbine": {
+  "WT012": 16,
+  "WT001": 9,
+  "WT014": 7,
+  "WT002": 6,
+  "WT003": 6,
+  "WT004": 6,
+  "WT005": 6,
+  "WT007": 6,
+  "WT008": 6,
+  "WT009": 6,
+  "WT010": 6,
+  "WT011": 6,
+  "WT006": 5,
+  "WT013": 5
+ },
+ "snapshots": {
+  "n": 116096,
+  "min": "2026-12-04T22:34:53.000000+00:00",
+  "max": "2026-12-11T09:56:46.000000+00:00",
+  "oldest_age_days": 6.57
+ },
+ "hot_store": {
+  "oldest": "2026-12-08T06:29:30.000000+00:00",
+  "age_days": 3.24,
+  "rows": 392056
+ },
+ "farm_settings_keys": [
+  "crew",
+  "crew_state",
+  "farm_events",
+  "fault_generator",
+  "inspection_plan",
+  "inspection_plan_state"
+ ],
+ "time_scale_by_segment": {
+  "1": [
+   1.0
+  ],
+  "2": [
+   1.0
+  ],
+  "3": [
+   1.0
+  ],
+  "4": [
+   1.0,
+   200.0
+  ],
+  "5": [
+   1.0,
+   200.0
+  ],
+  "6": [
+   200.0,
+   1.0
+  ]
+ },
+ "backfill_rate": {
+  "median": 44.0,
+  "min": 38.0,
+  "max": 60.2
+ },
+ "span": {
+  "first": "2026-12-02T06:05:51.000000+00:00",
+  "last": "2026-12-11T12:16:40+00:00",
+  "days": 9.26
+ },
+ "readings_total": 1119804,
+ "wo_table_counts": {
+  "wmom_work_orders": 96,
+  "wmom_day_work_forms": 0,
+  "wmom_inspection_schedules": 14
+ },
+ "quick_check": "ok",
+ "table_mb": {
+  "turbine_data": 1535.3,
+  "turbine_snapshots": 454.6,
+  "turbine_data_1m": 23.4,
+  "idx_turbine_time": 19.8,
+  "idx_1m_bucket": 9.3,
+  "idx_1m_time": 8.0,
+  "idx_snapshots_turbine_time": 5.9,
+  "idx_turbine_data_session": 4.3,
+  "turbine_data_10m": 2.4,
+  "idx_turbine_data_1m_session": 1.8,
+  "idx_turbine_snapshots_session": 1.3,
+  "briefing_cards": 1.3,
+  "idx_10m_bucket": 0.9,
+  "idx_10m_time": 0.8
+ },
+ "table_rows": {
+  "turbine_data": 392056,
+  "turbine_data_1m": 186620,
+  "turbine_data_10m": 18662,
+  "turbine_snapshots": 116096,
+  "sessions": 6,
+  "briefing_cards": 96,
+  "fault_records": 97,
+  "farm_settings": 6,
+  "wind_series": 0,
+  "availability_hourly": 3122,
+  "history_events": 2925,
+  "work_orders": 0,
+  "technicians": 4,
+  "scenario_ground_truth": 0,
+  "replay_runs": 0,
+  "replay_predictions": 0,
+  "wmom_work_orders": 96,
+  "signoff_chains": 0,
+  "wmom_day_work_forms": 0,
+  "warehouses": 0,
+  "material_requests": 0,
+  "wmom_inspection_schedules": 14,
+  "cost_ledger_entries": 96,
+  "work_order_progress_notes": 0,
+  "work_order_event_log": 436,
+  "signoff_steps": 0,
+  "signoff_history": 0,
+  "inventory_items": 0,
+  "material_request_notifications": 0,
+  "inventory_adjustment_log": 0,
+  "material_request_items": 0,
+  "material_returns": 0
+ },
+ "page": {
+  "page_size": 4096,
+  "page_count": 643060,
+  "freelist": 112797
+ },
+ "backup_at_backfill.out": "clock_before=2026-12-10T14:38:17.000000+00:00 clock_after=2026-12-10T14:40:20.000000+00:00 rc=0 seconds=9.2\n已備份 4 個資料庫、複製 10 個檔案（已有、跳過 0 個歸檔日檔）→ /tmp/claude-0/s/495216176644/scratchpad/lr2/backup_at_backfill\n  DB    data/farms/default_z72_2mw/wind_farm.db\n  DB    data/farms.db\n  DB    data/wind_farm_data.db\n  DB    data/wmom_auth.db\n\n--- stderr ---\n",
+ "phases": [
+  "2026-12-10T06:05:52 segment 1 up pid=557 in 11s clock=2026-12-02T06:10:00.000000+00:00 backfill_active=True time_scale=1.0 (fresh)",
+  "2026-12-10T06:05:53 t0 (backfill start) = 2026-12-02T06:05:50.000000+00:00; settings applied: {\"fault-generator\": {\"enabled\": true, \"mean_days_between_faults\": 10.0, \"scenario_weights\": {}, \"turbine_weights\": {}, \"wear_gain\": 4.0, \"min_hours_to_full\": 0.5, \"max_hours_to_full\": 24.0, \"max_active_per_turbine\": 1, \"seed\": 20261126, \"fatigue_reference\": 0.1, \"fouling_reference\": 0.02}, \"crew\": {\"enabled\": true, \"response_minutes\": 120.0, \"repair_minutes\": 240.0, \"inspection_minutes\": 240.0, \"crews\": 2, \"close_after_finish\": true}, \"inspection-plan\": {\"enabled\": true, \"interval_days\": 7}, \"farm-events\": {\"enabled\": true, \"seed\": 20261127, \"kinds\": {\"grid_frequency_excursion\": {\"mean_days_between\": 10.0, \"magnitude_min\": 0.8, \"magnitude_max\": 2.0, \"duration_min_s\": 10.0, \"duration_max_s\": 60.0}, \"grid_voltage_dip\": {\"mean_days_between\": 5.0, \"magnitude_min\": 0.5, \"magnitude_max\": 0.85, \"duration_min_s\": 2.0, \"duration_max_s\": 30.0}, \"rapid_wind_direction_change\": {\"mean_days_between\": 4.0, \"magnitude_min\": 30.0, \"magnitude_max\": 90.0, \"duration_min_s\": 600.0, \"duration_max_s\": 1800.0}}}}",
+  "2026-12-10T10:52:30+00:00 unplanned stop: session container restarted at ~06:53 real (sim ~36.7 h, during backfill); every process killed, server log has no shutdown; DB quick_check ok; resuming at 10:52 after 4 h down. Remaining phases shortened: 210 SIGTERM, 216 SIGKILL, 222 end",
+  "2026-12-10T10:52:58 segment 2 up pid=441 in 28s clock=2026-12-03T19:14:00.000000+00:00 backfill_active=True time_scale=1.0 (resume after unplanned stop)",
+  "2026-12-10T11:07:48 reached 48.02 h",
+  "2026-12-10T11:07:49 segment 2 stopped with SIGTERM, rc=-15",
+  "2026-12-10T11:07:52 segment 3 up pid=2433 in 3s clock=2026-12-04T06:07:35.000000+00:00 backfill_active=True time_scale=1.0 (after SIGTERM at 48 h)",
+  "2026-12-10T12:46:36 reached 120.06 h",
+  "2026-12-10T12:46:36 segment 3 stopped with SIGKILL, rc=-9",
+  "2026-12-10T12:47:02 segment 4 up pid=7740 in 25s clock=2026-12-07T06:10:30.000000+00:00 backfill_active=True time_scale=1.0 (after SIGKILL at 120 h)",
+  "2026-12-10T14:38:21 backfill finished: {\"active\": false, \"running\": false, \"start\": \"2026-12-02T06:05:50.000000+00:00\", \"finished_at\": \"2026-12-10T14:38:15.000000+00:00\", \"sim_clock\": \"2026-12-10T14:38:21.000000+00:00\", \"behind_s\": null, \"rate\": null, \"eta_s\": null, \"max_days\": 183, \"note\": \"\\u9084\\u539f\\u4e86\\u5b58\\u6a94\\uff1a\\u98a8\\u5834\\u63a5\\u8457\\u4e0a\\u6b21\\u7684\\u72c0\\u614b\\u8dd1\\uff0c\\u6c92\\u6709\\u56de\\u586b\\uff08\\u8981\\u56de\\u586b\\u8acb\\u9078\\u64c7\\u5f9e\\u982d\\u958b\\u59cb\\uff09\"} at 200.54 h",
+  "2026-12-10T14:38:21 time scale 1.0 -> 200 at 200.54 h",
+  "2026-12-10T14:44:40 reached 204.09 h",
+  "2026-12-10T14:44:47 online backup rc=0 in 6.6s at 204.15 h",
+  "2026-12-10T14:55:12 reached 210.01 h",
+  "2026-12-10T14:55:12 segment 4 stopped with SIGTERM, rc=-15",
+  "2026-12-10T14:55:14 segment 5 up pid=10701 in 2s clock=2026-12-11T00:07:01.000000+00:00 backfill_active=False time_scale=1.0 (after SIGTERM at 210 h)",
+  "2026-12-10T15:21:40 NOTE: after the SIGTERM restart at 210 h the time scale came back as 1.0 (not kept across a restart); the harness did not re-apply it, so the farm ran in real time for 26 min (210.0 -> 210.45 h). Operator set time scale 200 again by hand.",
+  "2026-12-10T15:31:00 reached 216.06 h",
+  "2026-12-10T15:31:00 segment 5 stopped with SIGKILL, rc=-9",
+  "2026-12-10T15:31:02 segment 6 up pid=12594 in 2s clock=2026-12-11T05:53:28.000000+00:00 backfill_active=False time_scale=1.0 (after SIGKILL at 216 h)",
+  "2026-12-10T15:31:04 rescale helper: time scale 1.0 -> 200 (after a restart the scale is back to 1 by design)",
+  "2026-12-10T15:41:05 reached 222.00 h",
+  "2026-12-10T15:41:06 time scale 1 at clock 2026-12-11T12:06:10.000000+00:00",
+  "2026-12-10T15:51:06 end clock 2026-12-11T12:16:48.000000+00:00",
+  "2026-12-10T15:51:06 segment 6 stopped with SIGTERM, rc=-15",
+  "2026-12-10T15:51:06 done"
+ ]
+}

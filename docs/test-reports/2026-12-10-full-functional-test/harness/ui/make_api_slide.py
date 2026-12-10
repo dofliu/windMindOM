@@ -21,7 +21,7 @@ ev = call("GET", f"/api/ext/v1/events?turbine_id={TID}&limit=500", key=key); ful
 wo = call("GET", f"/api/ext/v1/work-orders?turbine_id={TID}&limit=100", key=key); full["work_orders"] = wo
 evs = ev.get("events") or ev.get("items") or []
 wos = wo.get("work_orders") or wo.get("items") or []
-last_trip = [e for e in evs if str(e.get("code")) == "229" or "229" in json.dumps(e)][-1:] or evs[-1:]
+last_trip = [e for e in evs if e.get("alarm_code") == 229 and e.get("event_type") == "trip"][-1:] or evs[-1:]
 last_wo = wos[-1:]
 if last_wo:
     try: full["briefing"] = call("GET", f"/api/ext/v1/work-orders/{last_wo[0]['business_key']}/briefing", key=key)

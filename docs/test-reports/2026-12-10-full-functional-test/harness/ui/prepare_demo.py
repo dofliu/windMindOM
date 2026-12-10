@@ -42,7 +42,7 @@ st, trs = call("GET", "/api/turbines", tok=tok); trs = trs if isinstance(trs, li
 R["turbines"] = [{k: t.get(k) for k in ("turbineId", "status", "powerOutput", "windSpeed")} for t in trs]
 st, av = call("GET", "/api/operations/availability", tok=tok); R["availability_status"] = st
 st, fin = call("GET", "/api/operations/finance", tok=tok); R["finance"] = {k: fin.get(k) for k in ("start", "end")} if isinstance(fin, dict) else fin
-st, fr = call("GET", "/api/operations/fault-records?limit=500", tok=tok); R["fault_records"] = len(fr.get("items", fr) if isinstance(fr, dict) else fr)
+st, fr = call("GET", "/api/operations/fault-records?limit=500", tok=tok); R["fault_records"] = len(next((v for v in fr.values() if isinstance(v, list)), [])) if isinstance(fr, dict) else len(fr)
 for name in ("crew", "fault-generator", "inspection-plan", "farm-events", "alarm-orders"):
     st, c = call("GET", f"/api/operations/{name}", tok=tok); R["cfg_" + name] = (c.get("config") or c).get("enabled") if isinstance(c, dict) else c
 # 資料庫裡的東西
@@ -51,7 +51,7 @@ R["db"] = {"turbine_data": db.execute("select count(*), min(timestamp), max(time
            "events": db.execute("select count(*) from history_events").fetchone()[0],
            "briefings": db.execute("select count(*) from briefing_cards").fetchone()[0]}
 arch = Path(ENV["FARM_DATA_DIR"]) / "farms" / farm / "live_archive"
-R["archive_files"] = sorted(p.name for p in arch.glob("*.parquet"))
+R["archive_files"] = sorted(p.name for p in arch.rglob("*.parquet"))  # 日檔在 live_archive/raw/
 # 示範帳號
 out = subprocess.run([sys.executable, "tools/manage_users.py", "list"], cwd="/workspace/windMindOM", env={**os.environ, **ENV}, capture_output=True, text=True).stdout
 R["users_before"] = out.strip().splitlines()

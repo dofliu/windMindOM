@@ -1,0 +1,720 @@
+{
+ "turbines": 14,
+ "readings_per_turbine": [
+  79986
+ ],
+ "readings_total": 1119804,
+ "intervals": {
+  "10": 1119776,
+  "9": 14
+ },
+ "dup_ts": 0,
+ "backwards": 0,
+ "gaps": 0,
+ "gap_samples": [],
+ "span": {
+  "first": "2026-12-02T06:05:51.000000+00:00",
+  "last": "2026-12-11T12:16:40+00:00",
+  "days": 9.26
+ },
+ "sim_hours": 222.18,
+ "segments": [
+  {
+   "real": "2026-12-10T06:05:52",
+   "segment": 1,
+   "up_s": 11,
+   "h": 0.07,
+   "backfill": true,
+   "why": "fresh"
+  },
+  {
+   "real": "2026-12-10T10:52:58",
+   "segment": 2,
+   "up_s": 28,
+   "h": 37.14,
+   "backfill": true,
+   "why": "resume after unplanned stop"
+  },
+  {
+   "real": "2026-12-10T11:07:52",
+   "segment": 3,
+   "up_s": 3,
+   "h": 48.03,
+   "backfill": true,
+   "why": "after SIGTERM at 48 h"
+  },
+  {
+   "real": "2026-12-10T12:47:02",
+   "segment": 4,
+   "up_s": 25,
+   "h": 120.08,
+   "backfill": true,
+   "why": "after SIGKILL at 120 h"
+  },
+  {
+   "real": "2026-12-10T14:55:14",
+   "segment": 5,
+   "up_s": 2,
+   "h": 210.02,
+   "backfill": false,
+   "why": "after SIGTERM at 210 h"
+  },
+  {
+   "real": "2026-12-10T15:31:02",
+   "segment": 6,
+   "up_s": 2,
+   "h": 215.79,
+   "backfill": false,
+   "why": "after SIGKILL at 216 h"
+  }
+ ],
+ "backfill_rate": {
+  "median": 44.0,
+  "min": 38.0,
+  "max": 60.2
+ },
+ "scale200_rate": {
+  "median": 35.3,
+  "min": 29.7,
+  "max": 40.0,
+  "n": 68
+ },
+ "rss_mb": {
+  "1": [
+   455,
+   620,
+   743
+  ],
+  "2": [
+   349,
+   594,
+   597
+  ],
+  "3": [
+   296,
+   786,
+   831
+  ],
+  "4": [
+   308,
+   804,
+   864
+  ],
+  "5": [
+   176,
+   417,
+   707
+  ],
+  "6": [
+   195,
+   671,
+   672
+  ]
+ },
+ "rss_max": 864,
+ "db_mb_max": 2512,
+ "wal_mb_max": 87,
+ "wal_mb_last": 7,
+ "archive_mb_last": 142,
+ "archive_days": [
+  "2026-12-02.parquet",
+  "2026-12-03.parquet",
+  "2026-12-04.parquet",
+  "2026-12-05.parquet",
+  "2026-12-06.parquet",
+  "2026-12-07.parquet",
+  "2026-12-08.parquet",
+  "2026-12-09.parquet",
+  "2026-12-10.parquet"
+ ],
+ "db_mb_by_day": {
+  "0": 480,
+  "1": 1063,
+  "2": 1678,
+  "3": 2189,
+  "4": 2262,
+  "5": 2301,
+  "6": 2372,
+  "7": 2439,
+  "8": 2512,
+  "9": 2512
+ },
+ "table_mb": {
+  "turbine_data": 1535.3,
+  "turbine_snapshots": 454.6,
+  "turbine_data_1m": 23.4,
+  "idx_turbine_time": 19.8,
+  "idx_1m_bucket": 9.3,
+  "idx_1m_time": 8.0,
+  "idx_snapshots_turbine_time": 5.9,
+  "idx_turbine_data_session": 4.3,
+  "turbine_data_10m": 2.4,
+  "idx_turbine_data_1m_session": 1.8,
+  "idx_turbine_snapshots_session": 1.3,
+  "briefing_cards": 1.3,
+  "idx_10m_bucket": 0.9,
+  "idx_10m_time": 0.8
+ },
+ "page": {
+  "page_size": 4096,
+  "page_count": 643060,
+  "freelist": 112797
+ },
+ "hot_store": {
+  "oldest": "2026-12-08T06:29:30.000000+00:00",
+  "age_days": 3.24,
+  "rows": 392056
+ },
+ "snapshots": {
+  "n": 116096,
+  "min": "2026-12-04T22:34:53.000000+00:00",
+  "max": "2026-12-11T09:56:46.000000+00:00",
+  "oldest_age_days": 6.57
+ },
+ "aggregates": {
+  "turbine_data_1m": [
+   186620,
+   186620,
+   "2026-12-11T12:14:00.000000+00:00"
+  ],
+  "turbine_data_10m": [
+   18662,
+   18662,
+   "2026-12-11T12:00:00.000000+00:00"
+  ]
+ },
+ "plc_kinds": {
+  "trip": 185,
+  "trip_cleared": 182,
+  "alarm_raised": 16,
+  "operator_reset": 24,
+  "alarm_cleared": 16
+ },
+ "trip_codes": {
+  "482": 35,
+  "21": 69,
+  "351": 14,
+  "489": 13,
+  "244": 4,
+  "439": 15,
+  "440": 6,
+  "231": 1,
+  "233": 5,
+  "223": 22,
+  "29": 1
+ },
+ "alarm_codes": {
+  "39": 8,
+  "264": 3,
+  "422": 1,
+  "432": 1,
+  "417": 1,
+  "423": 2
+ },
+ "duplicate_events": 0,
+ "state_changes": 2174,
+ "flapping_turbines": [
+  [
+   "WT001",
+   "2026-12-05T06:01:02+00:00"
+  ],
+  [
+   "WT004",
+   "2026-12-03T22:38:23+00:00"
+  ],
+  [
+   "WT011",
+   "2026-12-03T22:36:56+00:00"
+  ],
+  [
+   "WT012",
+   "2026-12-03T22:37:59+00:00"
+  ],
+  [
+   "WT002",
+   "2026-12-03T21:29:03+00:00"
+  ],
+  [
+   "WT005",
+   "2026-12-03T22:37:58+00:00"
+  ],
+  [
+   "WT007",
+   "2026-12-05T21:30:15+00:00"
+  ],
+  [
+   "WT013",
+   "2026-12-03T22:37:53+00:00"
+  ],
+  [
+   "WT003",
+   "2026-12-03T22:38:00+00:00"
+  ],
+  [
+   "WT006",
+   "2026-12-03T22:33:49+00:00"
+  ],
+  [
+   "WT010",
+   "2026-12-02T11:04:16+00:00"
+  ],
+  [
+   "WT014",
+   "2026-12-08T19:34:44+00:00"
+  ]
+ ],
+ "farm_event_list": [
+  {
+   "kind": "grid_voltage_dip",
+   "start": "2026-12-03T08:19:49.000000+00:00",
+   "duration_s": 12.432021,
+   "magnitude": 0.0,
+   "turbines": 14
+  },
+  {
+   "kind": "grid_frequency_excursion",
+   "start": "2026-12-04T22:44:49.000000+00:00",
+   "duration_s": 19.981688,
+   "magnitude": 0.0,
+   "turbines": 14
+  },
+  {
+   "kind": "grid_voltage_dip",
+   "start": "2026-12-05T01:15:49.000000+00:00",
+   "duration_s": 6.330528,
+   "magnitude": 0.0,
+   "turbines": 14
+  },
+  {
+   "kind": "rapid_wind_direction_change",
+   "start": "2026-12-08T21:05:49.000000+00:00",
+   "duration_s": 952.492715,
+   "magnitude": 0.0,
+   "turbines": 14
+  },
+  {
+   "kind": "rapid_wind_direction_change",
+   "start": "2026-12-09T21:16:49.000000+00:00",
+   "duration_s": 996.309333,
+   "magnitude": 0.0,
+   "turbines": 14
+  },
+  {
+   "kind": "grid_voltage_dip",
+   "start": "2026-12-11T06:10:49.000000+00:00",
+   "duration_s": 12.073485,
+   "magnitude": 0.0,
+   "turbines": 14
+  }
+ ],
+ "farm_event_records": {
+  "grid_voltage_dip": 42,
+  "grid_frequency_excursion": 14,
+  "rapid_wind_direction_change": 28
+ },
+ "grid_trips_outside_events": [],
+ "grid_trips_while_not_connected": [],
+ "work_orders": {
+  "n": 96,
+  "by_type": {
+   "inspection": 18,
+   "corrective": 78
+  },
+  "by_status": {
+   "closed": 84,
+   "in_progress": 2,
+   "draft": 10
+  },
+  "by_code": {
+   "null": 20,
+   "482": 24,
+   "351": 2,
+   "489": 13,
+   "21": 14,
+   "231": 1,
+   "223": 21,
+   "233": 1
+  }
+ },
+ "work_orders_created_backwards": [],
+ "briefings": {
+  "routine_inspection": 18,
+  "fault_dispatch": 78
+ },
+ "availability": {
+  "time": 0.8254,
+  "energy": 0.823,
+  "planned_h": 72.0,
+  "unplanned_h": 471.1,
+  "energy_mwh": 1772.2
+ },
+ "unplanned_by_turbine_h": {
+  "WT012": 141.7,
+  "WT001": 48.4,
+  "WT014": 45.8,
+  "WT011": 43.9,
+  "WT007": 38.2,
+  "WT002": 32.6
+ },
+ "retrip_after_finish": {
+  "WT012": {
+   "n": 14,
+   "with_repair": 2,
+   "first": "2026-12-06T00:45:10.000000+00:00",
+   "last": "2026-12-11T06:07:10.000000+00:00",
+   "work_orders": [
+    "WO-DEFAU-202612-030",
+    "WO-DEFAU-202612-037",
+    "WO-DEFAU-202612-040",
+    "WO-DEFAU-202612-042",
+    "WO-DEFAU-202612-043",
+    "WO-DEFAU-202612-045",
+    "WO-DEFAU-202612-046",
+    "WO-DEFAU-202612-048",
+    "WO-DEFAU-202612-049",
+    "WO-DEFAU-202612-051",
+    "WO-DEFAU-202612-052",
+    "WO-DEFAU-202612-054",
+    "WO-DEFAU-202612-068",
+    "WO-DEFAU-202612-081"
+   ]
+  },
+  "WT011": {
+   "n": 1,
+   "with_repair": 0,
+   "first": "2026-12-10T19:11:20.000000+00:00",
+   "last": "2026-12-10T19:11:20.000000+00:00",
+   "work_orders": [
+    "WO-DEFAU-202612-076"
+   ]
+  }
+ },
+ "work_orders_by_turbine": {
+  "WT012": 16,
+  "WT001": 9,
+  "WT014": 7,
+  "WT002": 6,
+  "WT003": 6,
+  "WT004": 6,
+  "WT005": 6,
+  "WT007": 6,
+  "WT008": 6,
+  "WT009": 6,
+  "WT010": 6,
+  "WT011": 6,
+  "WT006": 5,
+  "WT013": 5
+ },
+ "logs": {
+  "server_1.log": {
+   "errors": 0,
+   "warnings": 0,
+   "status_5xx": 0
+  },
+  "server_2.log": {
+   "errors": 0,
+   "warnings": 0,
+   "status_5xx": 0
+  },
+  "server_3.log": {
+   "errors": 0,
+   "warnings": 0,
+   "status_5xx": 0
+  },
+  "server_4.log": {
+   "errors": 0,
+   "warnings": 0,
+   "status_5xx": 0
+  },
+  "server_5.log": {
+   "errors": 0,
+   "warnings": 0,
+   "status_5xx": 0
+  },
+  "server_6.log": {
+   "errors": 0,
+   "warnings": 0,
+   "status_5xx": 0
+  }
+ },
+ "quick_check": "ok",
+ "assistant": {
+  "events": 2597,
+  "dup": 0,
+  "work_orders": 96,
+  "briefings": 96,
+  "errors": 6,
+  "leaks": [],
+  "compare_until": "2026-12-11T12:10:11.000000Z",
+  "db_events_after_cut": 0,
+  "expected_events": 2597,
+  "missing_vs_db": 0,
+  "extra_vs_db": 0,
+  "missing_samples": [],
+  "work_orders_missing": [],
+  "work_orders_extra": [],
+  "briefings_in_db": 96
+ },
+ "faults": {
+  "n": 13,
+  "tripped": 9,
+  "cleared_by_work_order": 12,
+  "open": 1,
+  "scenarios": [
+   "converter_cooling_fault",
+   "converter_cooling_pump_wear",
+   "cooling_water_deionizer_exhausted",
+   "generator_overspeed",
+   "nacelle_cooling_failure",
+   "pitch_imbalance",
+   "rotor_speed_sensor_fault",
+   "stator_temp_sensor_drift",
+   "transformer_overheat",
+   "wind_vane1_stuck",
+   "yaw_sensor_drift"
+  ]
+ },
+ "grid_events": [
+  {
+   "kind": "grid_voltage_dip",
+   "start": "2026-12-03T08:19:49.000000+00:00",
+   "duration_s": 12.4,
+   "tripped": {
+    "WT001": [
+     482,
+     21
+    ],
+    "WT003": [
+     482,
+     21
+    ],
+    "WT004": [
+     482,
+     21
+    ],
+    "WT005": [
+     482,
+     21
+    ],
+    "WT006": [
+     482,
+     21
+    ],
+    "WT007": [
+     482,
+     21
+    ],
+    "WT008": [
+     482,
+     21
+    ],
+    "WT009": [
+     482,
+     21
+    ],
+    "WT010": [
+     482,
+     21
+    ],
+    "WT011": [
+     482,
+     21
+    ],
+    "WT012": [
+     482,
+     21
+    ],
+    "WT013": [
+     482,
+     21
+    ],
+    "WT014": [
+     482,
+     21
+    ]
+   },
+   "back_min": [
+    0.5
+   ]
+  },
+  {
+   "kind": "grid_frequency_excursion",
+   "start": "2026-12-04T22:44:49.000000+00:00",
+   "duration_s": 20.0,
+   "tripped": {
+    "WT001": [
+     489,
+     21
+    ],
+    "WT002": [
+     489,
+     21
+    ],
+    "WT003": [
+     489,
+     21
+    ],
+    "WT004": [
+     489,
+     21
+    ],
+    "WT006": [
+     489,
+     21
+    ],
+    "WT007": [
+     489,
+     21
+    ],
+    "WT008": [
+     489,
+     21
+    ],
+    "WT009": [
+     489,
+     21
+    ],
+    "WT010": [
+     489,
+     21
+    ],
+    "WT011": [
+     489,
+     21
+    ],
+    "WT012": [
+     489,
+     21
+    ],
+    "WT013": [
+     489,
+     21
+    ],
+    "WT014": [
+     489,
+     21
+    ]
+   },
+   "back_min": [
+    0.4
+   ]
+  },
+  {
+   "kind": "grid_voltage_dip",
+   "start": "2026-12-05T01:15:49.000000+00:00",
+   "duration_s": 6.3,
+   "tripped": {
+    "WT003": [
+     482,
+     21
+    ],
+    "WT004": [
+     482,
+     21
+    ],
+    "WT005": [
+     482,
+     21
+    ],
+    "WT006": [
+     482,
+     21
+    ],
+    "WT007": [
+     482,
+     21
+    ],
+    "WT008": [
+     482,
+     21
+    ],
+    "WT009": [
+     482,
+     21
+    ],
+    "WT010": [
+     482,
+     21
+    ],
+    "WT011": [
+     482,
+     21
+    ],
+    "WT012": [
+     482,
+     21
+    ],
+    "WT013": [
+     482,
+     21
+    ],
+    "WT014": [
+     482,
+     21
+    ]
+   },
+   "back_min": [
+    0.6
+   ]
+  },
+  {
+   "kind": "grid_voltage_dip",
+   "start": "2026-12-11T06:10:49.000000+00:00",
+   "duration_s": 12.1,
+   "tripped": {
+    "WT001": [
+     482,
+     21
+    ],
+    "WT004": [
+     482,
+     21
+    ],
+    "WT005": [
+     482,
+     21
+    ],
+    "WT006": [
+     482,
+     21
+    ],
+    "WT007": [
+     482,
+     21
+    ],
+    "WT008": [
+     482,
+     21
+    ],
+    "WT009": [
+     482,
+     21
+    ],
+    "WT010": [
+     482,
+     21
+    ],
+    "WT013": [
+     482,
+     21
+    ],
+    "WT014": [
+     482,
+     21
+    ]
+   },
+   "back_min": [
+    0.5
+   ]
+  }
+ ],
+ "notes": [
+  "2026-12-10T10:52:30+00:00 unplanned stop: session container restarted at ~06:53 real (sim ~36.7 h, during backfill); every process killed, server log has no shutdown; DB quick_check ok; resuming at 10:52 after 4 h down. Remaining phases shortened: 210 SIGTERM, 216 SIGKILL, 222 end",
+  "2026-12-10T10:52:58 segment 2 up pid=441 in 28s clock=2026-12-03T19:14:00.000000+00:00 backfill_active=True time_scale=1.0 (resume after unplanned stop)",
+  "2026-12-10T15:21:40 NOTE: after the SIGTERM restart at 210 h the time scale came back as 1.0 (not kept across a restart); the harness did not re-apply it, so the farm ran in real time for 26 min (210.0 -> 210.45 h). Operator set time scale 200 again by hand."
+ ],
+ "assistant_errors": {
+  "before_end": 6,
+  "after_end": 0
+ }
+}

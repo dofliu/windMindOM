@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 4 |
+| open | 18 |
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 195 |
-| **total** | **203** |
+| done | 196 |
+| **total** | **218** |
 
-最後更新：2026-12-07（**WMOM-20261207-01 done**：72 模擬小時長跑跑完——每台 26,022 筆讀值在 5 次停機〔24 h SIGTERM、48 h SIGKILL、兩次容器重啟＝斷電〕前後都連續、沒有重複；外部 RAG 助理收到的事件和 DB 重建的逐筆相同；找到並修了兩個錯誤：重啟後換成另一座空風場〔舊資料庫遷移，`test_legacy_db_migration.py`〕、事件快照的保留期看實際時間〔`test_snapshot_retention_follows_the_data_clock`〕；實測數字寫進部署文件 §8.2 / §10。**WMOM-20261207-02 done**（DEC-20261207-01）：長期運轉的部署流程 `docs/deploy/long_term_deployment.md`〔Windows＋NSSM / Docker Compose / Linux systemd〕與範本 `deploys/`、部署修正與工具。新開 **WMOM-20261207-03**〔低風速時 1 ↔ 2 來回〕。open 4 / in_progress 2 / deferred 2 / done 195 = 203。詳見 `work-logs/2026-12/2026-12-07-long-run-and-deployment.md`）。
+最後更新：2026-12-10（**WMOM-20261210-01 done**：完整功能測試——自動化測試、API 功能測試 170 個案例、操作介面 13 頁＋示範影片的 34 步、即時介面、長時間運轉（9.3 個模擬天、停機 5 次都從存檔接著跑，資料沒有缺漏）、備份與還原；報告與示範影片在 `docs/test-reports/2026-12-10-full-functional-test/`。新開 **WMOM-20261210-02 ～ -15**（高 2：-02 `/ws/realtime` 不用登入、-13 冷卻故障修好後冷卻水沒補回；中 7；低 5），`pypdf` 釘 `<7`（-12）。open 18 / in_progress 2 / deferred 2 / done 196 = 218。詳見 `work-logs/2026-12/2026-12-10-full-functional-test.md`）。
+
+前次最後更新：2026-12-07（**WMOM-20261207-01 done**：72 模擬小時長跑跑完——每台 26,022 筆讀值在 5 次停機〔24 h SIGTERM、48 h SIGKILL、兩次容器重啟＝斷電〕前後都連續、沒有重複；外部 RAG 助理收到的事件和 DB 重建的逐筆相同；找到並修了兩個錯誤：重啟後換成另一座空風場〔舊資料庫遷移，`test_legacy_db_migration.py`〕、事件快照的保留期看實際時間〔`test_snapshot_retention_follows_the_data_clock`〕；實測數字寫進部署文件 §8.2 / §10。**WMOM-20261207-02 done**（DEC-20261207-01）：長期運轉的部署流程 `docs/deploy/long_term_deployment.md`〔Windows＋NSSM / Docker Compose / Linux systemd〕與範本 `deploys/`、部署修正與工具。新開 **WMOM-20261207-03**〔低風速時 1 ↔ 2 來回〕。open 4 / in_progress 2 / deferred 2 / done 195 = 203。詳見 `work-logs/2026-12/2026-12-07-long-run-and-deployment.md`）。
 
 前次最後更新：2026-12-06（**WMOM-20260505-27 / -26 / -28 done**（DEC-20261206-02 / -03）：電網保護改由併網點的保護電驛判定（27 / 59 / 81 / 51＋後備 51B，動作時間和步長無關，事件碼用真實的 ARU 碼，多了 465 / 476）；資料包多 8 個真實 tag（變頻器狀態、併網側電流、電網頻率），合約 1.8；單齒缺陷只做模型層與主管端點。前次：**WMOM-20260505-25 done**：機組詳情頁「載荷 / 疲勞」分頁加上疲勞警報時間軸：塔架 / 葉片的警報等級什麼時候變的、前後等級、當時估的剩餘壽命，新的在前；新端點 `GET /api/turbines/{id}/fatigue-alarms`（任何登入者，只給管理端）、`query_events` 多一個 `event_type` 篩選。母 issue 的 Part A / B / C 與時間軸都做了；各頻帶的 A–D 區門檻曲線與 crest / kurtosis 趨勢沒做（後端只給 1P 的門檻）。open 6 / in_progress 2 / deferred 2 / done 190 = 200。詳見 `work-logs/2026-12/2026-12-06-fatigue-alarm-timeline.md`）。
 
@@ -2161,6 +2163,171 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Owner**: -
 - **Source**: WMOM-20261207-01 的長時間運轉測試：WT010 在風場時鐘 2026-12-07 11:29 因風速低於切入停機之後，約 1 分鐘內在 1 與 2 之間換了 13 次狀態才重新起動。跑完的分析：WT003 / WT006 / WT013 在 2026-12-08 23:00 前後也一樣；WT011 是切入風速附近發電 → 正常停機 → 再起動每 2–3 分鐘反覆（6 → 9 → 1 → 2 → 4 → 5 → 6），一起看。
 - **Description**: `turbine_physics._update_state` 的 1 → 2 只看「風速 ≥ 切入風速」、2 → 1 只看「風速 < 切入風速」，中間沒有遲滯也沒有計時；風速在切入附近隨亂流上下時每一步都換狀態。每次轉換都是可觀測事件（對外 API、資料包、OPC UA 的狀態都看得到），風速長時間在切入附近時事件流會多一大串沒有意義的轉換。做法候選：2 → 1 用和發電中停機一樣的遲滯（切入 − 0.3 m/s），或 1 → 2 要風速持續夠久。先查手冊對 Standby / Pause 的描述。改了會動到低風速時的狀態讀值與事件：照物理改動守則確認健康風場、批次子步、範例資料包要不要重建。
+- **Depends on**: -
+
+### WMOM-20261210-01 — 完整功能測試：API、操作介面、長時間運轉、示範影片與測試報告
+
+- **Status**: done（2026-12-10。報告 `docs/test-reports/2026-12-10-full-functional-test/README.md`（網頁版 https://claude.ai/artifact/KPDLCHgL9h2yB8w4TwQAUt）、示範影片 `windMindOM-demo-20261210.mp4`。自動化測試：後端 2,965 passed / 13 skipped / 1 xfailed、前端 vitest 1,572 passed；API 功能測試 170 個案例 153 通過、15 沒過（都是產品的問題）、2 略過，OpenAPI 179 個操作涵蓋 177 個；操作介面 13 頁走查（管理員、員工、手機）、示範影片那一趟 34 步全部通過；即時 OPC UA 通過；長時間運轉 9.3 個模擬天（回填 8 天＋時間倍率 200）：2 次正常停止、2 次強制關閉、1 次非預期的容器重啟（＝斷電）都從存檔接著跑，讀值 / 事件沒有缺漏、重複、倒退，外部助理的替身用 API 金鑰收到的事件和資料庫逐筆相同、沒有答案外洩，log 0 個錯誤，資料庫大小持平，記憶體最高 864 MB、同一段運轉裡隨資料日慢慢上升（-15）；WT012 的冷卻故障修好後再跳 14 次（-13）；線上備份 2 次、還原到新資料夾 1 次（2.4 秒起來、從存檔接著跑、工單 / 事件 / 準備卡 / 歸檔 / API 金鑰都在）。找到 14 個問題另開 WMOM-20261210-02 ～ -15，高 2 個：-02 `/ws/realtime` 不用登入就連得上而且帶故障情境、-13 冷卻故障修好後冷卻水沒補回讓機組永遠再跳；CI 的 `pypdf` 7.x 先釘版本（-12）。詳見 `work-logs/2026-12/2026-12-10-full-functional-test.md`）
+- **Milestone**: EPIC-SF
+- **Priority**: medium
+- **Estimate**: 1 天
+- **Owner**: Claude
+- **Source**: 劉老師 2026-12-10「進行一次完整功能性測試 長時間運轉測試 然後紀錄操作介面 流程步驟 做成示範DEMO影片 測試報告」。
+- **Description**: 在 `main` @ `4127397` 上用正式部署的設定做一次完整的功能測試：自動化測試、API 功能測試（監控面、運維面，串成運維閉環）、操作介面（頁面走查、流程步驟、示範影片）、即時介面（WebSocket、Modbus、OPC UA）、長時間運轉（回填 8 天＋時間倍率 200，中途正常停止 / 強制關閉）、備份與還原；寫成測試報告，發現的問題開 issue、這次不修。
+- **Depends on**: -
+
+### WMOM-20261210-02 — `/ws/realtime` 不用登入就連得上，訊息裡帶著故障情境（盲測邊界）
+
+- **Status**: open
+- **Milestone**: EPIC-SF（對外驗證）
+- **Priority**: high
+- **Estimate**: 0.5 天
+- **Owner**: -
+- **Source**: WMOM-20261210-01 的完整功能測試（API 測試 WS-RT-02；人工用 python `websockets` 重現）。
+- **Description**: 正式模式（`WMOM_AUTH_ENFORCE=true`、`WMOM_DEV_MODE=false`）下，不帶 token 或帶亂寫的 token 連 `ws://<主機>/ws/realtime` 都連得上，每 2 秒收到 14 台機組的完整即時資料（每台 91 個欄位）；同樣的資料走 REST（`GET /api/turbines`）是 401。訊息裡有 `activeFaults`：`scenario_id`、`name_zh`、`severity`、`phase`、`started_at`——同一個網路上的任何程式（包括受測的外部 RAG 助理）不用金鑰就讀得到故障原因與注入時間，盲測守則（故障根因只能進標準答案；盲測要開 `WMOM_AUTH_ENFORCE`）在這條路上沒有擋。程式：`modules/monitoring/server/app.py` 的 `websocket_realtime` 一進來就 `ws.accept()`。做法：強制登入時驗 token（照 `/ws/replay` 用查詢參數帶），前端 `hooks/useRealtimeData.ts` 的 `realtimeWsUrl` 帶上登入憑證；`activeFaults` 只給主管以上的角色；補測試（強制登入時沒有 token 被拒）。部署文件的驗收清單加一條。
+- **Depends on**: -
+
+### WMOM-20261210-03 — 帶 `farm_id` 的端點不檢查風場存不存在（500、可以在風場資料夾外面建資料庫檔）
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: medium
+- **Estimate**: 0.5 天
+- **Owner**: -
+- **Source**: WMOM-20261210-01（API 測試 N-05 / N-06；人工重現）。
+- **Description**: `FarmRegistry.get_farm_db_path`（`modules/monitoring/server/farm_registry.py`）一律回 `farms/<farm_id>/wind_farm.db`、從不回 None，`shared/farm_registry_provider.resolve_farm_db_path` 的 404 那一支走不到。結果：(1) 不存在的 `farm_id` 在 workflow（工單、庫存、領料單、倉庫、工作日誌、定檢排程的清單與單筆）、成本帳本、`POST /api/reporting/monthly` 共 16 個端點回 500（`sqlite3.OperationalError: unable to open database file`）；(2) `farm_id=..` 回 200，並在 `FARM_DATA_DIR` 底下（`farms/` 外面）建出 `wind_farm.db`、`-wal`、`-shm`——登入的任何角色都可以讓伺服器在已存在的資料夾建 / 開一個 `wind_farm.db`。做法：`resolve_farm_db_path` 先查登錄（`get_farm`），沒有就 404；`farm_id` 只收登錄過的 ID；補測試。
+- **Depends on**: -
+
+### WMOM-20261210-04 — 停用帳號之後，已經發出去的 token 還能用到過期（最長 12 小時）
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: medium
+- **Estimate**: 2 小時
+- **Owner**: -
+- **Source**: WMOM-20261210-01（API 測試 T-01b；人工重現）。
+- **Description**: `tools/manage_users.py deactivate`（或 admin 端點）之後重新登入是 401，但停用前拿到的 token 打 `/api/auth/me`、`/api/turbines`、`/api/workflow/work-orders` 仍然 200；token 有效 12 小時（`modules/auth/tokens.py`）。部署文件 §6 寫「帳號離開了就 `deactivate`」，沒有說舊的 token 還能用。兩個做法擇一：驗 token 時查帳號是否有效（每個請求多一次查詢，可以快取幾十秒），或在文件寫清楚並提供「換 `WMOM_JWT_SECRET` 讓所有人重新登入」的步驟。
+- **Depends on**: -
+
+### WMOM-20261210-05 — 正式模式的前端：工單頁用開發用的模擬身分，不是登入的帳號；幾處開發期的文案
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: medium
+- **Estimate**: 1 天
+- **Owner**: -
+- **Source**: WMOM-20261210-01（操作介面測試與示範錄影）。
+- **Description**: 正式模式（強制登入）下：(1) 側欄同時顯示「登入：陳工程師」與開發用的身分切換器「Alice Chen 員工」，工單管理頁寫「目前身份：Alice Chen（模擬登入）」；工作日誌用模擬身分的 ID 查（`GET /api/workflow/day-work-forms/by-date?...employee_id=00000000-…-00a1`），員工帳號得到 403。(2) 派工對話框要填技師的 UUID（預填的是模擬身分）。(3) 第一次開網頁的登入框標題是「連線階段已過期／請重新登入以繼續操作」，底下還寫「過渡期未強制登入，可先稍後再說…」（`components/LoginPage.tsx`）。(4) 完工後的提示「⏳ 等待簽核中。請至 /admin/workflow/approval 處理（WMOM-20 上線）」是開發期的備註（`components/workflow/WorkOrderDetailModal.tsx`）。(5) 同一個人連簽兩階時直接顯示 API 的英文錯誤（提到 `WMOM_DEV_MODE=true`）。(6) 員工帳號看得到全部 13 個選單（營運頁有友善的提示，成本模型是 403）；登入前前端就送 6 個 API 請求（都 401）。做法：正式模式下身分一律取登入的帳號、藏掉身分切換器；派工改成選人；改文案；選單依角色收起來。
+- **Depends on**: -
+
+### WMOM-20261210-06 — 設定類端點不檢查輸入：負的機組數讓即時模擬停掉、`time_step=0` 回 500、數值範圍沒有檢查
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: medium
+- **Estimate**: 0.5 天
+- **Owner**: -
+- **Source**: WMOM-20261210-01（API 測試 SIMCFG-01 / SEC-04 / SEC-05 / SEC-06；`turbineCount=-1` 人工重現）。
+- **Description**: (1) `POST /api/config/simulation {"turbineCount":-1}`（主管）回 500，即時模擬停掉（`/api/health` 的 `sourceActive:false`），要 `POST /api/source/select` 重選來源才恢復——`SimulationConfig.turbineCount` 沒有下限（`timeStep` 有）。(2) `POST /api/config/simulation/generate-bulk` 的 `time_step=0` 回 500（除以零），`duration_hours ≤ 0` 回 200、`scenario_id:null`。(3) 數值範圍沒有檢查都回 200：風速 −5 / 1e9、`turbine-spec` 的 `rated_power_kw=-1`、字串 `"x"`（之後模擬器記錄 `'>' not supported between 'str' and 'int'`）、新風場 `turbine_count=-3`、故障 `initialSeverity=9`；不認得的 `profile` 被接受；`time-scale {}` 把倍率重設成 1。(4) 不存在的機組：`/history`、`/export/history`、`faults/inject`、`faults/clear` 回 200，`/api/turbines/{id}`、`/trend`、`/control` 回 404。(5) `farm-trend?range=bogus` 默默退回 5 分鐘。做法：Pydantic 欄位加範圍、`turbine-spec` 依 `TurbineSpec` 的欄位型別檢查、不存在的機組一律 404、不認得的 `range` 回 422；補測試。
+- **Depends on**: -
+
+### WMOM-20261210-07 — `POST /api/farms/{id}/export` 每次都回 500
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: medium
+- **Estimate**: 1 小時
+- **Owner**: -
+- **Source**: WMOM-20261210-01（API 測試 FARM-05；人工重現）。
+- **Description**: `routers/farms.py` 的匯出呼叫 `storage.query_history(limit=500000)`，但 `query_history` 的 `turbine_id` 是必要參數（`TypeError: … missing 1 required positional argument: 'turbine_id'`）。沒有處理的例外還讓 uvicorn 關掉 keep-alive 連線，同一條連線的下一個請求會被重設。不存在的風場正確回 404。前端目前沒有呼叫這個端點。做法：逐台機組查、或拿掉這個端點（長期資料的匯出已經有備份工具與歷史匯出）；補測試。
+- **Depends on**: -
+
+### WMOM-20261210-08 — 產生情境之後，即時的歷史查詢與 CSV 匯出混進情境的讀值
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: medium
+- **Estimate**: 0.5 天
+- **Owner**: -
+- **Source**: WMOM-20261210-01（API 測試 SCN-ISO-01；人工重現）。
+- **Description**: `GET /api/turbines/{id}/history` 與 `/api/export/history`（歷史資料頁與「下載 CSV」用的端點）不排除情境 session 的列：測試伺服器的 WT001 回 2673 列，其中 720 列是兩個情境的（session 3、4），654 列的時間比風場時鐘還晚（情境的時間從產生當下往後排）。事件有隔開（`get_history_events` 排除情境 session），讀值沒有（`data_broker.get_history` → `storage.query_history`）。對外 API 與歸檔不受影響（走 `live_readings`）。做法：這兩個端點預設只給即時風場的讀值（和事件一致），要看情境的讀值走 `/api/scenarios/{id}/turbines/{tid}/history`；補測試。
+- **Depends on**: -
+
+### WMOM-20261210-09 — Modbus：公布的暫存器位址比實際多 1；切換資料來源之後不再更新
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: medium
+- **Estimate**: 0.5 天
+- **Owner**: -
+- **Source**: WMOM-20261210-01（API 測試 MODBUS-01 / MODBUS-03；用 pymodbus 3.7.4 的 client 人工重現）。
+- **Description**: (1) `/api/modbus/registers` 公布 `WTUR_TurSt` 在 224、`WROT_RotSpd` 228、`WTUR_TotPwrAt` 267，實際用 Modbus TCP 讀（function code 3）值在 223、227、266——`modbus_server.py` 用 `ModbusSequentialDataBlock(0, …)` 加 `setValues(addr)`，pymodbus 預設會位移一格。(2) 資料來源 `view`（或 `scenario`）→ `simulation` 之後暫存器的值不再變（REST 照樣更新），`/api/modbus/status` 仍回 `running:true`；log：`Failed to start server [Errno 98] … address already in use`——`app.py` 停掉 Modbus 再啟動時舊的 port 還沒放開，`_running` 在建構時就設成 true。做法：位址對齊（改資料區塊的起點或公布的位址，擇一並寫進 API 文件）、重啟前等舊的 server 關好、bind 失敗時狀態要是 false；補「用 Modbus client 實際讀值和 REST 比」的測試。
+- **Depends on**: -
+
+### WMOM-20261210-10 — 領料單：送簽被拒仍留下待簽的簽核鏈；接受不存在的料件
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: low
+- **Estimate**: 2 小時
+- **Owner**: -
+- **Source**: WMOM-20261210-01（API 測試 W-06b / N-07；孤兒簽核鏈人工重現）。
+- **Description**: (1) `POST /api/workflow/material-requests/{id}/submit-for-approval` 被拒（重複送簽 409、不存在的 ID 404）時簽核鏈已經建好：對不存在的領料單送簽兩次，員工層的待簽清單多 2 筆沒有主體的項目（`material_request_router.py` 先建鏈才做狀態轉換）。(2) 領料單明細的 `item_id` 不存在時回 201，建出 sku / name 都是 null 的領料單。做法：先檢查主體與狀態、通過才建鏈（或同一個交易裡失敗就回復）；建單時檢查料件存在；補測試。
+- **Depends on**: -
+
+### WMOM-20261210-11 — 全新的資料夾第一次開機時，程式目錄裡測試留下的空資料庫被搬成 `legacy` 風場
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: low
+- **Estimate**: 1 小時
+- **Owner**: -
+- **Source**: WMOM-20261210-01（操作介面測試的伺服器第一次開機碰到；WMOM-20261207-01 修的是「已經有風場時不遷移」，這是剩下的那一半）。
+- **Description**: 沒設 `DB_PATH` 的 pytest 或工具會在 `modules/monitoring/` 建出 `wind_farm_data.db`。在全新的 `FARM_DATA_DIR`（登錄裡還沒有風場）第一次啟動時，`FarmRegistry.migrate_legacy_db` 把它搬成風場「既有資料（Legacy）」並設成啟用中的風場——新部署的電腦只要先跑過一次測試，第一次開機看到的就不是預設的 Z72 風場（機組規格是空的 `{}`）。做法：舊資料庫裡沒有任何讀值時不遷移（或只在它比某個大小大時才當成要升級的舊資料）；`test_legacy_db_migration.py` 加這個情況。
+- **Depends on**: -
+
+### WMOM-20261210-12 — `pypdf` 7.x 擷取的手冊文字不同，手冊索引與 QA 摘錄的核對測試失敗（暫時釘在 7 以下）
+
+- **Status**: open
+- **Milestone**: EPIC-SF（對外驗證）
+- **Priority**: low
+- **Estimate**: 2 小時
+- **Owner**: -
+- **Source**: WMOM-20261210-01 的 PR dofliu/windMindOM#281：CI 當天裝到 `pypdf` 7.3.1（`requirements-dev.txt` 只寫 `>=4.0`），`test_manual_qa.py` 的 `test_the_section_index_matches_the_manual`、`test_every_simulated_code_has_a_checked_answer` 失敗（52 個摘錄「不在那一頁」）；本機裝 7.3.1 重現、6.17.0 全過。和那個 PR 的內容無關，`main` 重跑也會紅。
+- **Description**: 那個 PR 先把版本釘在 `pypdf>=4.0,<7`。要改用 7.x：比對 6.x / 7.x 擷取同一頁的文字差在哪裡（空白、連字、換行），決定核對時要不要正規化，或用 7.x 重建 `shared/data/z72_manual_sections.json`（`tools/build_z72_manual_index.py`）並確認 `tools/build_z72_manual_qa.py check` 的摘錄都還在那一頁；之後拿掉上限。
+- **Depends on**: -
+
+### WMOM-20261210-13 — 變頻器冷卻故障修好之後冷卻水沒有補回，機組每次重啟 5 秒就再跳 439 / 021，維修班無止境地開單
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: high
+- **Estimate**: 0.5 天
+- **Owner**: -
+- **Source**: WMOM-20261210-01 的長時間運轉測試（故障產生器＋模擬維修班開著）。
+- **Description**: 故障產生器在 WT012 產生 `converter_cooling_fault`（風場時鐘 2026-12-05 01:43）→ 422 / 432 警報 → 10:32 跳 021＋439。工單 WO-DEFAU-202612-037 在 12-06 12:45:10 完工、修掉這個故障（故障紀錄 `cleared_by` 是這張工單）；機組重新起動，**進入發電 5 秒後又跳 T1 439「Cooling water flow very low」（訊號值 0.05、設定值 0.75）＋021**，自動開下一張工單。之後每一次完工都一樣：到回填結束（12-10 14:38）又開了 11 張「沒有對應的故障，只做復位」的工單，WT012 停了 4 天（回填期間不計畫停機 124 小時，佔全場的三成），收支、可用率、成本帳本都跟著錯。長跑結束時（風場時鐘 2026-12-11 12:16）WT012 共 16 張工單（其他機組 5–9 張），完工後 2 分鐘內再跳 14 次（`harness/long_run/analyze.py` 的 `retrip_after_finish`），只有這一台出現迴圈（WT011 有 1 次完工後再跳，是警報碼不同的工單沒修到另一個故障、下一張修好，不是迴圈）。三天後的讀值：WT012 的 `WCOL_CoolantLvl` ≈ 0 %、`WCNV_IGCTWtrPres1` 0.08 bar（健康機組 100 %、3.28 bar）。原因：這個故障的物理是冷卻水洩漏（`turbine_physics` 的 `coolant_leak_lph += 12 × severity`），`WaterCoolingLoop.step` 把液位扣到見底，液位低於 70 % 時泵空蝕（`cavitation_factor` 最低 0.05）；故障修掉只停止洩漏，**沒有任何地方補水**——`CoolingSystem.refill_coolant()` / `WaterCoolingLoop.refill()` 寫好了但沒有人呼叫。流量留在額定的 5 %，`cooling_flow` 的規則（`producing_only`、延時）一發電就成立。狀態存檔會把液位存下來，重啟伺服器也出不來；`/api/faults/clear` 一樣。做法：工單修掉故障時把該故障消耗掉的物理狀態補回來（這個故障補冷卻水；同時檢查其他會留下累積狀態的故障——液壓洩漏、泵磨耗、樹脂、結垢——修好之後讀值會不會回到正常），補水不抽亂數；加測試：注入到跳機 → 經運維閉環完工 → 機組回到發電、之後 N 分鐘沒有 439。另外可以考慮：完工後同一個碼馬上又跳、而且這張工單什麼都沒修到時，不再自動開同樣的單，改成提醒主管（設計問題，先討論）。
+- **Depends on**: -
+
+### WMOM-20261210-14 — 回填中途重啟之後，回填狀態的說明寫「沒有回填」，實際上還在回填
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: low
+- **Estimate**: 1 小時
+- **Owner**: -
+- **Source**: WMOM-20261210-01 的長時間運轉測試。
+- **Description**: 回填進行中正常停止（或強制關閉）再開機，伺服器從存檔接著回填，`GET /api/operations/backfill` 回 `active: true`、`rate: 43.5`、`eta_s` 都對，但 `note` 是「還原了存檔：風場接著上次的狀態跑，沒有回填（要回填請選擇從頭開始）」——和狀態矛盾，營運頁的「歷史回填」卡會顯示這句話。回填結束後 `note` 仍是這句。做法：還原的存檔裡有進行中的回填時改成「還原了存檔：接著回填（從 X 補到現在）」，回填結束後不顯示；補測試。
+- **Depends on**: -
+
+### WMOM-20261210-15 — 伺服器記憶體在同一段運轉裡隨資料日緩慢上升，要確認會不會停在某個值
+
+- **Status**: open
+- **Milestone**: EPIC-SF
+- **Priority**: low
+- **Estimate**: 0.5 天
+- **Owner**: -
+- **Source**: WMOM-20261210-01 的長時間運轉測試（`results/long_run/monitor.jsonl`，每 30 秒的 RSS）。
+- **Description**: 長跑的第 3 段（48 → 120 模擬小時）與第 4 段（120 → 210 模擬小時）都沒有重啟，伺服器的 RSS 在開機後幾個模擬小時升到 700–750 MB，之後**呈階梯狀慢慢往上**：每天同一個時刻取樣，第 3 段 727 → 786 → 813 MB，第 4 段 749 → 769 → 837 → 840 MB——每個資料日 +3 到 +68 MB，平均約 35 MB。階梯大多出現在每個資料日的保留期執行時（每次 +10–25 MB；寫完日檔後回落約 20 MB）。最後一天只多 3 MB，可能快要停了，但這次每一段最長 90 個模擬小時，判斷不了。前兩次長跑（WMOM-20261126-01、WMOM-20261207-01）每段更短，看起來持平。時間倍率 1 的實際部署一天就是一個資料日，如果不會停，半年會多好幾 GB（DEC-20261207-01 的長期運轉）。做法：起一台不重啟的伺服器跑 14 個以上的資料日（回填即可，`WMOM_BACKFILL_DAYS`），每天同一個時刻記 RSS；會一直往上的話，用 tracemalloc 比較保留期執行前後的配置（先看 `live_archive` 的 pyarrow / pandas 與保留期的分批刪除），若是 glibc 的 arena 碎片，試 `MALLOC_ARENA_MAX` 或保留期之後 `malloc_trim`。
 - **Depends on**: -
 
 ### WMOM-20261206-01 — 回答文字的評分：和人的判定對照（抽查校準）

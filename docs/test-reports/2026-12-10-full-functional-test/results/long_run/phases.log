@@ -1,0 +1,27 @@
+2026-12-10T06:05:52 segment 1 up pid=557 in 11s clock=2026-12-02T06:10:00.000000+00:00 backfill_active=True time_scale=1.0 (fresh)
+2026-12-10T06:05:53 t0 (backfill start) = 2026-12-02T06:05:50.000000+00:00; settings applied: {"fault-generator": {"enabled": true, "mean_days_between_faults": 10.0, "scenario_weights": {}, "turbine_weights": {}, "wear_gain": 4.0, "min_hours_to_full": 0.5, "max_hours_to_full": 24.0, "max_active_per_turbine": 1, "seed": 20261126, "fatigue_reference": 0.1, "fouling_reference": 0.02}, "crew": {"enabled": true, "response_minutes": 120.0, "repair_minutes": 240.0, "inspection_minutes": 240.0, "crews": 2, "close_after_finish": true}, "inspection-plan": {"enabled": true, "interval_days": 7}, "farm-events": {"enabled": true, "seed": 20261127, "kinds": {"grid_frequency_excursion": {"mean_days_between": 10.0, "magnitude_min": 0.8, "magnitude_max": 2.0, "duration_min_s": 10.0, "duration_max_s": 60.0}, "grid_voltage_dip": {"mean_days_between": 5.0, "magnitude_min": 0.5, "magnitude_max": 0.85, "duration_min_s": 2.0, "duration_max_s": 30.0}, "rapid_wind_direction_change": {"mean_days_between": 4.0, "magnitude_min": 30.0, "magnitude_max": 90.0, "duration_min_s": 600.0, "duration_max_s": 1800.0}}}}
+2026-12-10T10:52:30+00:00 unplanned stop: session container restarted at ~06:53 real (sim ~36.7 h, during backfill); every process killed, server log has no shutdown; DB quick_check ok; resuming at 10:52 after 4 h down. Remaining phases shortened: 210 SIGTERM, 216 SIGKILL, 222 end
+2026-12-10T10:52:58 segment 2 up pid=441 in 28s clock=2026-12-03T19:14:00.000000+00:00 backfill_active=True time_scale=1.0 (resume after unplanned stop)
+2026-12-10T11:07:48 reached 48.02 h
+2026-12-10T11:07:49 segment 2 stopped with SIGTERM, rc=-15
+2026-12-10T11:07:52 segment 3 up pid=2433 in 3s clock=2026-12-04T06:07:35.000000+00:00 backfill_active=True time_scale=1.0 (after SIGTERM at 48 h)
+2026-12-10T12:46:36 reached 120.06 h
+2026-12-10T12:46:36 segment 3 stopped with SIGKILL, rc=-9
+2026-12-10T12:47:02 segment 4 up pid=7740 in 25s clock=2026-12-07T06:10:30.000000+00:00 backfill_active=True time_scale=1.0 (after SIGKILL at 120 h)
+2026-12-10T14:38:21 backfill finished: {"active": false, "running": false, "start": "2026-12-02T06:05:50.000000+00:00", "finished_at": "2026-12-10T14:38:15.000000+00:00", "sim_clock": "2026-12-10T14:38:21.000000+00:00", "behind_s": null, "rate": null, "eta_s": null, "max_days": 183, "note": "\u9084\u539f\u4e86\u5b58\u6a94\uff1a\u98a8\u5834\u63a5\u8457\u4e0a\u6b21\u7684\u72c0\u614b\u8dd1\uff0c\u6c92\u6709\u56de\u586b\uff08\u8981\u56de\u586b\u8acb\u9078\u64c7\u5f9e\u982d\u958b\u59cb\uff09"} at 200.54 h
+2026-12-10T14:38:21 time scale 1.0 -> 200 at 200.54 h
+2026-12-10T14:44:40 reached 204.09 h
+2026-12-10T14:44:47 online backup rc=0 in 6.6s at 204.15 h
+2026-12-10T14:55:12 reached 210.01 h
+2026-12-10T14:55:12 segment 4 stopped with SIGTERM, rc=-15
+2026-12-10T14:55:14 segment 5 up pid=10701 in 2s clock=2026-12-11T00:07:01.000000+00:00 backfill_active=False time_scale=1.0 (after SIGTERM at 210 h)
+2026-12-10T15:21:40 NOTE: after the SIGTERM restart at 210 h the time scale came back as 1.0 (not kept across a restart); the harness did not re-apply it, so the farm ran in real time for 26 min (210.0 -> 210.45 h). Operator set time scale 200 again by hand.
+2026-12-10T15:31:00 reached 216.06 h
+2026-12-10T15:31:00 segment 5 stopped with SIGKILL, rc=-9
+2026-12-10T15:31:02 segment 6 up pid=12594 in 2s clock=2026-12-11T05:53:28.000000+00:00 backfill_active=False time_scale=1.0 (after SIGKILL at 216 h)
+2026-12-10T15:31:04 rescale helper: time scale 1.0 -> 200 (after a restart the scale is back to 1 by design)
+2026-12-10T15:41:05 reached 222.00 h
+2026-12-10T15:41:06 time scale 1 at clock 2026-12-11T12:06:10.000000+00:00
+2026-12-10T15:51:06 end clock 2026-12-11T12:16:48.000000+00:00
+2026-12-10T15:51:06 segment 6 stopped with SIGTERM, rc=-15
+2026-12-10T15:51:06 done

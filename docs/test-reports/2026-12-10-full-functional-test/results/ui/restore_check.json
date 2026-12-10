@@ -1,0 +1,182 @@
+{
+ "up_seconds": 2.4,
+ "health": {
+  "status": "ok",
+  "mode": "simulation",
+  "sourceActive": true,
+  "sourceKind": "simulation",
+  "turbineCount": 14,
+  "activeFarmId": "default_z72_2mw"
+ },
+ "login_status": 200,
+ "simulation": {
+  "time_scale": 1.0
+ },
+ "backfill": {
+  "active": false,
+  "running": false,
+  "start": "2026-12-02T06:05:50.000000+00:00",
+  "finished_at": "2026-12-10T14:38:15.000000+00:00",
+  "sim_clock": "2026-12-10T14:38:43.000000+00:00",
+  "behind_s": null,
+  "rate": null,
+  "eta_s": null,
+  "max_days": 183,
+  "note": null
+ },
+ "farm": "default_z72_2mw",
+ "work_orders": {
+  "n": 82,
+  "by_status": {
+   "draft": 7,
+   "in_progress": 2,
+   "closed": 73
+  }
+ },
+ "turbines": [
+  {
+   "turbineId": "WT001",
+   "status": "IDLE",
+   "powerOutput": 0.03,
+   "windSpeed": 6.67
+  },
+  {
+   "turbineId": "WT002",
+   "status": "OPERATING",
+   "powerOutput": 0.32,
+   "windSpeed": 7.11
+  },
+  {
+   "turbineId": "WT003",
+   "status": "OPERATING",
+   "powerOutput": 0.25,
+   "windSpeed": 6.46
+  },
+  {
+   "turbineId": "WT004",
+   "status": "OPERATING",
+   "powerOutput": 0.32,
+   "windSpeed": 6.85
+  },
+  {
+   "turbineId": "WT005",
+   "status": "OPERATING",
+   "powerOutput": 0.25,
+   "windSpeed": 6.39
+  },
+  {
+   "turbineId": "WT006",
+   "status": "OPERATING",
+   "powerOutput": 0.31,
+   "windSpeed": 6.61
+  },
+  {
+   "turbineId": "WT007",
+   "status": "OPERATING",
+   "powerOutput": 0.3,
+   "windSpeed": 6.83
+  },
+  {
+   "turbineId": "WT008",
+   "status": "OPERATING",
+   "powerOutput": 0.42,
+   "windSpeed": 7.37
+  },
+  {
+   "turbineId": "WT009",
+   "status": "IDLE",
+   "powerOutput": -0.01,
+   "windSpeed": 6.47
+  },
+  {
+   "turbineId": "WT010",
+   "status": "OPERATING",
+   "powerOutput": 0.12,
+   "windSpeed": 5.37
+  },
+  {
+   "turbineId": "WT011",
+   "status": "FAULT",
+   "powerOutput": -0.0,
+   "windSpeed": 6.59
+  },
+  {
+   "turbineId": "WT012",
+   "status": "IDLE",
+   "powerOutput": 0.0,
+   "windSpeed": 7.59
+  },
+  {
+   "turbineId": "WT013",
+   "status": "OPERATING",
+   "powerOutput": 0.16,
+   "windSpeed": 5.75
+  },
+  {
+   "turbineId": "WT014",
+   "status": "OPERATING",
+   "powerOutput": 0.29,
+   "windSpeed": 6.62
+  }
+ ],
+ "availability_status": 200,
+ "finance": {
+  "start": "2026-11-10T15:00:00.000000+00:00",
+  "end": "2026-12-10T15:00:00.000000+00:00"
+ },
+ "fault_records": 82,
+ "cfg_crew": true,
+ "cfg_fault-generator": true,
+ "cfg_inspection-plan": true,
+ "cfg_farm-events": true,
+ "cfg_alarm-orders": true,
+ "db": {
+  "turbine_data": [
+   28715,
+   "2026-12-07T06:53:00.000000+00:00",
+   "2026-12-10T14:38:40.000000+00:00"
+  ],
+  "events": 2565,
+  "briefings": 82
+ },
+ "archive_files": [
+  "2026-12-02.parquet",
+  "2026-12-03.parquet",
+  "2026-12-04.parquet",
+  "2026-12-05.parquet",
+  "2026-12-06.parquet",
+  "2026-12-07.parquet",
+  "2026-12-08.parquet",
+  "2026-12-09.parquet"
+ ],
+ "users_before": [
+  "admin            admin      有效   Administrator"
+ ],
+ "created": [
+  [
+   "wang",
+   0,
+   "已建立帳號 wang（leader）。"
+  ],
+  [
+   "chen",
+   0,
+   "已建立帳號 chen（employee）。"
+  ]
+ ],
+ "open_turbines": [
+  "WT001",
+  "WT002",
+  "WT005",
+  "WT008",
+  "WT009",
+  "WT011",
+  "WT012",
+  "WT014"
+ ],
+ "faulty_turbines": [
+  "WT011"
+ ],
+ "demo_turbine": "WT004",
+ "_note": "事後更正兩個欄位（測試程式的錯，不是產品的）：archive_files 原本只看 live_archive/ 這一層、日檔在 live_archive/raw/，改列還原資料夾實際的 8 個日檔；fault_records 原本把回應物件的鍵數當成筆數（得到 1），改為還原的那份備份裡 fault_records 表的列數（82：風場事件 70、故障產生器 12）。prepare_demo.py 已一併修正。"
+}

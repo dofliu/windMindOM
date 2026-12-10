@@ -33,7 +33,7 @@ async function step(title, sub, action, check) {
   stepNo += 1;
   const id = `${chapter}-${String(stepNo).padStart(2, '0')}`;
   const recd = { id, chapter, title, sub, status: 'pass', note: '' };
-  await rec.cap(String(steps.length + 1), title, sub);
+  await rec.cap(String(steps.length + 1 + Number(opt.offset || 0)), title, sub);
   await rec.hold(900);
   try {
     if (action) await action();

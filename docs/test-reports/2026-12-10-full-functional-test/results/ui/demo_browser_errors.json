@@ -1,0 +1,64 @@
+{
+ "desktop": [
+  {
+   "chapter": "",
+   "text": "HTTP 401 GET /api/i18n/tags/all"
+  },
+  {
+   "chapter": "",
+   "text": "HTTP 401 GET /api/turbines"
+  },
+  {
+   "chapter": "",
+   "text": "HTTP 401 GET /api/maintenance/technicians"
+  },
+  {
+   "chapter": "",
+   "text": "HTTP 401 GET /api/maintenance/work-orders"
+  },
+  {
+   "chapter": "",
+   "text": "HTTP 401 GET /api/source/status"
+  },
+  {
+   "chapter": "",
+   "text": "HTTP 401 GET /api/farms"
+  },
+  {
+   "chapter": "workorder",
+   "text": "HTTP 404 GET /api/workflow/day-work-forms/by-date?farm_id=default_z72_2mw&employee_id=00000000-0000-0000-0000-0000000000a1&work_date=2026-12-10"
+  },
+  {
+   "chapter": "signoff",
+   "text": "HTTP 401 GET /api/farms"
+  },
+  {
+   "chapter": "signoff",
+   "text": "HTTP 401 GET /api/maintenance/technicians"
+  },
+  {
+   "chapter": "signoff",
+   "text": "HTTP 401 GET /api/maintenance/work-orders"
+  },
+  {
+   "chapter": "signoff",
+   "text": "HTTP 401 GET /api/farms"
+  },
+  {
+   "chapter": "signoff",
+   "text": "HTTP 401 GET /api/maintenance/technicians"
+  },
+  {
+   "chapter": "signoff",
+   "text": "HTTP 401 GET /api/maintenance/work-orders"
+  }
+ ],
+ "mobile": [
+  "HTTP 401 GET /api/i18n/tags/all",
+  "HTTP 401 GET /api/turbines",
+  "HTTP 401 GET /api/maintenance/technicians",
+  "HTTP 401 GET /api/maintenance/work-orders",
+  "HTTP 401 GET /api/source/status",
+  "HTTP 401 GET /api/farms"
+ ]
+}
