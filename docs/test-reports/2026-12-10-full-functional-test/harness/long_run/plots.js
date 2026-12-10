@@ -12,7 +12,7 @@ const stops = []; for (let i = 1; i < mon.length; i++) if (mon[i].segment !== mo
   stops.push({ h: mon[i - 1].h, rh: mon[i - 1].rh, rh2: mon[i].rh, label: mm ? mm[1] : '容器重啟' });
 }
 const C = { s1: '#257de0', s2: '#f47230', text: '#191919', sub: '#666666', grid: '#e6e6e6', axis: '#bdbdbd', surface: '#ffffff' };
-const W = 900, H = 330, M = { l: 64, r: 96, t: 64, b: 46 };
+const W = 900, H = 330, M = { l: 64, r: 150, t: 64, b: 46 };
 const nice = (max) => { const p = Math.pow(10, Math.floor(Math.log10(max))); const f = max / p; const step = f <= 2 ? 0.5 * p : f <= 5 ? p : 2 * p; const ticks = []; for (let v = 0; v <= max * 1.0001; v += step) ticks.push(+v.toFixed(6)); if (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step); return ticks; };
 function chart({ title, sub, xKey, xLabel, xMax, series, yUnit, stopKey, note }) {
   const yMaxData = Math.max(...series.flatMap(s => mon.map(m => m[s.key] || 0)));

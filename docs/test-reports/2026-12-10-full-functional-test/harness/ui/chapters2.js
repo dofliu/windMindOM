@@ -204,8 +204,8 @@ chapters.scenario_view = async () => {
     await page.mouse.move(900, 40);   // 真的滑鼠離開圖表（停在圖上時圖表一直重畫 tooltip）
     await rec.hold(3500);
     await rec.click(page.getByText('機組比較', { exact: true })); await rec.hold(3000);
-    await rec.click(btn('返回情境列表')); await rec.hold(800);
-  }, async () => (await page.getByRole('button', { name: /觀察/ }).count()) > 0);
+  }, async () => /機組比較/.test(await text('main')) && (await btn('返回情境列表').count()) > 0 || '情境的觀察頁沒有打開');
+  await rec.click(btn('返回情境列表')); await rec.hold(800);   // 截圖之後才回列表
 };
 
 chapters.wrap = async () => {

@@ -190,9 +190,17 @@ while True:
         if is_observable_event(e):
             pe = sp.pack_event(e)
             if pe is not None: expected.append(json.dumps(pe, sort_keys=True))
-got = [json.dumps(json.loads(l), sort_keys=True) for l in open(LR / "assist_events.jsonl")]
-ce, cg = Counter(expected), Counter(got)
-R["assistant"]["expected_events"] = len(expected)
+# 對外 API 的事件多一個 "type": "event"；只比兩邊都涵蓋的時間（助理最後一次輪詢之後、伺服器停之前的那幾筆不算）
+def _norm(d):
+    d = dict(d); d.pop("type", None); return json.dumps(d, sort_keys=True)
+exp_objs = [json.loads(x) for x in expected]
+got_objs = [json.loads(l) for l in open(LR / "assist_events.jsonl")]
+cut = min(max(e["ts"] for e in exp_objs), max(e["ts"] for e in got_objs))
+R["assistant"]["compare_until"] = cut
+R["assistant"]["db_events_after_cut"] = sum(1 for e in exp_objs if e["ts"] > cut)
+ce = Counter(_norm(e) for e in exp_objs if e["ts"] <= cut)
+cg = Counter(_norm(e) for e in got_objs if e["ts"] <= cut)
+R["assistant"]["expected_events"] = sum(ce.values())
 R["assistant"]["missing_vs_db"] = sum((ce - cg).values())
 R["assistant"]["extra_vs_db"] = sum((cg - ce).values())
 R["assistant"]["missing_samples"] = list((ce - cg).elements())[:5]
@@ -201,6 +209,27 @@ got_keys = {json.loads(l)["business_key"] for l in open(LR / "assist_work_orders
 R["assistant"]["work_orders_missing"] = sorted(db_keys - got_keys)
 R["assistant"]["work_orders_extra"] = sorted(got_keys - db_keys)
 R["assistant"]["briefings_in_db"] = con.execute("select count(*) from briefing_cards").fetchone()[0]
+
+# 完工之後馬上又跳機（修了沒用的迴圈）：完工事件之後 120 秒內同一台機組的跳機
+ev_all = con.execute("select timestamp, turbine_id, source, event_type, title, payload_json from history_events "
+                     "where session_id in (select id from sessions where kind='live') or session_id is null order by id").fetchall() \
+    if con.execute("select count(*) from pragma_table_info('sessions') where name='kind'").fetchone()[0] else \
+    con.execute("select timestamp, turbine_id, source, event_type, title, payload_json from history_events order by id").fetchall()
+finished, trips_by_t = [], {}
+for ts, tid, src, et, title, pj in ev_all:
+    if src == "workflow" and (title or "").startswith("Work finished"):
+        pl = json.loads(pj or "{}"); finished.append((ts, tid, pl.get("repaired") or [], (title or "").split(": ")[-1]))
+    elif src == "plc" and '"kind": "trip"' in (pj or ""):
+        trips_by_t.setdefault(tid, []).append(ts)
+loops = {}
+for ts, tid, rep, bk in finished:
+    t0 = P(ts)
+    nxt = [x for x in trips_by_t.get(tid, []) if 0 <= (P(x) - t0).total_seconds() <= 120]
+    if nxt:
+        d = loops.setdefault(tid, {"n": 0, "with_repair": 0, "first": ts, "last": ts, "work_orders": []})
+        d["n"] += 1; d["with_repair"] += bool(rep); d["last"] = ts; d["work_orders"].append(bk)
+R["retrip_after_finish"] = loops
+R["work_orders_by_turbine"] = dict(Counter(w["turbine_id"] for w in wos).most_common())
 
 # ── 這一輪多的檢查 ──
 last_ts = max(P(rows[-1].timestamp) for rows in readings.values())
