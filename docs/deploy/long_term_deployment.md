@@ -328,6 +328,9 @@ sudo systemctl daemon-reload && sudo systemctl enable --now windmindom
 .\.venv\Scripts\python tools\manage_users.py deactivate wang
 ```
 
+伺服器開著也可以執行，馬上生效：`deactivate` 與 `set-password` 讓這個帳號已經登入的地方全部要重新登入——網頁的下一個動作
+就回到登入頁，即時資料的連線 15 秒內斷開；之後 `activate` 也不會讓停用前的登入又能用（WMOM-20261210-04）。
+
 建好自己的帳號之後，把 `.env` 的 `WMOM_ADMIN_PASSWORD` 那行刪掉（帳號已經在資料庫裡，留著只是多一份明文密碼）。
 
 ### 6.2 給外部 RAG 運維助理一把 API 金鑰
@@ -538,5 +541,5 @@ WMOM-20261207-01（2026-12-07）：14 台 Z72、正式部署的設定（強制�
 - `WMOM_JWT_SECRET` 用自己產生的亂數，不要沿用範例或別台的；外洩了就換一串、重啟（大家重新登入）。
 - 只開在教室 / 實驗室的網路，不要轉到網際網路；要給外面的人用，前面放 VPN 或有 HTTPS 的 nginx（§5.3）。
 - OPC UA（`WMOM_OPCUA_ENABLE`）只收匿名、唯讀，只在實驗室網路打開。
-- API 金鑰一個用途一把，不用了就 `revoke`；帳號離開了就 `deactivate`（工單與簽核的紀錄留著）。
+- API 金鑰一個用途一把，不用了就 `revoke`；帳號離開了就 `deactivate`（工單與簽核的紀錄留著；他已經登入的地方馬上失效）。懷疑某個帳號的登入被別人拿到了，就 `set-password` 那個帳號。
 - 備份裡有帳號資料庫（密碼只存雜湊、金鑰只存 sha256），仍然當成機密保管。

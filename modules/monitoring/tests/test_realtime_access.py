@@ -8,14 +8,19 @@
 2. ``activeFaults`` 只給主管與管理員：WebSocket、``GET /api/turbines``、``/api/turbines/{id}``、
    ``/api/export/snapshot`` 對其他角色是 null；``GET /api/faults/active`` 只給主管。
 3. 不強制登入時照舊：不用 token、什麼都看得到。
+4. token 的帳號（WMOM-20261210-04）：停用、重設密碼、角色改了，連上時就拒絕；連線期間每 ``ACCOUNT_RECHECK_S``
+   秒再查一次、不能用了以 4401 關閉。帳號資料庫讀不到時連上的那一刻以 1011 關閉，連線期間讀不到先不動。
 """
 
 from __future__ import annotations
 
+import asyncio
+import importlib
 import json
 import secrets
 import sys
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional
@@ -32,13 +37,21 @@ MONITORING_ROOT = PROJECT_ROOT / "modules" / "monitoring"
 if str(MONITORING_ROOT) not in sys.path:
     sys.path.insert(0, str(MONITORING_ROOT))
 
+from modules.auth import accounts  # noqa: E402
+from modules.auth.passwords import hash_password  # noqa: E402
+from modules.auth.repository import SqlUserStore  # noqa: E402
+from modules.auth.roles import Role  # noqa: E402
 from modules.auth.tokens import create_access_token  # noqa: E402
+from modules.auth.users import AuthUser, with_sessions_ended  # noqa: E402
 from server import app as app_module  # noqa: E402
 from server import realtime_access as ra  # noqa: E402
 from server.models import TurbineReading, TurbineStatus  # noqa: E402
 from server.routers import export as export_ep  # noqa: E402
 from server.routers import faults as faults_ep  # noqa: E402
 from server.routers import turbines as turbines_ep  # noqa: E402
+
+# ``modules.auth.routers`` 匯出的 ``router`` 蓋掉了同名的子模組：用 import_module 拿模組本身
+auth_router_module = importlib.import_module("modules.auth.routers.auth_router")
 
 FAULT = {"turbine_id": "WT001", "scenario_id": "converter_cooling_fault", "name_zh": "變頻器冷卻故障",
          "severity": 0.42, "phase": "developing", "started_at": "2026-12-10T00:00:00+00:00", "tripped": False}
@@ -375,6 +388,178 @@ def test_active_faults_endpoint_is_for_supervisors(rest_client, monkeypatch) -> 
 
 def test_active_faults_endpoint_open_when_not_enforced(rest_client) -> None:
     assert rest_client.get("/api/faults/active").json() == [FAULT]
+
+
+# ── 4. 帳號停用、重設密碼、角色改了（WMOM-20261210-04） ─────────────────────────
+
+
+@pytest.fixture
+def accounts_db(tmp_path: Path, monkeypatch) -> SqlUserStore:
+    """伺服器的帳號資料庫，查帳號的方式登記好（和伺服器 lifespan 的接法一樣）。"""
+    db = SqlUserStore(f"sqlite:///{tmp_path}/auth.db")
+    db.add(AuthUser("id-boss", "boss", "Boss", Role.SUPERVISOR, hash_password(secrets.token_urlsafe(12))))
+    db.add(AuthUser("id-staff", "staff", "Staff", Role.EMPLOYEE, hash_password(secrets.token_urlsafe(12))))
+    monkeypatch.setattr(auth_router_module, "_store", db)
+    monkeypatch.setattr(accounts, "_lookup", auth_router_module.find_user)
+    return db
+
+
+def _account_token(db: SqlUserStore, username: str) -> str:
+    """和 ``/api/auth/login`` 發的一樣（帶帳號目前的登入版本）。"""
+    user = db.get_by_username(username)
+    assert user is not None
+    return create_access_token(subject=user.id, role=user.role.value, name=user.name, version=user.token_version)
+
+
+def _change(db: SqlUserStore, username: str, change: str) -> None:
+    user = db.get_by_username(username)
+    assert user is not None
+    if change == "deactivate":  # tools/manage_users.py deactivate
+        db.add(with_sessions_ended(replace(user, is_active=False)))
+    elif change == "password-reset":  # tools/manage_users.py set-password
+        db.add(with_sessions_ended(replace(user, password_hash=hash_password(secrets.token_urlsafe(12)))))
+    else:
+        db.add(replace(user, role=Role.EMPLOYEE))
+
+
+_CHANGE_MESSAGE = {"deactivate": accounts.ACCOUNT_DISABLED, "password-reset": accounts.SESSION_ENDED,
+                   "role-change": accounts.ROLE_CHANGED}
+
+
+@pytest.mark.parametrize("change", list(_CHANGE_MESSAGE))
+def test_account_that_can_no_longer_be_used_cannot_connect(ws_client, monkeypatch, accounts_db,
+                                                           change: str) -> None:
+    monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    token = _account_token(accounts_db, "boss")
+    _change(accounts_db, "boss", change)
+    with ws_client.websocket_connect("/ws/realtime") as ws:
+        ws.send_text(json.dumps({"type": "auth", "token": token}))
+        error = _expect_rejected(ws)
+    assert error["message"] == _CHANGE_MESSAGE[change]
+    assert len(app_module.ws_clients) == 0
+
+
+@pytest.mark.parametrize("change", list(_CHANGE_MESSAGE))
+def test_connection_is_closed_at_the_next_account_check(ws_client, monkeypatch, accounts_db, change: str) -> None:
+    """issue 的重現：停用之前連上的即時資料一直收得到。現在每 ACCOUNT_RECHECK_S 秒再查，帳號不能用了就關。"""
+    monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    with ws_client.websocket_connect("/ws/realtime") as ws:
+        ws.send_text(json.dumps({"type": "auth", "token": _account_token(accounts_db, "boss")}))
+        _wait_registered()
+        first_check = time.time() + ra.ACCOUNT_RECHECK_S + 1
+        _broadcast(ws, now=first_check)  # 查過、帳號還能用：照常收
+        assert _recv_json(ws)[0]["activeFaults"] == [FAULT]
+        _change(accounts_db, "boss", change)
+        _broadcast(ws, now=first_check + ra.ACCOUNT_RECHECK_S)
+        error = _expect_rejected(ws)
+    assert error["message"] == _CHANGE_MESSAGE[change]
+    assert len(app_module.ws_clients) == 0
+
+
+def test_other_connections_keep_receiving_when_one_account_is_deactivated(ws_client, monkeypatch,
+                                                                          accounts_db) -> None:
+    monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    with ws_client.websocket_connect("/ws/realtime") as boss, \
+            ws_client.websocket_connect("/ws/realtime") as staff:
+        boss.send_text(json.dumps({"type": "auth", "token": _account_token(accounts_db, "boss")}))
+        staff.send_text(json.dumps({"type": "auth", "token": _account_token(accounts_db, "staff")}))
+        _wait_registered(2)
+        _change(accounts_db, "staff", "deactivate")
+        _broadcast(boss, now=time.time() + ra.ACCOUNT_RECHECK_S + 1)
+        assert _recv_json(boss)[0]["activeFaults"] == [FAULT]
+        _expect_rejected(staff)
+        assert len(app_module.ws_clients) == 1  # 主管那條還登記著（離開 with 之後兩條都會關）
+
+
+def _expect_unavailable(ws) -> Dict[str, object]:
+    error = _recv_json(ws)
+    closing = _recv(ws)
+    assert closing["type"] == "websocket.close", closing
+    assert closing["code"] == ra.UNAVAILABLE_CLOSE_CODE == 1011
+    assert isinstance(error, dict) and error["type"] == "error" and error["code"] == 1011
+    return error
+
+
+def _broken_lookup(_user_id: str) -> Optional[AuthUser]:
+    raise RuntimeError("database is locked")
+
+
+def test_account_database_unavailable_at_connect_closes_with_1011(ws_client, monkeypatch, accounts_db) -> None:
+    """不是 token 的問題：不送 4401（前端會叫人重新登入），以 1011 關閉、前端照一般的斷線重連。"""
+    monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    token = _account_token(accounts_db, "boss")
+    monkeypatch.setattr(accounts, "_lookup", _broken_lookup)
+    with ws_client.websocket_connect("/ws/realtime", headers={"Authorization": f"Bearer {token}"}) as ws:
+        error = _expect_unavailable(ws)
+    assert "database is locked" not in str(error["message"])
+    assert len(app_module.ws_clients) == 0
+
+
+def test_account_database_unavailable_while_connected_keeps_the_connection(ws_client, monkeypatch,
+                                                                            accounts_db) -> None:
+    monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    with ws_client.websocket_connect("/ws/realtime") as ws:
+        ws.send_text(json.dumps({"type": "auth", "token": _account_token(accounts_db, "boss")}))
+        _wait_registered()
+        monkeypatch.setattr(accounts, "_lookup", _broken_lookup)
+        first_check = time.time() + ra.ACCOUNT_RECHECK_S + 1
+        _broadcast(ws, now=first_check)  # 查不到：先不動
+        assert _recv_json(ws)[0]["activeFaults"] == [FAULT]
+        monkeypatch.setattr(accounts, "_lookup", auth_router_module.find_user)
+        _change(accounts_db, "boss", "deactivate")
+        _broadcast(ws, now=first_check + ra.ACCOUNT_RECHECK_S)  # 下一次查得到：關
+        _expect_rejected(ws)
+
+
+def test_connection_without_an_account_is_never_checked(ws_client, monkeypatch) -> None:
+    """不強制登入時連線沒有帳號：不查帳號資料庫。"""
+    calls: List[str] = []
+
+    def lookup(user_id: str) -> Optional[AuthUser]:
+        calls.append(user_id)
+        return None
+
+    monkeypatch.setattr(accounts, "_lookup", lookup)
+    with ws_client.websocket_connect("/ws/realtime") as ws:
+        _wait_registered()
+        _broadcast(ws, now=time.time() + 100 * ra.ACCOUNT_RECHECK_S)
+        assert _recv_json(ws)[0]["activeFaults"] == [FAULT]
+    assert calls == []
+
+
+def test_server_lifespan_registers_the_account_lookup(monkeypatch) -> None:
+    """伺服器啟動時登記查帳號的方式（和登入同一個帳號資料庫），關閉時拿掉。"""
+
+    class _Registry:
+        def migrate_legacy_db(self, _path: Path) -> None:
+            return None
+
+        def ensure_default_farm(self) -> str:
+            return "ft_farm"
+
+    class _Broker:
+        _om_loop = None
+        simulator = None
+
+        def stop(self) -> None:
+            return None
+
+    async def _idle() -> None:
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(app_module, "farm_registry", _Registry())
+    monkeypatch.setattr(app_module, "broker", _Broker())
+    monkeypatch.setattr(app_module, "_apply_continuous_run_settings", lambda _farm_id: None)
+    monkeypatch.setattr(app_module, "_ws_broadcast_loop", _idle)
+    monkeypatch.setattr(accounts, "_lookup", None)
+    monkeypatch.delenv("WMOM_OPCUA_ENABLE", raising=False)
+
+    async def run() -> None:
+        async with app_module.lifespan(app_module.app):
+            assert accounts.get_account_lookup() is auth_router_module.find_user
+        assert accounts.get_account_lookup() is None
+
+    anyio.run(run)
 
 
 # ── 單元 ──────────────────────────────────────────────────────────────────────

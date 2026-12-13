@@ -73,6 +73,11 @@ async def lifespan(app: FastAPI):
     # 工單的時間用風場時鐘（WMOM-20261129-01）
     from modules.workflow import clock as _workflow_clock
     _workflow_clock.set_farm_clock(_farm_clock_for_workflow)
+    # 驗 token 時查帳號還能不能用：停用、重設密碼、改角色之後舊的 token 失效（WMOM-20261210-04）。
+    # 和登入用同一個帳號資料庫；只在伺服器裡登記，自己建 app 的測試與工具照舊只驗簽章與到期時間
+    from modules.auth import accounts as _accounts
+    from modules.auth.routers.auth_router import find_user as _find_user
+    _accounts.set_account_lookup(_find_user)
 
     # Start WebSocket broadcast task（未選來源前 broker.get_all_turbines() 回空、不廣播）
     task = asyncio.create_task(_ws_broadcast_loop())
@@ -101,6 +106,8 @@ async def lifespan(app: FastAPI):
         _failure_rates.set_observation_provider(None)
     if _workflow_clock.get_farm_clock() is _farm_clock_for_workflow:
         _workflow_clock.set_farm_clock(None)
+    if _accounts.get_account_lookup() is _find_user:
+        _accounts.set_account_lookup(None)
     if broker._om_loop is not None:
         broker._om_loop.enabled = False
     task.cancel()
@@ -519,6 +526,9 @@ async def websocket_realtime(ws: WebSocket):
         viewer = await realtime_access.authenticate(ws)
     except realtime_access.RealtimeAuthError as exc:
         await realtime_access.reject(ws, str(exc))
+        return
+    except realtime_access.RealtimeUnavailable as exc:  # 帳號資料庫讀不到（WMOM-20261210-04）
+        await realtime_access.close_unavailable(ws, str(exc))
         return
     except WebSocketDisconnect:
         return

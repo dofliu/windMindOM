@@ -47,9 +47,26 @@ def set_user_store(store: UserStore) -> None:
     _store = store
 
 
+def find_user(user_id: str) -> AuthUser | None:
+    """依 id 取帳號：驗 token 時查帳號還能不能用（WMOM-20261210-04）。
+
+    伺服器啟動時登記給 ``modules.auth.accounts.set_account_lookup``——和登入用同一個帳號資料庫。
+
+    Args:
+        user_id: 帳號 id（token 的 ``sub``）。
+
+    Returns:
+        帳號；沒有是 None。
+    """
+    return _get_store().get_by_id(user_id)
+
+
 @router.post("/login", response_model=TokenResponse)
 def login(payload: LoginRequest) -> TokenResponse:
-    """以帳密登入，成功回 JWT + 主體資訊；失敗 401。"""
+    """以帳密登入，成功回 JWT + 主體資訊；失敗 401。
+
+    token 帶帳號目前的登入版本（``ver``）：停用或重設密碼後版本加一，這個 token 就失效（WMOM-20261210-04）。
+    """
     user = _get_store().authenticate(payload.username, payload.password)
     if user is None:
         raise HTTPException(
@@ -57,7 +74,8 @@ def login(payload: LoginRequest) -> TokenResponse:
             detail="帳號或密碼錯誤",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    token = create_access_token(subject=user.id, role=user.role.value, name=user.name)
+    token = create_access_token(subject=user.id, role=user.role.value, name=user.name,
+                                version=user.token_version)
     return TokenResponse(
         access_token=token,
         actor=ActorInfo(id=user.id, name=user.name, role=user.role),

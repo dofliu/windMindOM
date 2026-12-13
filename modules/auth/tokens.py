@@ -86,6 +86,7 @@ def create_access_token(
     name: str,
     ttl_seconds: int = _DEFAULT_TTL_SECONDS,
     now: float | None = None,
+    version: int = 0,
 ) -> str:
     """簽發一個 HS256 access token。
 
@@ -95,6 +96,8 @@ def create_access_token(
         name: 顯示名（放進 ``name``，方便前端與稽核）。
         ttl_seconds: 有效秒數，預設 12 小時。
         now: 覆寫「現在」時間（epoch 秒），僅測試用；預設 ``time.time()``。
+        version: 帳號的登入版本（``ver``，WMOM-20261210-04）：停用或重設密碼時帳號的版本加一，之前發出的
+            token 版本對不上就失效（``modules/auth/accounts.py``）。
 
     Returns:
         編碼後的 JWT 字串。
@@ -107,6 +110,7 @@ def create_access_token(
         "name": name,
         "iat": issued_at,
         "exp": issued_at + int(ttl_seconds),
+        "ver": int(version),
     }
     segments = [
         _b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8")),

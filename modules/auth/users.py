@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 from uuid import uuid4
 
@@ -33,7 +33,11 @@ _DEMO_PASSWORD = "demo1234"  # noqa: S105
 
 @dataclass(frozen=True)
 class AuthUser:
-    """一個可登入的使用者。``id`` 即簽核/派工 action 帶的 ``actor_id``。"""
+    """一個可登入的使用者。``id`` 即簽核/派工 action 帶的 ``actor_id``。
+
+    ``token_version``：登入版本（WMOM-20261210-04）。登入時寫進 token 的 ``ver``；停用或重設密碼時加一
+    （:func:`with_sessions_ended`），之前發出的 token 版本對不上就失效——恢復帳號不會讓舊的 token 又能用。
+    """
 
     id: str
     username: str
@@ -41,12 +45,26 @@ class AuthUser:
     role: Role
     password_hash: str
     is_active: bool = True
+    token_version: int = 0
+
+
+def with_sessions_ended(user: AuthUser) -> AuthUser:
+    """同一個帳號、登入版本加一：這個帳號之前發出的 token 全部失效（停用、重設密碼時用）。
+
+    Args:
+        user: 帳號。
+
+    Returns:
+        ``token_version`` 加一的副本。
+    """
+    return replace(user, token_version=user.token_version + 1)
 
 
 class UserStore(Protocol):
     """user store 介面。``InMemoryUserStore``（dev）與 ``SqlUserStore``（prod）皆滿足。"""
 
     def add(self, user: AuthUser) -> None: ...
+    def get_by_id(self, user_id: str) -> AuthUser | None: ...
     def get_by_username(self, username: str) -> AuthUser | None: ...
     def authenticate(self, username: str, password: str) -> AuthUser | None: ...
     def list_users(self) -> list[AuthUser]: ...
@@ -64,6 +82,10 @@ class InMemoryUserStore:
     def add(self, user: AuthUser) -> None:
         """加入（或覆寫）一個 user。"""
         self._by_username[user.username.lower()] = user
+
+    def get_by_id(self, user_id: str) -> AuthUser | None:
+        """依 id 取 user（驗 token 時用，``sub`` 是 id）；無則 ``None``。"""
+        return next((user for user in self._by_username.values() if user.id == user_id), None)
 
     def get_by_username(self, username: str) -> AuthUser | None:
         """依 username（大小寫不敏感）取 user；無則 ``None``。"""

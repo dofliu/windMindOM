@@ -86,3 +86,44 @@ def test_the_admin_from_the_settings_is_created_first(auth_db: Path, monkeypatch
     assert admin is not None and admin.role is Role.ADMIN
     assert server.authenticate("wang", "wang-pass-123") is not None
     assert cli.main(["list"]) == 0 and "建立管理員" not in capsys.readouterr().out, "只在資料庫是空的時候"
+
+
+def test_deactivate_and_password_reset_end_the_sessions_on_the_running_server(auth_db: Path, monkeypatch) -> None:
+    """WMOM-20261210-04：伺服器開著、這支在另一個程序停用 / 重設密碼——停用前 / 重設前發的 token 下一個請求就失效，
+    恢復帳號也不會讓它們又能用。伺服器那邊開的是另一個 store 物件（同一個資料庫），沒有快取。"""
+    import secrets
+
+    from modules.auth import accounts
+    from modules.auth.tokens import create_access_token, decode_access_token
+
+    monkeypatch.setenv("WMOM_JWT_SECRET", secrets.token_hex(16))
+    _stdin(monkeypatch, "first-pass\n")
+    assert cli.main(["create", "chen", "--name", "陳", "--role", "leader", "--password-stdin"]) == 0
+    server = SqlUserStore(f"sqlite:///{auth_db}")
+    monkeypatch.setattr(accounts, "_lookup", server.get_by_id)
+
+    def login(password: str) -> dict:
+        user = server.authenticate("chen", password)
+        assert user is not None
+        token = create_access_token(subject=user.id, role=user.role.value, name=user.name,
+                                    version=user.token_version)  # 同 /api/auth/login
+        return decode_access_token(token)
+
+    before = login("first-pass")
+    accounts.check_token_payload(before)
+    assert cli.main(["deactivate", "chen"]) == 0
+    with pytest.raises(accounts.AccountError, match="停用"):
+        accounts.check_token_payload(before)
+    assert cli.main(["activate", "chen"]) == 0
+    with pytest.raises(accounts.AccountError):
+        accounts.check_token_payload(before)
+    second = login("first-pass")
+    accounts.check_token_payload(second)
+
+    _stdin(monkeypatch, "second-pass\n")
+    assert cli.main(["set-password", "chen", "--password-stdin"]) == 0
+    with pytest.raises(accounts.AccountError):
+        accounts.check_token_payload(second)
+    third = login("second-pass")
+    accounts.check_token_payload(third)
+    assert [before["ver"], second["ver"], third["ver"]] == [0, 1, 2]

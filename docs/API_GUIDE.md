@@ -294,6 +294,13 @@ server writes WebSocket URLs, query string included, to its log, so `?token=` is
 injected fault scenario — the answer) is only filled in for supervisors and admins; other roles get `null`. Without
 `WMOM_AUTH_ENFORCE` no token is needed and everything is sent, as before.
 
+**Accounts (WMOM-20261210-04).** A token is only good while its account is: deactivating the account, resetting its
+password (`tools/manage_users.py deactivate` / `set-password`) or changing its role ends every login made before —
+REST answers 401 at the next request, and an open `/ws/realtime` connection is re-checked every 15 seconds and closed
+with 4401. Reactivating an account does not bring old tokens back. If the server cannot read the account database
+it answers 503 (REST) or closes with 1011 at connect (reconnect later; this is not a login problem); a check that fails
+on an open connection leaves it open until the next one.
+
 ```python
 import websocket
 import json
