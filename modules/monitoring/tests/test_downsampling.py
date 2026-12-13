@@ -362,8 +362,8 @@ def test_farm_trend_reads_the_aggregates_on_the_farm_clock(storage: Storage, mon
         result = trend(name)
         assert result["count"] == points, name
         assert {p["totalPower"] for p in result["data"]} == {4.5}, name
-    # 不認得的範圍當成 5 分鐘（照舊）；沒有模擬器時短範圍也讀彙整表
-    assert trend("1h")["count"] == 59 and trend("nonsense")["count"] == 4, "最後一分鐘還沒彙整"
+    # 沒有模擬器時短範圍也讀彙整表（不認得的範圍在 HTTP 層就回 422，WMOM-20261210-06，見 test_input_checks.py）
+    assert trend("1h")["count"] == 59 and trend("5m")["count"] == 4, "最後一分鐘還沒彙整"
 
     # 沒有風場時鐘（真實 SCADA）時用實際時間：一年多前的資料不在視窗裡
     monkeypatch.setattr(Broker, "farm_clock", staticmethod(lambda: None))
