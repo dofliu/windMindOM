@@ -26,7 +26,6 @@ import argparse
 import getpass
 import os
 import sys
-from dataclasses import replace
 from pathlib import Path
 from typing import List, Optional
 from uuid import uuid4
@@ -37,7 +36,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from modules.auth.passwords import hash_password  # noqa: E402
 from modules.auth.roles import Role  # noqa: E402
-from modules.auth.users import AuthUser, with_sessions_ended  # noqa: E402
+from modules.auth.users import AuthUser  # noqa: E402
 
 MIN_PASSWORD_LENGTH = 8  # 同 modules/auth/schemas.py 的 CreateUserRequest
 DEFAULT_AUTH_DB_URL = "sqlite:///./wmom_auth.db"  # 同 modules/auth/users.py
@@ -132,14 +131,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         except ValueError as exc:
             print(f"錯誤：{exc}", file=sys.stderr)
             return 2
-        store.add(with_sessions_ended(replace(existing, password_hash=hash_password(password))))
+        # 登入版本在資料庫裡加一（伺服器那邊同時改也不會少加），之前發出的 token 全部失效
+        store.update_account(username, password_hash=hash_password(password), end_sessions=True)
         print(f"已重設 {username} 的密碼；這個帳號已經登入的地方要用新密碼重新登入。")
         return 0
     if args.command == "activate":
-        store.add(replace(existing, is_active=True))
-        print(f"已恢復帳號 {username}。")
+        # 恢復也加一：停用前發出、還沒到期的 token 不會因為恢復又能用（包括這個欄位之前就停用的帳號）
+        store.update_account(username, is_active=True, end_sessions=True)
+        print(f"已恢復帳號 {username}；要重新登入。")
         return 0
-    store.add(with_sessions_ended(replace(existing, is_active=False)))
+    store.update_account(username, is_active=False, end_sessions=True)
     print(f"已停用帳號 {username}；已經登入的地方馬上失效。")
     return 0
 

@@ -5,9 +5,9 @@ token 是簽過的、12 小時有效；以前只驗簽章與到期時間，帳�
 
 - 帳號要存在、有效（``is_active``）；
 - 角色要和 token 裡的一樣（角色改了要重新登入，不然舊的 token 帶著舊的權限）；
-- 登入版本要對得上：token 的 ``ver`` ＝帳號的 ``token_version``。停用、重設密碼時版本加一
-  （``users.with_sessions_ended``），之前發出的 token 全部失效——恢復帳號也不會讓它們又能用。
-  這個欄位之前發出的 token 沒有 ``ver``，當作 0（帳號的版本一開始也是 0）。
+- 登入版本要對得上：token 的 ``ver`` ＝帳號的 ``token_version``。停用、恢復、重設密碼時版本加一
+  （``UserStore.update_account`` 的 ``end_sessions``，在資料庫裡加），之前發出的 token 全部失效。恢復也加：
+  這個欄位之前就停用的帳號版本還是 0，停用前發的 token（沒有 ``ver``，當作 0）不會因為恢復帳號又能用。
 
 查帳號的方式由伺服器在啟動時登記（``set_account_lookup``，``modules/monitoring/server/app.py`` 的
 lifespan，用登入用的同一個帳號資料庫）；沒有登記時不查（只驗簽章與到期——自己建 app 的測試與工具）。

@@ -5,8 +5,8 @@
 1. 伺服器登記了查帳號的方式時（``accounts.set_account_lookup``），每次驗 token 都查帳號——
    ``get_current_actor``（``/api/auth/me``、``require_role`` / ``require_roles``）、``resolve_actor_id``、
    ``resolve_actor_id_optional`` 都是：帳號不存在、停用、角色改了、登入版本對不上 → 401；查帳號出錯 → 503。
-2. 停用與重設密碼讓登入版本加一（``with_sessions_ended``），恢復帳號不會讓舊的 token 又能用；重新登入拿到的
-   token 帶新的版本、可以用。
+2. 停用、恢復與重設密碼讓登入版本加一（``update_account`` 的 ``end_sessions``，在資料庫裡加），恢復帳號不會
+   讓舊的 token 又能用（包括這個欄位之前就停用的帳號）；重新登入拿到的 token 帶新的版本、可以用。
 3. 資料庫裡的版本只往上：拿較早讀出的帳號寫回去不會把版本改回去。
 4. 之前建的帳號資料庫（沒有 ``token_version`` 欄）開檔時補上，已有的帳號是 0；之前發出、沒有 ``ver`` 的 token
    當作 0——升級不用叫每個人重新登入。
@@ -107,9 +107,12 @@ def _bearer(token: str) -> Dict[str, str]:
 
 def _deactivate(db: SqlUserStore, username: str) -> None:
     """和 ``tools/manage_users.py deactivate`` 一樣。"""
-    user = db.get_by_username(username)
-    assert user is not None
-    db.add(with_sessions_ended(replace(user, is_active=False)))
+    assert db.update_account(username, is_active=False, end_sessions=True) is not None
+
+
+def _activate(db: SqlUserStore, username: str) -> None:
+    """和 ``tools/manage_users.py activate`` 一樣：恢復也讓登入版本加一。"""
+    assert db.update_account(username, is_active=True, end_sessions=True) is not None
 
 
 def _legacy_token(subject: str, role: str) -> str:
@@ -177,24 +180,20 @@ def test_reactivating_does_not_revive_old_tokens(store: SqlUserStore) -> None:
     client = _client()
     old = _login(client, "bob")
     _deactivate(store, "bob")
-    user = store.get_by_username("bob")
-    assert user is not None
-    store.add(replace(user, is_active=True))  # tools/manage_users.py activate
+    _activate(store, "bob")
 
     response = client.get("/api/auth/me", headers=_bearer(old))
     assert response.status_code == 401
     assert response.json()["detail"] == accounts.SESSION_ENDED
     fresh = _login(client, "bob")
-    assert tokens.decode_access_token(fresh)["ver"] == 1
+    assert tokens.decode_access_token(fresh)["ver"] == 2, "停用、恢復各加一"
     assert client.get("/api/auth/me", headers=_bearer(fresh)).json()["id"] == "id-bob"
 
 
 def test_password_reset_ends_existing_sessions(store: SqlUserStore) -> None:
     client = _client()
     old = _login(client, "alice")
-    user = store.get_by_username("alice")
-    assert user is not None
-    store.add(with_sessions_ended(replace(user, password_hash=hash_password(_NEW_PW))))  # set-password
+    store.update_account("alice", password_hash=hash_password(_NEW_PW), end_sessions=True)  # set-password
 
     response = client.get("/api/auth/me", headers=_bearer(old))
     assert response.status_code == 401 and response.json()["detail"] == accounts.SESSION_ENDED
@@ -283,6 +282,43 @@ def test_old_auth_database_gets_the_column(tmp_path: Path, monkeypatch: pytest.M
     with sqlite3.connect(path) as conn:
         columns = [row[1] for row in conn.execute("PRAGMA table_info(auth_users)")]
     assert columns.count("token_version") == 1
+
+
+def test_reactivating_an_account_disabled_before_the_upgrade_does_not_revive_its_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """這個欄位之前就停用的帳號：版本還是 0，停用前發的 token 沒有 ``ver``（當作 0）。恢復時不加版本的話，
+    那些還沒到期的 token 又對得上（2026-12-13 程式審查）。"""
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as conn:  # 這次改動之前的表；帳號在那時候就停用了
+        conn.execute("CREATE TABLE auth_users (id VARCHAR(64) NOT NULL, username VARCHAR(128) NOT NULL, "
+                     "name VARCHAR(256) NOT NULL, role VARCHAR(32) NOT NULL, password_hash VARCHAR(512) NOT NULL, "
+                     "is_active BOOLEAN NOT NULL, PRIMARY KEY (id))")
+        conn.execute("CREATE UNIQUE INDEX ix_auth_users_username ON auth_users (username)")
+        conn.execute("INSERT INTO auth_users VALUES ('id-old', 'old', 'Old', 'leader', ?, 0)",
+                     (hash_password(_PW),))
+    db = SqlUserStore(f"sqlite:///{path}")
+    monkeypatch.setattr(accounts, "_lookup", db.get_by_id)
+    legacy = tokens.decode_access_token(_legacy_token("id-old", "leader"))
+    with pytest.raises(accounts.AccountError, match="停用"):
+        accounts.check_token_payload(legacy)
+    _activate(db, "old")
+    with pytest.raises(accounts.AccountError) as exc_info:
+        accounts.check_token_payload(legacy)
+    assert str(exc_info.value) == accounts.SESSION_ENDED
+    user = db.get_by_id("id-old")
+    assert user is not None and user.is_active and user.token_version == 1
+
+
+def test_in_memory_store_updates_only_the_given_fields() -> None:
+    user = AuthUser("id-m", "mem", "Mem", Role.TREASURY, "hash", token_version=3)
+    memory = InMemoryUserStore([user])
+    stopped = memory.update_account("MEM", is_active=False, end_sessions=True)
+    assert stopped == replace(user, is_active=False, token_version=4)
+    renamed = memory.update_account("mem", password_hash="hash-2")
+    assert renamed == replace(user, is_active=False, token_version=4, password_hash="hash-2")
+    assert memory.get_by_id("id-m") == renamed
+    assert memory.update_account("nobody", is_active=True) is None
 
 
 def test_legacy_token_without_version_still_works_until_the_account_changes(store: SqlUserStore) -> None:
