@@ -336,6 +336,8 @@ const WorkflowPage: React.FC<Props> = ({ lang, turbines, initialInspectionTurbin
             <span style={{ fontSize: 11 }}>
               {ui('Acting as', '目前身份')}:{' '}
               <span style={{ color: C.accent, fontWeight: 600 }}>{currentUser.name}</span>
+              {/* 沒有登入時是開發用的模擬身分；登入時就是登入的帳號（WMOM-20261210-05） */}
+              {currentUser.simulated && ui(' (mock login)', '（模擬登入）')}
             </span>
           </span>
         }

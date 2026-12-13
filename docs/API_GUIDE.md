@@ -138,6 +138,21 @@ WCNV_FreqWattDerate # Frequency-watt derate factor
 
 > **給外部系統用的唯讀 API 不在本檔**：`/api/ext/v1`（API 金鑰、只給可觀測資料與警報）見 [`docs/integration/external_api_v1.md`](integration/external_api_v1.md)。本檔以下的端點是操作端（登入的人員）用的，其中有些會回傳故障注入資訊，不要開給外部系統。
 
+### Login and accounts
+
+| Endpoint | Who | What |
+|----------|-----|------|
+| `GET /api/auth/mode` | anyone, no login | `{"login_required": true}` when the server runs with `WMOM_AUTH_ENFORCE=true`. The web front end asks this first and, when login is required, shows only the login page until someone signs in (no other request before login). |
+| `POST /api/auth/login` | anyone | `{"username", "password"}` → `{"access_token", "token_type": "bearer", "actor": {"id", "name", "role"}}`; 401 on a wrong password or an inactive account. |
+| `GET /api/auth/me` | logged in | The account behind the token (`id`, `name`, `role`). |
+| `GET /api/auth/assignees` | employee, leader, supervisor, admin (the same as creating a work order); open without `WMOM_AUTH_ENFORCE` | The people a work order can be assigned to: active employee and leader accounts, `[{"id", "name", "role"}]`, employees first, by name. No login names. |
+| `GET` / `POST /api/auth/users`, `/api/auth/api-keys` | admin | Accounts and external API keys (also `tools/manage_users.py`, `tools/external_api_keys.py`). |
+
+When login is required, the work-order writes use the token's account as the actor (`actor_id` in a request body is
+ignored), and the web front end shows the logged-in account as the current user; the mock identities of the
+development switcher are only used when nobody is logged in on a server that does not require login. The same person
+cannot sign two consecutive levels of one approval chain (409, "同一個人不能連簽兩階（職責分離）…").
+
 ### Realtime Data
 
 #### GET `/api/turbines`

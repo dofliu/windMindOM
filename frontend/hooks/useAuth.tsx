@@ -11,6 +11,11 @@
  *
  * actor 持久化：登入者資訊（id/name/role）存 localStorage（key `wmom_auth_actor`），
  * 重整後還原顯示（僅在仍持有 token 時）。token 由 authClient 管；logout / 401 兩者同清。
+ *
+ * 要不要登入（WMOM-20261210-05）：mount 時問一次 `GET /api/auth/mode`（`loginRequired`，問到之前是
+ * `null`）。要登入的伺服器（`WMOM_AUTH_ENFORCE=true`）由 App 先只顯示登入頁、登入之前不掛其他畫面
+ *（以前登入前就送了 6 個 API，都是 401，登入框的標題還是「連線階段已過期」）。問不到當作不用登入（照舊：
+ * 畫面照常掛、API 收到 401 再彈登入）；之後收到 401 時再問一次（開網頁時伺服器還沒起來的情況）。
  */
 
 import React, {
@@ -19,6 +24,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -56,6 +62,10 @@ interface AuthContextValue {
   loginOpen: boolean;
   /** true = 因 401 被導回（vs 使用者主動開登入）；影響 overlay 標題文案。 */
   sessionExpired: boolean;
+  /**
+   * 這台伺服器要不要登入：`null`＝還在問；`true`＝要（登入之前只顯示登入頁）；`false`＝不用（或問不到）。
+   */
+  loginRequired: boolean | null;
   openLogin: () => void;
   closeLogin: () => void;
   /** 帳密登入；成功 set actor + 關 overlay，失敗 throw（caller 顯示錯誤）。 */
@@ -72,17 +82,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const [loginOpen, setLoginOpen] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [loginRequired, setLoginRequired] = useState<boolean | null>(null);
 
-  // 掛 401 handler：authFetch 收到 401 已清 token → 這裡清 actor state + 彈登入頁。
+  // 問伺服器要不要登入。卸載之後回來的結果不理；問不到當作不用登入（畫面照常掛，401 時再問）。
+  const mounted = useRef(true);
+  const askMode = useCallback(() => {
+    authApi.mode().then(
+      mode => {
+        if (mounted.current) setLoginRequired(mode.login_required);
+      },
+      () => {
+        if (mounted.current) setLoginRequired(prev => prev ?? false);
+      },
+    );
+  }, []);
+  useEffect(() => {
+    mounted.current = true;
+    askMode();
+    return () => {
+      mounted.current = false;
+    };
+  }, [askMode]);
+
+  // 掛 401 handler：authFetch 收到 401 已清 token → 這裡清 actor state + 彈登入頁，並再問一次要不要登入
+  //（開網頁時問不到、當成不用登入的話，這時才知道其實要）
   useEffect(() => {
     onUnauthorized(() => {
       writeStoredActor(null);
       setActor(null);
       setSessionExpired(true);
       setLoginOpen(true);
+      askMode();
     });
     return () => onUnauthorized(null);
-  }, []);
+  }, [askMode]);
 
   const login = useCallback(async (username: string, password: string) => {
     const a = await authApi.login(username, password); // 失敗 throw（帶後端 detail）
@@ -112,12 +145,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isAuthenticated: actor !== null,
       loginOpen,
       sessionExpired,
+      loginRequired,
       openLogin,
       closeLogin,
       login,
       logout,
     }),
-    [actor, loginOpen, sessionExpired, openLogin, closeLogin, login, logout],
+    [actor, loginOpen, sessionExpired, loginRequired, openLogin, closeLogin, login, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -135,3 +169,10 @@ export const useAuth = (): AuthContextValue => {
   }
   return ctx;
 };
+
+/**
+ * 同 {@link useAuth}，但沒有 `<AuthProvider>` 時回 `null`（不丟錯）。
+ *
+ * 給 `UserProvider` 用：有登入就以登入的帳號為目前的使用者；單獨測元件、沒包 AuthProvider 時照舊用模擬身分。
+ */
+export const useOptionalAuth = (): AuthContextValue | null => useContext(AuthContext);

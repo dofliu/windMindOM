@@ -557,9 +557,11 @@ function makeApprovals(over: Partial<UsePendingApprovalsResult> = {}): UsePendin
 
 function makeCurrentUserResult(over: Partial<UserContextValue> = {}): UserContextValue {
   return {
-    currentUser: USER,
+    currentUser: { id: USER.id, name: USER.name, simulated: true },
+    mockUser: USER,
     setCurrentUser: vi.fn(),
     availableUsers: [USER] as ReadonlyArray<MockUser>,
+    canSwitchUser: true,
     ...over,
   };
 }

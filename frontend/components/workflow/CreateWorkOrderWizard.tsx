@@ -3,7 +3,7 @@
  *
  * Step 1：選風機（從 active farm 的 turbines 列表）
  * Step 2：工單細節（type / priority / title / description / source_alarm_code 選填）
- * Step 3：派工 + 工時（assignee_id 選填、crew_size、estimated_hours 選填）
+ * Step 3：派工 + 工時（assignee_id 選填——從清單選人，WMOM-20261210-05；crew_size、estimated_hours 選填）
  *
  * 提交後呼叫 onSubmit (CreateWorkOrderRequest)，呼叫端決定要 close modal + refresh list。
  */
@@ -19,6 +19,7 @@ import {
   type WorkOrderType,
 } from '../../services/workOrderService';
 import { priorityLabel, priorityTone, typeLabel } from './statusUtils';
+import AssigneeSelect from './AssigneeSelect';
 import {
   type TurbineData,
   TurbineStatus,
@@ -63,7 +64,7 @@ const CreateWorkOrderWizard: React.FC<Props> = ({
   const [description, setDescription] = useState('');
   const [sourceAlarmCode, setSourceAlarmCode] = useState('');
 
-  // Step 3：派工 + 工時
+  // Step 3：派工 + 工時（空字串＝先不指派）
   const [assigneeId, setAssigneeId] = useState('');
   const [crewSize, setCrewSize] = useState(1);
   const [estimatedHours, setEstimatedHours] = useState('');
@@ -85,7 +86,7 @@ const CreateWorkOrderWizard: React.FC<Props> = ({
     description: description.trim(),
     priority,
     source_alarm_code: sourceAlarmCode.trim() || null,
-    assignee_id: assigneeId.trim() || null,
+    assignee_id: assigneeId || null,
     crew_size: crewSize,
     estimated_hours: estimatedHours.trim() === '' ? null : Number(estimatedHours),
   });
@@ -335,22 +336,14 @@ const CreateWorkOrderWizard: React.FC<Props> = ({
                 <h3 style={{ margin: 0, fontSize: 14, color: C.text }}>
                   {ui('Assignment & estimated effort', '派工與工時預估')}
                 </h3>
-                <Field
-                  label={`${ui('Assignee user UUID', '派工人員 UUID')} (${ui('optional', '選填')})`}
-                  hint={ui(
-                    'Leave blank for unassigned DRAFT. Auth integration lands in M5+.',
-                    '空白即為未指派 DRAFT；認證整合於 M5+ 上線。',
-                  )}
-                >
-                  <Input
-                    value={assigneeId}
-                    onChange={setAssigneeId}
-                    placeholder="00000000-0000-0000-0000-000000000000"
-                    fullWidth
-                    monospace
-                    ariaLabel={ui('Assignee UUID', '派工人員 UUID')}
-                  />
-                </Field>
+                <AssigneeSelect
+                  value={assigneeId}
+                  onChange={setAssigneeId}
+                  emptyLabel={ui('Not yet (choose when dispatching)', '先不指派（派工時再選）')}
+                  label={`${ui('Assignee', '派工人員')} (${ui('optional', '選填')})`}
+                  ariaLabel={ui('Assignee', '派工人員')}
+                  lang={lang}
+                />
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
                   <Field label={ui('Crew size', '工班人數')}>
                     <Input

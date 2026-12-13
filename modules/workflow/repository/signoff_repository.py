@@ -54,6 +54,14 @@ _uuid_to_str = uuid_to_str
 _str_to_uuid = str_to_uuid
 _json_safe = json_safe
 
+# 簽核層級的中文名稱（錯誤訊息用；和前端 statusUtils.signoffLevelLabel 一樣）
+_LEVEL_LABELS_ZH: dict[str, str] = {
+    SignoffLevel.EMPLOYEE.value: "員工",
+    SignoffLevel.LEADER.value: "組長",
+    SignoffLevel.SUPERVISOR.value: "主管",
+    SignoffLevel.TREASURY.value: "總務",
+}
+
 
 # ─────────────────────────────────────────────────────────────────────────
 # Exceptions
@@ -447,11 +455,12 @@ class SignoffRepository:
             ).limit(1)
         ).first()
         if prior_decider is not None:
+            # 這段訊息會原樣顯示給簽核的人（409 的 detail）：講清楚要怎麼做，不提伺服器的開發開關
+            #（WMOM-20261210-05：以前寫「set WMOM_DEV_MODE=true to bypass」）
+            prior_level = _LEVEL_LABELS_ZH.get(str(prior_decider[1]), str(prior_decider[1]))
             raise SignoffActionError(
-                f"actor {actor_id} already decided a prior step in chain "
-                f"{chain_orm.id} (level={prior_decider[1]}); separation of duties "
-                "prohibits same person signing consecutive levels; "
-                "set WMOM_DEV_MODE=true to bypass for demo"
+                f"同一個人不能連簽兩階（職責分離）：這份簽核的前一階（{prior_level}）是你簽的，"
+                "這一階要由別人簽"
             )
 
     def _validate_step_decidable(

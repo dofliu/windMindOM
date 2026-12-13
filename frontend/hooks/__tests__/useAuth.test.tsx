@@ -8,14 +8,18 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import React from 'react';
-import { AuthProvider, useAuth } from '../useAuth';
+import { AuthProvider, useAuth, useOptionalAuth } from '../useAuth';
 import * as authClient from '../../services/authClient';
 
 vi.mock('../../services/authClient', async importOriginal => {
   const actual = await importOriginal<typeof import('../../services/authClient')>();
   return {
     ...actual,
-    authApi: { login: vi.fn(), me: vi.fn() },
+    authApi: {
+      login: vi.fn(),
+      me: vi.fn(),
+      mode: vi.fn(() => Promise.resolve({ login_required: false })),
+    },
     clearAuthToken: vi.fn(),
     getAuthToken: vi.fn(() => null),
     onUnauthorized: vi.fn(),
@@ -30,6 +34,7 @@ function Harness() {
       <div data-testid="authed">{String(auth.isAuthenticated)}</div>
       <div data-testid="open">{String(auth.loginOpen)}</div>
       <div data-testid="expired">{String(auth.sessionExpired)}</div>
+      <div data-testid="required">{String(auth.loginRequired)}</div>
       <button onClick={() => void auth.login('u', 'p')}>do-login</button>
       <button onClick={auth.logout}>do-logout</button>
       <button onClick={auth.openLogin}>do-open</button>
@@ -58,6 +63,8 @@ beforeEach(() => {
   vi.mocked(authClient.authApi.login).mockReset();
   vi.mocked(authClient.clearAuthToken).mockReset();
   vi.mocked(authClient.onUnauthorized).mockReset();
+  vi.mocked(authClient.authApi.mode).mockReset();
+  vi.mocked(authClient.authApi.mode).mockResolvedValue({ login_required: false });
 });
 
 afterEach(cleanup);
@@ -134,5 +141,63 @@ describe('AuthProvider / useAuth', () => {
     renderProvider();
     expect(screen.getByTestId('actor').textContent).toBe('Bob');
     expect(screen.getByTestId('authed').textContent).toBe('true');
+  });
+
+  // ── 要不要登入（WMOM-20261210-05）────────────────────────────────────────
+
+  it('mount 時問伺服器要不要登入：問到之前是 null，之後是伺服器的答案', async () => {
+    let answer: (mode: { login_required: boolean }) => void = () => {};
+    vi.mocked(authClient.authApi.mode).mockReturnValue(
+      new Promise(resolve => {
+        answer = resolve;
+      }),
+    );
+    renderProvider();
+    expect(screen.getByTestId('required').textContent).toBe('null');
+    await act(async () => answer({ login_required: true }));
+    expect(screen.getByTestId('required').textContent).toBe('true');
+    expect(vi.mocked(authClient.authApi.mode)).toHaveBeenCalledTimes(1);
+  });
+
+  it('問不到 → 當作不用登入（畫面照常掛）', async () => {
+    vi.mocked(authClient.authApi.mode).mockRejectedValue(new Error('down'));
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('required').textContent).toBe('false'));
+  });
+
+  it('收到 401 → 再問一次（開網頁時問不到，這時才知道要登入）', async () => {
+    vi.mocked(authClient.authApi.mode)
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValueOnce({ login_required: true });
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('required').textContent).toBe('false'));
+
+    act(() => getRegisteredHandler()!());
+
+    await waitFor(() => expect(screen.getByTestId('required').textContent).toBe('true'));
+    expect(vi.mocked(authClient.authApi.mode)).toHaveBeenCalledTimes(2);
+  });
+
+  it('401 之後再問也問不到 → 保留原本的答案（不會從「要登入」退回「不用」）', async () => {
+    vi.mocked(authClient.authApi.mode)
+      .mockResolvedValueOnce({ login_required: true })
+      .mockRejectedValueOnce(new Error('down'));
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('required').textContent).toBe('true'));
+
+    act(() => getRegisteredHandler()!());
+
+    await waitFor(() => expect(vi.mocked(authClient.authApi.mode)).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(screen.getByTestId('required').textContent).toBe('true');
+  });
+
+  it('useOptionalAuth：沒有 AuthProvider 時回 null（不丟錯）', () => {
+    function Probe() {
+      const auth = useOptionalAuth();
+      return <div data-testid="probe">{auth === null ? 'none' : 'some'}</div>;
+    }
+    render(<Probe />);
+    expect(screen.getByTestId('probe').textContent).toBe('none');
   });
 });

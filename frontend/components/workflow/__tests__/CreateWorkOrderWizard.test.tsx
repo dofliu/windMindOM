@@ -11,7 +11,8 @@
  * （submitting 中態 / onSubmit reject 回填錯誤卡且不關閉）**。先前無任何測試覆蓋。
  *
  * 延續既有 render 測試範式（ThemeProvider 包裹 + jest-dom matcher + afterEach cleanup）。
- * 本元件不依賴 useCurrentUser，故僅需 ThemeProvider。工廠以結構式滿足型別（不用 `as` 強轉）；
+ * 派工人員從清單選（WMOM-20261210-05，`AssigneeSelect` → `useCurrentUser`），故包 `UserProvider`：沒有登入＝
+ * 清單是模擬身分裡做現場工作的人。工廠以結構式滿足型別（不用 `as` 強轉）；
  * async 送出以受控 Promise 斷言中間態並一律 await 收尾（resolve + waitFor）以免 act 警告。
  */
 
@@ -20,6 +21,7 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-li
 import React from 'react';
 import CreateWorkOrderWizard from '../CreateWorkOrderWizard';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
+import { UserProvider } from '../../../hooks/useCurrentUser';
 import { type TurbineData, TurbineStatus } from '../../../types';
 import type { CreateWorkOrderRequest } from '../../../services/workOrderService';
 
@@ -66,14 +68,16 @@ function renderWizard(opts: RenderOpts = {}) {
   const onSubmit = opts.onSubmit ?? vi.fn().mockResolvedValue(undefined);
   render(
     <ThemeProvider>
-      <CreateWorkOrderWizard
-        farmId="farm-a"
-        turbines={opts.turbines ?? DEFAULT_TURBINES}
-        preselectTurbineId={opts.preselectTurbineId}
-        onClose={onClose}
-        onSubmit={onSubmit}
-        lang={opts.lang ?? 'zh'}
-      />
+      <UserProvider>
+        <CreateWorkOrderWizard
+          farmId="farm-a"
+          turbines={opts.turbines ?? DEFAULT_TURBINES}
+          preselectTurbineId={opts.preselectTurbineId}
+          onClose={onClose}
+          onSubmit={onSubmit}
+          lang={opts.lang ?? 'zh'}
+        />
+      </UserProvider>
     </ThemeProvider>,
   );
   return { onClose, onSubmit };
@@ -284,7 +288,13 @@ describe('CreateWorkOrderWizard — Step 3 派工與工時', () => {
     renderWizard();
     gotoStep3();
     expect(screen.getByText('第 3 步 / 共 3 步')).toBeInTheDocument();
-    expect(screen.getByLabelText('派工人員 UUID')).toBeInTheDocument();
+    expect(screen.getByLabelText('派工人員')).toBeInTheDocument();
+    // 從清單選人，預設先不指派；沒有 UUID 輸入框、沒有開發期的文案
+    expect((screen.getByLabelText('派工人員') as HTMLSelectElement).value).toBe('');
+    expect(
+      within(screen.getByLabelText('派工人員')).getAllByRole('option').map(o => o.textContent),
+    ).toEqual(['先不指派（派工時再選）', 'Alice Chen（員工）', 'Bob Lin（組長）', 'Owner (dev)（員工）']);
+    expect(screen.queryByText(/UUID|M5\+/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('工班人數')).toBeInTheDocument();
     expect(screen.getByLabelText('預估工時')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '建立工單' })).toBeInTheDocument();
@@ -352,7 +362,7 @@ describe('CreateWorkOrderWizard — 送出', () => {
     });
   });
 
-  it('estimated_hours 空白送 null；source_alarm_code / assignee 有填則送 trim 值', async () => {
+  it('estimated_hours 空白送 null；source_alarm_code 有填送 trim 值；選了派工人員送他的 id', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     renderWizard({ onSubmit });
     gotoStep2('WT-02');
@@ -361,8 +371,8 @@ describe('CreateWorkOrderWizard — 送出', () => {
     fireEvent.change(screen.getByLabelText('來源警報碼'), { target: { value: '  ALM_GEN_TEMP_HIGH  ' } });
     fireEvent.click(screen.getByRole('button', { name: '下一步' }));
 
-    fireEvent.change(screen.getByLabelText('派工人員 UUID'), {
-      target: { value: '  00000000-0000-0000-0000-000000000001  ' },
+    fireEvent.change(screen.getByLabelText('派工人員'), {
+      target: { value: '00000000-0000-0000-0000-0000000000a2' },
     });
     fireEvent.click(screen.getByRole('button', { name: '建立工單' }));
 
@@ -370,7 +380,7 @@ describe('CreateWorkOrderWizard — 送出', () => {
     const req = onSubmit.mock.calls[0][0] as CreateWorkOrderRequest;
     expect(req.estimated_hours).toBeNull();
     expect(req.source_alarm_code).toBe('ALM_GEN_TEMP_HIGH');
-    expect(req.assignee_id).toBe('00000000-0000-0000-0000-000000000001');
+    expect(req.assignee_id).toBe('00000000-0000-0000-0000-0000000000a2');
   });
 
   it('送出中：建立鈕文案改「建立中…」且 disabled（防重複送出）', async () => {

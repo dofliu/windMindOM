@@ -3,6 +3,9 @@
  *
  * UI 樣式參考 FarmSelector：dropdown 由下方 footerExtra slot 展開（向上彈出）。
  *
+ * 只在沒有登入、伺服器也不要求登入時顯示（`useCurrentUser().canSwitchUser`，由 App 決定掛不掛）：
+ * 有人登入時目前的使用者是登入的帳號，切換模擬身分不會改變任何事（WMOM-20261210-05）。
+ *
  * 行為：
  *   - 顯示目前 user 名 + 主要 role pill
  *   - 點擊展開 4 個 fixture user 列表，點選即切換（同步寫 localStorage）
@@ -34,7 +37,7 @@ const formatRoles = (roles: ReadonlyArray<MockUserRole>, lang: 'en' | 'zh'): str
 
 const UserSwitcher: React.FC<Props> = ({ lang }) => {
   const { C } = useTheme();
-  const { currentUser, setCurrentUser, availableUsers } = useCurrentUser();
+  const { mockUser, setCurrentUser, availableUsers } = useCurrentUser();
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -96,9 +99,9 @@ const UserSwitcher: React.FC<Props> = ({ lang }) => {
             gap: 2,
           }}
         >
-          <span style={{ fontWeight: 600 }}>{currentUser.name}</span>
+          <span style={{ fontWeight: 600 }}>{mockUser.name}</span>
           <span style={{ fontSize: 10, color: C.sub }}>
-            {formatRoles(currentUser.roles, lang)}
+            {formatRoles(mockUser.roles, lang)}
           </span>
         </span>
         <span aria-hidden style={{ color: C.sub, fontSize: 10 }}>▾</span>
@@ -137,7 +140,7 @@ const UserSwitcher: React.FC<Props> = ({ lang }) => {
             {availableUsers
               .filter(u => u.is_active)
               .map(user => {
-                const isActive = user.id === currentUser.id;
+                const isActive = user.id === mockUser.id;
                 // 用 div + role="option" 而非 button + role="option"，符合 WAI-ARIA
                 // listbox children must be option role 的 implicit ownership 規定
                 return (

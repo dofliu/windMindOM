@@ -533,8 +533,11 @@ def test_same_actor_cannot_sign_consecutive_levels_in_production(
     steps = repo.get_steps(chain.id)
 
     repo.approve_step(steps[0].id, actor_id=actor)
-    with pytest.raises(SignoffActionError, match="separation of duties"):
+    with pytest.raises(SignoffActionError, match="職責分離") as excinfo:
         repo.approve_step(steps[1].id, actor_id=actor)
+    # 訊息原樣顯示給簽核的人：寫前一階是哪一階，不提伺服器的開發開關（WMOM-20261210-05）
+    assert "（員工）" in str(excinfo.value)
+    assert "WMOM_DEV_MODE" not in str(excinfo.value)
 
 
 def test_same_actor_cannot_reject_after_approving_in_production(
@@ -547,7 +550,7 @@ def test_same_actor_cannot_reject_after_approving_in_production(
     steps = repo.get_steps(chain.id)
 
     repo.approve_step(steps[0].id, actor_id=actor)
-    with pytest.raises(SignoffActionError, match="separation of duties"):
+    with pytest.raises(SignoffActionError, match="職責分離"):
         repo.reject_step(steps[1].id, actor_id=actor, reason="自己駁回自己")
 
 
