@@ -233,9 +233,15 @@ async def get_fatigue_alarm_history(
     turbine_id: str,
     limit: int = Query(20, ge=1, le=200),
 ):
-    """這台機組的疲勞警報等級變化紀錄（新的在前；WMOM-20260505-25 的觸發時間軸）。"""
+    """這台機組的疲勞警報等級變化紀錄（新的在前；WMOM-20260505-25 的觸發時間軸）。
+
+    這座風場沒有的機組 404（和歷史查詢一樣，WMOM-20261210-06）。
+    """
+    broker = get_broker()
+    if not broker.knows_turbine(turbine_id):
+        raise HTTPException(404, f"Turbine {turbine_id} not found")
     events = await asyncio.to_thread(
-        get_broker().get_history_events, turbine_id, None, None, limit, None, None, "fatigue")
+        broker.get_history_events, turbine_id, None, None, limit, None, None, "fatigue")
     return {"turbineId": turbine_id, "events": fatigue_alarm_history(events, turbine_id)}
 
 

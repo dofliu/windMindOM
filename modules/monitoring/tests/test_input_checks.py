@@ -524,6 +524,8 @@ def _store_reading(storage: Storage, turbine_id: str) -> None:
     "/api/turbines/WT999/history",
     "/api/export/history?turbine_id=WT999",
     "/api/export/history?turbine_id=WT999&format=csv",
+    # 疲勞警報時間軸：2026-12-13 重跑完整功能測試的 TURB-05 時看到還是 200（預期寫 404、當時沒有斷言）
+    "/api/turbines/WT999/fatigue-alarms",
 ])
 def test_history_of_an_unknown_turbine_is_404(client: TestClient, path: str) -> None:
     """issue 的重現：以前回 200、空的資料（``/api/turbines/WT999`` 本來就 404）。"""
@@ -536,12 +538,14 @@ def test_history_of_a_turbine_only_in_storage_is_still_served(client: TestClient
     body = client.get("/api/turbines/WT010/history").json()
     assert body["count"] == 1
     assert client.get("/api/export/history", params={"turbine_id": "WT010"}).status_code == 200
+    assert client.get("/api/turbines/WT010/fatigue-alarms").json() == {"turbineId": "WT010", "events": []}
 
 
 def test_history_of_a_running_turbine_without_rows_is_empty_not_404(client: TestClient) -> None:
     response = client.get("/api/turbines/WT002/history")
     assert response.status_code == 200
     assert response.json()["count"] == 0
+    assert client.get("/api/turbines/WT002/fatigue-alarms").json() == {"turbineId": "WT002", "events": []}
 
 
 def test_without_a_source_the_history_decides(tmp_path: Path) -> None:

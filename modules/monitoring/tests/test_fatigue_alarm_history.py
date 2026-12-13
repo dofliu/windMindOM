@@ -78,10 +78,15 @@ def test_incomplete_payloads_are_skipped() -> None:
 
 
 class _Broker:
-    """只帶端點用到的那一個方法。"""
+    """只帶端點用到的方法；這座風場有 WT001–WT003。"""
+
+    turbine_ids = ("WT001", "WT002", "WT003")
 
     def __init__(self, storage: Storage) -> None:
         self._storage = storage
+
+    def knows_turbine(self, turbine_id: str) -> bool:
+        return turbine_id in self.turbine_ids
 
     def get_history_events(self, turbine_id: Optional[str] = None, start: Optional[str] = None,
                            end: Optional[str] = None, limit: int = 500, session_id: Optional[int] = None,
@@ -102,3 +107,5 @@ def test_endpoint_returns_the_newest_changes_first(storage: Storage, monkeypatch
     assert [(e["component"], e["toLevel"]) for e in body["events"]] == [("tower", 2), ("blade", 2)]
     assert client.get("/api/turbines/WT003/fatigue-alarms").json()["events"] == []
     assert client.get("/api/turbines/WT001/fatigue-alarms?limit=0").status_code == 422
+    # 這座風場沒有的機組 404（WMOM-20261210-06，和歷史查詢一樣）
+    assert client.get("/api/turbines/WT999/fatigue-alarms").status_code == 404
