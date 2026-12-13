@@ -183,7 +183,8 @@ All turbines in a single response (same data as `/api/turbines` but in `{count, 
 
 #### GET `/api/turbines/{turbine_id}/history`
 
-Query stored history from SQLite.
+Query stored history from SQLite. Only the live farm's readings and events: scenario sessions are left out
+(WMOM-20261210-08) — read a scenario through `GET /api/scenarios/{id}/turbines/{turbine_id}/history`.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -242,7 +243,8 @@ Farm-level downsampled trend: total power (MW) and average wind speed per time b
 
 #### GET `/api/export/history`
 
-Server-side export with format selection.
+Server-side export with format selection. Like `/api/turbines/{turbine_id}/history`, only the live farm's readings
+(no scenario sessions, WMOM-20261210-08).
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -454,7 +456,8 @@ requests.post("http://localhost:8100/api/faults/clear", json={
 > `/summary` isolate events by session (`events_by_time_window` / `eventsByTimeWindow` = `false`);
 > scenarios generated earlier fall back to the simulated time window (`true`). Live event queries
 > (`/api/turbines/{id}/history`, `/api/export/events`, maintenance comparisons) exclude scenario
-> sessions. A scenario summary's per-turbine `faultEvents` counts PLC alarms raised and trips only.
+> sessions, and so do the live reading queries (`/api/turbines/{id}/history`, `/api/export/history`;
+> WMOM-20261210-08). A scenario summary's per-turbine `faultEvents` counts PLC alarms raised and trips only.
 > `.../history?observable_only=true` returns only observable events (PLC events and operating-state
 > changes) in the data pack's event format (no process values, set points or internal stop causes;
 > WMOM-20261022-01). Named scenarios always start with the runtime faults cleared and with turbines that

@@ -1426,10 +1426,13 @@ class DataBroker:
                     session_id: Optional[int] = None) -> List[dict]:
         """Query stored SCADA history for a turbine within an optional time range.
 
-        給 ``session_id`` 時只回該 session 的資料（情境調閱用）。
+        給 ``session_id`` 時只回該 session 的資料（情境調閱用）。不指定 session 的查詢（歷史資料頁、CSV 匯出）
+        排除情境 session 的讀值，和 :meth:`get_history_events` 一樣（WMOM-20261210-08）：情境以模擬時間寫入，
+        不排除的話會混進即時風場的時間軸。情境的讀值走 ``/api/scenarios/{id}/turbines/{tid}/history``。
         """
         return self.storage.query_history(turbine_id, start, end, limit,
-                                          session_id=session_id)
+                                          session_id=session_id,
+                                          exclude_scenario_sessions=session_id is None)
 
     def get_history_events(self, turbine_id: Optional[str] = None, start: Optional[str] = None,
                            end: Optional[str] = None, limit: int = 500,
