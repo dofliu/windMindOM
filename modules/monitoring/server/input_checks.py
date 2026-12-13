@@ -40,9 +40,12 @@ TIME_SCALE_RANGE: Tuple[float, float] = (1.0, 86400.0)
 GRID_FREQUENCY_SPAN: float = 0.2         # 手動的電網頻率：額定值 ±20 %（保護電驛在這之內就會動作）
 GRID_VOLTAGE_MAX_RATIO: float = 2.0      # 手動的電網電壓：0（停電）到額定值的 2 倍
 BETZ_LIMIT: float = 16.0 / 27.0
+SPEC_SECONDS_MAX: float = 86_400.0       # 機組規格的時間常數、平均的時間窗、延時：一天以內
+SPEC_VALUE_LIMIT: float = 1e6            # 機組規格其他欄位的絕對值上限（1e300 之類的值會在物理計算裡溢位）
 
-# 機組規格裡有物理上下限的欄位：(下限, 下限不含, 上限)。其他欄位（PLC 設定值、溫度門檻等，有的本來就是負的）
-# 只要是有限的數字。所有內建的機型參數組都要在範圍內（測試會擋）。
+# 機組規格裡有上下限的欄位：(下限, 下限不含, 上限)。其他欄位（PLC 設定值、溫度門檻等，有的本來就是負的）
+# 是絕對值不超過 SPEC_VALUE_LIMIT 的有限數字。所有內建的機型參數組都要在範圍內（測試會擋）；檢查放行的值，
+# 模擬器跑起來都不能出錯（``test_input_checks.py`` 逐欄位把上下限套進風場跑過）。
 _SPEC_BOUNDS: Dict[str, Tuple[float, bool, float]] = {
     "rated_power_kw": (0.0, True, 50_000.0),
     "rotor_diameter": (0.0, True, 400.0),
@@ -61,7 +64,38 @@ _SPEC_BOUNDS: Dict[str, Tuple[float, bool, float]] = {
     "cp_max": (0.0, True, BETZ_LIMIT),
     "grid_frequency_nominal": (40.0, False, 70.0),
     "curtailment_kw": (0.0, False, 50_000.0),
+    # 時間常數與平均的時間窗：當分母或窗長，0 秒會在 Live 執行緒除以零（PLC 的 Pt100 濾波、變槳驅動的 I²t、
+    # 風向標比對的風速平均）或讓平均沒有意義（切出的 10 分鐘 / 3 秒平均）
+    "pt100_filter_tau_s": (0.0, True, SPEC_SECONDS_MAX),
+    "pitch_drive_i2t_tau_s": (0.0, True, SPEC_SECONDS_MAX),
+    "vane_discrepancy_wind_avg_s": (0.0, True, SPEC_SECONDS_MAX),
+    "cut_out_avg_window_s": (0.0, True, SPEC_SECONDS_MAX),
+    "cut_out_gust_window_s": (0.0, True, SPEC_SECONDS_MAX),
+    # 延時：0＝條件成立就動作
+    "yaw_pressure_delay_s": (0.0, False, SPEC_SECONDS_MAX),
+    "vane_discrepancy_delay_s": (0.0, False, SPEC_SECONDS_MAX),
+    "rotor_speed_deviation_delay_s": (0.0, False, SPEC_SECONDS_MAX),
+    "anemometer_fault_delay_s": (0.0, False, SPEC_SECONDS_MAX),
+    "vane_frozen_delay_s": (0.0, False, SPEC_SECONDS_MAX),
+    "yaw_timeout_offset_s": (0.0, False, SPEC_SECONDS_MAX),
+    # 速率與電流：偏航逾時除以偏航速率、I²t 除以連續電流
+    "yaw_rate_deg_s": (0.0, True, 10.0),
+    "yaw_timeout_factor": (0.0, True, 1000.0),
+    "pitch_emergency_rate": (0.0, True, 90.0),
+    "pitch_drive_continuous_a": (0.0, True, 10_000.0),
+    # 判定的轉速 / 風速門檻：轉速比對除以變頻器的轉速，門檻是負的時轉子停著也比、除以零
+    "rotor_speed_check_min_rpm": (0.0, False, 100.0),
+    "anemometer_min_rotor_rpm": (0.0, False, 100.0),
+    "anemometer_min_wind": (0.0, False, MAX_WIND_SPEED_M_S),
+    "vane_discrepancy_min_wind": (0.0, False, MAX_WIND_SPEED_M_S),
+    "vane_frozen_min_wind": (0.0, False, MAX_WIND_SPEED_M_S),
 }
+_SPEC_DEFAULT_BOUNDS: Tuple[float, bool, float] = (-SPEC_VALUE_LIMIT, False, SPEC_VALUE_LIMIT)
+
+
+def spec_bounds(name: str) -> Tuple[float, bool, float]:
+    """機組規格欄位的上下限 ``(下限, 下限不含, 上限)``（數值欄位；感測器範圍的兩端與功率曲線另外檢查）。"""
+    return _SPEC_BOUNDS.get(name, _SPEC_DEFAULT_BOUNDS)
 
 
 class InputError(ValueError):
@@ -69,14 +103,29 @@ class InputError(ValueError):
 
 
 def is_number(value: object) -> bool:
-    """有限的數字（int 或 float，不是 bool——``True`` 在 Python 裡是 1）。"""
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    """有限的數字（int 或 float，不是 bool——``True`` 在 Python 裡是 1）。
+
+    JSON 的整數沒有大小限制：大到轉不成 float 的整數（例如 ``10**400``）不算——``math.isfinite`` 與 ``float()``
+    遇到它丟 ``OverflowError``（以前這樣回 500）。
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def shown(value: object, limit: int = 40) -> str:
+    """錯誤訊息裡的輸入值：``repr``，太長的截短（幾百位數的整數不原樣放回訊息）。"""
+    text = repr(value)
+    return text if len(text) <= limit else text[:limit] + "…"
 
 
 def _bounded(name: str, value: object, bounds: Optional[Tuple[float, bool, float]]) -> float:
     """``value`` 是有限的數字、而且在 ``bounds`` 之內；回傳 float。"""
     if not is_number(value):
-        raise InputError(f"{name} 必須是數字（收到 {value!r}）")
+        raise InputError(f"{name} 必須是數字（收到 {shown(value)}）")
     number = float(value)  # type: ignore[arg-type]  # is_number 檢查過
     if bounds is not None:
         low, low_open, high = bounds
@@ -95,10 +144,10 @@ SPEC_FIELDS = frozenset(f.name for f in dataclasses.fields(TurbineSpec))
 def _check_range_pair(name: str, value: object) -> Tuple[float, float]:
     """``(下限, 上限)`` 的欄位（感測器的有效範圍）。"""
     if not isinstance(value, (list, tuple)) or len(value) != 2:
-        raise InputError(f"{name} 必須是 [下限, 上限]（收到 {value!r}）")
-    low, high = (_bounded(name, part, None) for part in value)
+        raise InputError(f"{name} 必須是 [下限, 上限]（收到 {shown(value)}）")
+    low, high = (_bounded(name, part, _SPEC_DEFAULT_BOUNDS) for part in value)
     if low >= high:
-        raise InputError(f"{name} 的下限必須小於上限（收到 {list(value)}）")
+        raise InputError(f"{name} 的下限必須小於上限（收到 {shown(list(value))}）")
     return low, high
 
 
@@ -109,7 +158,7 @@ def _check_power_curve(value: object) -> list:
     points = []
     for point in value:
         if not isinstance(point, (list, tuple)) or len(point) != 2:
-            raise InputError(f"power_curve 的每一點必須是 [風速, 功率 kW]（收到 {point!r}）")
+            raise InputError(f"power_curve 的每一點必須是 [風速, 功率 kW]（收到 {shown(point)}）")
         speed, power = (_bounded("power_curve", part, (0.0, False, 1e6)) for part in point)
         if points and speed <= points[-1][0]:
             raise InputError("power_curve 的風速必須遞增")
@@ -151,12 +200,12 @@ def check_spec_fields(values: Mapping[str, object], *, partial: bool) -> Dict[st
         elif typing.get_origin(expected) is tuple:
             cleaned[name] = _check_range_pair(name, value)
         elif expected is int:
-            number = _bounded(name, value, _SPEC_BOUNDS.get(name))
+            number = _bounded(name, value, spec_bounds(name))
             if not number.is_integer():
-                raise InputError(f"{name} 必須是整數（收到 {value!r}）")
+                raise InputError(f"{name} 必須是整數（收到 {shown(value)}）")
             cleaned[name] = int(number)
         else:
-            cleaned[name] = _bounded(name, value, _SPEC_BOUNDS.get(name))
+            cleaned[name] = _bounded(name, value, spec_bounds(name))
     return cleaned
 
 
@@ -181,7 +230,7 @@ def check_turbine_count(value: object) -> int:
         InputError: 不是整數或超出範圍。
     """
     if not is_number(value) or not float(value).is_integer():  # type: ignore[arg-type]  # is_number 檢查過
-        raise InputError(f"turbine_count 必須是整數（收到 {value!r}）")
+        raise InputError(f"turbine_count 必須是整數（收到 {shown(value)}）")
     count = int(value)  # type: ignore[arg-type]  # is_number 檢查過
     if not 1 <= count <= MAX_TURBINES:
         raise InputError(f"turbine_count 必須在 1–{MAX_TURBINES}（收到 {count}）")

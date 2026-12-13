@@ -14,7 +14,12 @@ Live 執行緒出錯）、新風場 ``turbine_count=-3``、故障 ``initialSever
 
 from __future__ import annotations
 
+import dataclasses
+import math
 import sys
+import typing
+import warnings
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -34,9 +39,9 @@ if str(MONITORING_ROOT) not in sys.path:
 from server import batch_state  # noqa: E402
 from server.data_broker import DataBroker  # noqa: E402
 from server.farm_registry import FarmRegistry  # noqa: E402
-from server.input_checks import (MAX_BULK_STEPS, MAX_TURBINES, InputError, check_bulk_duration_and_step,  # noqa: E402
-                                 check_spec, check_spec_fields, check_time_scale, check_turbine_count,
-                                 validation_error_response)
+from server.input_checks import (MAX_BULK_STEPS, MAX_TURBINES, SPEC_VALUE_LIMIT, InputError,  # noqa: E402
+                                 check_bulk_duration_and_step, check_spec, check_spec_fields, check_time_scale,
+                                 check_turbine_count, is_number, shown, spec_bounds, validation_error_response)
 from server.models import SimulationConfig, SimulationConfigRequest  # noqa: E402
 from server.routers import config as config_ep  # noqa: E402
 from server.routers import export as export_ep  # noqa: E402
@@ -46,7 +51,7 @@ from server.routers import turbines as turbines_ep  # noqa: E402
 from server.storage import Storage  # noqa: E402
 from simulator.engine import WindFarmSimulator  # noqa: E402
 from simulator.grid_model import GridEnvironmentModel  # noqa: E402
-from simulator.physics.fault_engine import FAULT_SCENARIOS  # noqa: E402
+from simulator.physics.fault_engine import FAULT_SCENARIOS, TEST_PLANS  # noqa: E402
 from simulator.physics.turbine_physics import TURBINE_PRESETS, TurbineSpec  # noqa: E402
 from wind_model import PROFILE_NAMES as WIND_PROFILE_NAMES  # noqa: E402
 from wind_model import WindEnvironmentModel  # noqa: E402
@@ -206,6 +211,40 @@ def test_bulk_bad_duration_or_step_is_400_without_taking_the_batch_slot(
     assert response.status_code == 400, response.text
 
 
+def _no_slot(*_: object, **__: object) -> None:
+    raise AssertionError("輸入不對時不該佔批次位子")
+
+
+@pytest.mark.parametrize("body", [
+    {"time_step": 0}, {"time_step": -10}, {"time_step": 0.5}, {"time_step": 3601}, {"time_step": "x"},
+    {"time_step": True}, {"time_step": None}, {"time_step": 10 ** 400},
+])
+def test_a_test_plan_with_a_bad_step_is_400_without_taking_the_batch_slot(
+        client: TestClient, broker: _Broker, monkeypatch: pytest.MonkeyPatch, body: Dict[str, object]) -> None:
+    """測試計畫和產生情境同一套檢查（程式審查找到）：``time_step=0`` 以前在停了即時模擬、清掉全場的故障之後才
+    除以零回 500。"""
+    assert broker.simulator is not None
+    broker.simulator.fault_engine.inject(scenario_id=SCENARIO, turbine_id="WT001")
+    monkeypatch.setattr(batch_state, "batch_slot", _no_slot)
+    plan_id = sorted(TEST_PLANS)[0]
+    response = client.post(f"/api/faults/test-plans/{plan_id}/run", json=body)
+    assert response.status_code == 400, response.text
+    assert len(response.text) < 400, "很長的輸入不原樣放回訊息"
+    assert len(broker.simulator.fault_engine.active_faults) == 1, "沒有清掉全場的故障"
+
+
+def test_an_unknown_test_plan_is_404_without_taking_the_batch_slot(
+        client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(batch_state, "batch_slot", _no_slot)
+    assert client.post("/api/faults/test-plans/no_such_plan/run", json={}).status_code == 404
+
+
+def test_every_test_plan_passes_the_batch_checks_with_the_default_step() -> None:
+    """內建的測試計畫用預設的 10 秒步長都在批次的上限之內（計畫改長時這裡會先擋）。"""
+    for plan_id, plan in TEST_PLANS.items():
+        assert check_bulk_duration_and_step({"duration_hours": plan["duration_hours"]})[0] == plan["duration_hours"], plan_id
+
+
 def test_bulk_check_keeps_the_given_values() -> None:
     """情境設定與回應裡記的是使用者給的值（整數照樣是整數）；沒給是 24 小時、10 秒；上限剛好可以。"""
     assert check_bulk_duration_and_step({}) == (24, 10.0)
@@ -349,6 +388,63 @@ def test_time_scale_in_range_is_applied(client: TestClient, broker: _Broker, sca
     assert check_time_scale({"time_scale": scale}) == float(scale)
 
 
+# ── 4b. 大到轉不成 float 的整數 ─────────────────────────────────────────────
+
+
+HUGE = 10 ** 400  # JSON 的整數沒有大小限制；math.isfinite / float() 遇到它丟 OverflowError（以前回 500）
+
+
+@pytest.mark.parametrize("path, body", [
+    ("/api/config/simulation/generate-bulk", {"duration_hours": HUGE}),
+    ("/api/config/simulation/generate-bulk", {"time_step": HUGE}),
+    ("/api/config/simulation/time-scale", {"time_scale": HUGE}),
+    ("/api/config/simulation/time-scale", {"time_scale": -HUGE}),
+    ("/api/config/turbine-spec", {"rated_power_kw": HUGE}),
+    ("/api/config/turbine-spec", {"generator_poles": HUGE}),
+    ("/api/config/turbine-spec", {"pt100_valid_range_c": [-HUGE, 100]}),
+    ("/api/config/turbine-spec", {"power_curve": [[3, 0], [HUGE, 100]]}),
+    ("/api/farms", {"name": "Huge", "farm_id": "huge", "turbine_count": HUGE}),
+    ("/api/farms", {"name": "Huge", "farm_id": "huge", "turbine_spec": {"hub_height": HUGE}}),
+])
+def test_huge_integers_are_400_not_500(
+        client: TestClient, broker: _Broker, registry: FarmRegistry, monkeypatch: pytest.MonkeyPatch,
+        path: str, body: Dict[str, object]) -> None:
+    monkeypatch.setattr(batch_state, "batch_slot", _no_slot)
+    assert broker.simulator is not None
+    broker.simulator.time_scale = 60.0
+    before = _specs(broker)
+    response = client.post(path, json=body)
+    assert response.status_code == 400, response.text
+    assert len(response.text) < 400, "幾百位數的整數不原樣放回訊息"
+    assert _specs(broker) == before and broker.simulator.time_scale == 60.0
+    assert registry.get_farm("huge") is None
+
+
+@pytest.mark.parametrize("path, body", [
+    ("/api/config/wind", {"windSpeed": HUGE}),
+    ("/api/config/grid", {"voltageV": HUGE}),
+    ("/api/config/simulation", {"turbineCount": HUGE}),
+    ("/api/faults/inject", {"scenarioId": SCENARIO, "turbineId": "WT001", "initialSeverity": HUGE}),
+])
+def test_huge_integers_on_validated_bodies_are_422(
+        client: TestClient, broker: _Broker, path: str, body: Dict[str, object]) -> None:
+    """用 Pydantic 模型的端點：422（不是 500），什麼都不改。"""
+    assert broker.simulator is not None
+    wind_before = broker.simulator.wind_model.get_status()
+    response = client.post(path, json=body)
+    assert response.status_code == 422, response.text
+    assert broker.simulator.wind_model.get_status() == wind_before
+    assert broker.simulator.fault_engine.active_faults == [] and broker.rebuilds == []
+
+
+def test_number_and_message_helpers() -> None:
+    assert is_number(1) and is_number(-2.5) and is_number(10 ** 300)
+    for bad in (HUGE, -HUGE, math.inf, math.nan, True, "1", None, [1]):
+        assert not is_number(bad), bad
+    assert shown("x") == "'x'"
+    assert len(shown(HUGE)) == 41 and shown(HUGE).endswith("…")
+
+
 # ── 5. 機組規格 ──────────────────────────────────────────────────────────────
 
 
@@ -396,6 +492,86 @@ def test_every_preset_passes_the_spec_checks(name: str) -> None:
     cleaned = check_spec_fields(spec, partial=False)
     check_spec(TurbineSpec.from_dict(cleaned))
     assert TurbineSpec.from_dict(cleaned).to_dict() == spec
+
+
+_SPEC_HINTS = typing.get_type_hints(TurbineSpec)
+_NUMERIC_SPEC_FIELDS = [f.name for f in dataclasses.fields(TurbineSpec) if _SPEC_HINTS[f.name] in (float, int)]
+_RANGE_SPEC_FIELDS = [f.name for f in dataclasses.fields(TurbineSpec)
+                      if typing.get_origin(_SPEC_HINTS[f.name]) is tuple]
+
+
+def _accepted_extremes(name: str) -> List[object]:
+    """檢查放行的極端值：下限（不含時取剛好大一點的數）、上限，0 在範圍內時也試。"""
+    low, low_open, high = spec_bounds(name)
+    values = [math.nextafter(low, math.inf) if low_open else low, high]
+    if low < 0 < high or (low == 0 and not low_open):
+        values.append(0.0)
+    if _SPEC_HINTS[name] is int:
+        return [int(math.ceil(value)) if value > 0 else int(value) for value in values]
+    return values
+
+
+_EXTREME_CASES = [(name, value) for name in _NUMERIC_SPEC_FIELDS for value in _accepted_extremes(name)]
+_EXTREME_CASES += [(name, value) for name in _RANGE_SPEC_FIELDS
+                   for value in ([-SPEC_VALUE_LIMIT, SPEC_VALUE_LIMIT], [0.0, math.nextafter(0.0, 1.0)])]
+
+
+def _nonfinite(value: object, path: str = "") -> List[str]:
+    if isinstance(value, dict):
+        return [bad for key, item in value.items() for bad in _nonfinite(item, f"{path}.{key}")]
+    if isinstance(value, (list, tuple)):
+        return [bad for index, item in enumerate(value) for bad in _nonfinite(item, f"{path}[{index}]")]
+    return [path] if isinstance(value, float) and not math.isfinite(value) else []
+
+
+def test_every_spec_value_the_checks_accept_runs_in_the_farm() -> None:
+    """檢查放行的值，模擬器跑起來都不能出錯（程式審查找到：``rotor_speed_check_min_rpm`` 給負的，轉子停著時
+    PLC 的轉速比對除以零；時間常數給 0 也是）。
+
+    逐欄位把放行的極端值套進一台機組的風場（和 ``POST /api/config/turbine-spec`` 一樣：合併、檢查、
+    ``apply_turbine_spec``），以批次的子步 5 秒跑 5 分鐘，低風速、額定附近、切出以上輪流。三種風速各 10 分鐘、
+    每秒一步的版本在 2026-12-13 跑過（699 組，沒有出錯）。
+    """
+    started = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    failures = []
+    runs = 0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # 極端的參數會讓中間的 numpy 計算溢位；看的是輸出
+        for index, (name, value) in enumerate(_EXTREME_CASES):
+            try:
+                cleaned = check_spec_fields({name: value}, partial=True)
+                spec = TurbineSpec.from_dict({**TurbineSpec().to_dict(), **cleaned})
+                check_spec(spec)
+            except InputError:
+                continue  # 和其他欄位的關係不成立（例如切入風速比額定高）：API 會擋
+            simulator = WindFarmSimulator(turbine_count=1)
+            simulator.apply_turbine_spec(spec, rebuild=True)
+            wind = (4.0, 12.0, 30.0)[index % 3]
+            simulator.wind_model.set_override(wind_speed=wind, wind_direction=200.0, ambient_temp=20.0)
+            runs += 1
+            try:
+                for step in range(1, 61):
+                    simulator._run_one_step(started + timedelta(seconds=5 * step), 5.0)
+                    bad = _nonfinite(simulator.latest_data["WT001"])
+                    if bad:
+                        failures.append(f"{name}={value} @ {wind} m/s：第 {step} 步 {bad[:3]} 不是有限數字")
+                        break
+            except Exception as exc:  # noqa: BLE001  要列出每一組出錯的
+                failures.append(f"{name}={value} @ {wind} m/s：{type(exc).__name__}: {exc}")
+    assert failures == []
+    assert runs > 150, "大部分的極端值都要真的跑過"
+
+
+def test_every_numeric_spec_field_has_finite_bounds() -> None:
+    for name in _NUMERIC_SPEC_FIELDS:
+        low, _, high = spec_bounds(name)
+        assert math.isfinite(low) and math.isfinite(high) and low < high, name
+    with pytest.raises(InputError):
+        check_spec_fields({"pt100_filter_tau_s": 0}, partial=True)
+    with pytest.raises(InputError):
+        check_spec_fields({"rotor_speed_check_min_rpm": -1}, partial=True)
+    with pytest.raises(InputError):
+        check_spec_fields({"tower_vibration_trip_mm_s": SPEC_VALUE_LIMIT * 2}, partial=True)
 
 
 def test_spec_field_rules() -> None:
