@@ -48,6 +48,7 @@ Open in browser: `http://localhost:8100/docs` (Swagger UI)
 | CORS | Open (`*`) |
 | Authentication | None in development; with `WMOM_AUTH_ENFORCE=true` every endpoint needs a login token (`Authorization: Bearer <JWT>` from `POST /api/auth/login`), the WebSocket included — see below. External systems use `/api/ext/v1` with an API key |
 | WebSocket | `ws://<server-ip>:8100/ws/realtime` |
+| Modbus TCP | `<server-ip>:5020` (`MODBUS_PORT`), live simulation only; addresses counted from 0 — see [Modbus TCP](#modbus-tcp-live-simulation) |
 
 ---
 
@@ -550,6 +551,41 @@ requests.post("http://localhost:8100/api/control/command", json={
     "turbineId": "WT001",
     "command": "stop",         # stop, emergency_stop, start, reset, service_on, service_off
 })
+```
+
+---
+
+### Modbus TCP (live simulation)
+
+While the live simulation runs, the server also serves the readings over **Modbus TCP** on
+`MODBUS_PORT` (default `5020`, all interfaces). Each turbine is one unit ID (`WT001` → 1, `WT002` → 2, …),
+all values are **holding registers** (function code 3), signed INT16 scaled by the factor in the register map
+(negative values in two's complement).
+
+- **Addresses are protocol addresses, counted from 0** (WMOM-20261210-09): reading address `224` returns
+  `WTUR_TurSt`, `228` returns `WROT_RotSpd × 100`, `267` returns `WTUR_TotPwrAt`. Tools that count from 1
+  (Modicon `4xxxx` notation) use `40225`, `40229`, `40268`. Before this fix every value sat one address lower.
+- The server follows the source: it starts with the live simulation and stops whenever the source changes
+  (view past scenarios, generate scenarios, live OPC, another farm, a new turbine count); returning to the
+  live simulation starts it again on the same port. Batch generation does not write to it — while a scenario
+  is generated the registers keep the last live values.
+- `running` is true only while the port is bound. If the port is taken the simulation still runs and
+  `/api/modbus/status` returns `running: false` with the reason in `error`.
+
+| Method | Path | Who | Notes |
+|--------|------|-----|-------|
+| GET | `/api/modbus/registers` | any login | Register map: `address`, `scada_tag` (or `internal_name`), `scale`, `description` |
+| GET | `/api/modbus/status` | any login | `{running, host, port, turbine_count, register_count, error}` |
+| POST | `/api/modbus/start` | admin | Body `{"port": 1–65535}` (default 5020). Only in the live simulation (409 otherwise); 409 with the reason when the port cannot be bound |
+| POST | `/api/modbus/stop` | admin | Stops it and waits until the port is released; it starts again the next time the live simulation starts |
+
+```python
+from pymodbus.client import ModbusTcpClient
+
+client = ModbusTcpClient("localhost", port=5020)
+client.connect()
+state = client.read_holding_registers(224, 1, slave=1).registers[0]      # WTUR_TurSt of WT001
+rpm = client.read_holding_registers(228, 1, slave=1).registers[0] / 100  # WROT_RotSpd
 ```
 
 ---

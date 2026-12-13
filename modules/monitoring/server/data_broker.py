@@ -8,7 +8,7 @@ from collections import deque
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Iterator, List, Optional, Dict, Tuple, TYPE_CHECKING
+from typing import Callable, Iterator, List, Optional, Dict, Tuple, TYPE_CHECKING
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
@@ -32,6 +32,7 @@ from simulator.time_utils import (
 if TYPE_CHECKING:
     from server.om_loop import OmLoop
     from server.opc_adapter import OPCDAAdapter
+    from simulator.modbus_server import ModbusSimServer
     from simulator.physics.turbine_physics import TurbineSpec
     from simulator.wind_series import MeasuredWindPlayback
 
@@ -308,6 +309,11 @@ class DataBroker:
         self.checkpoint_enabled: bool = False
         # 即時模擬裡跳過機的故障不鎖機組、自動重啟再跳（WMOM-20261125-06-a）；伺服器依 WMOM_LIVE_RETRIP 開
         self.live_retrip: bool = False
+        # 即時模擬的 Modbus TCP server（選配，WMOM-20261210-09）：建 server 的函式（參數＝機組數，回傳還沒起的
+        # server），伺服器開機時登記；沒登記（直接建立的 broker、測試、工具）就不起。server 綁在模擬器上
+        # （``simulator.modbus_server``）：每次停止來源都停掉，即時模擬起跑時建新的——會換掉模擬器的路都經過
+        # ``stop`` / ``_start_simulator``，不必、也不要自己起停 Modbus
+        self.modbus_factory: Optional[Callable[[int], "ModbusSimServer"]] = None
         # 這次啟動的即時模擬是不是從存檔還原的
         self.live_restored: bool = False
         # 歷史回填（WMOM-20261126-02）：沒有回填的原因（給管理端看）、估計速度的基準（實際時間, 模擬時鐘）
@@ -556,6 +562,8 @@ class DataBroker:
         """
         if turbine_spec is None:
             turbine_spec = self._active_farm_spec()
+        # 舊模擬器的 Modbus server 先停、等埠放開（沒經過 stop 直接 start 的路也一樣），下面才起得了新的
+        self._stop_modbus()
         if self.simulator and self.simulator.is_running:
             self.simulator.stop()
 
@@ -646,9 +654,86 @@ class DataBroker:
         # Register data callback (throttled writes)
         self.simulator.on_data(self._on_sim_data)
         if run_loop:
+            # Live 迴圈起跑前就開始監聽：第一步的讀值就寫進暫存器。產生情境不起（沒有連續的即時值可讀）
+            self._start_modbus()
             if self.simulator.backfilling and self.simulator.sim_clock is not None:
                 self._backfill_progress = (_time.monotonic(), self.simulator.sim_clock)
             self.simulator.start(time_step=self._sim_config.timeStep)
+
+    def _start_modbus(self) -> None:
+        """為目前的模擬器起 Modbus TCP server（WMOM-20261210-09）；沒登記 ``modbus_factory`` 就不起。
+
+        選配功能：建不起來（pymodbus 沒裝、版本不相容、``MODBUS_PORT`` 不是數字）不擋即時模擬，降級為沒有
+        Modbus；綁不到埠時 server 照樣掛在模擬器上，``/api/modbus/status`` 回 ``running: false`` 與原因。
+        """
+        simulator, factory = self.simulator, self.modbus_factory
+        if simulator is None or factory is None:
+            return
+        try:
+            server = factory(len(simulator.turbines))
+        except Exception as exc:  # noqa: BLE001  選配的 Modbus 起不來不擋即時模擬
+            print(f"[DataBroker] Warning: Modbus TCP server not created: {exc}")
+            return
+        simulator.modbus_server = server
+        try:
+            listening = server.start()
+        except Exception as exc:  # noqa: BLE001
+            listening = False
+            print(f"[DataBroker] Warning: Modbus TCP server not started: {exc}")
+        where = f"{getattr(server, 'host', '?')}:{getattr(server, 'port', '?')}"
+        if listening:
+            print(f"[DataBroker] Modbus TCP server listening on {where}")
+        else:
+            print(f"[DataBroker] Warning: Modbus TCP server not listening on {where}: "
+                  f"{getattr(server, 'error', None)}")
+
+    def _stop_modbus(self) -> None:
+        """停掉目前模擬器的 Modbus server、等埠放開，並從模擬器拿掉（WMOM-20261210-09）。
+
+        換掉或拿掉模擬器之前一定要停：以前切到「調閱過去情境」不停，舊的 server 一直佔著埠、暫存器停在切走
+        那一刻，切回即時模擬時新的 server 綁不到埠，狀態卻回報在跑。
+        """
+        simulator = self.simulator
+        server = getattr(simulator, "modbus_server", None) if simulator is not None else None
+        if server is None:
+            return
+        try:
+            server.stop()
+        except Exception as exc:  # noqa: BLE001  停 server 失敗不擋切換來源
+            print(f"[DataBroker] Warning: could not stop Modbus server: {exc}")
+        simulator.modbus_server = None
+
+    def start_modbus(self, port: int) -> "ModbusSimServer":
+        """管理端手動起 Modbus TCP server（``POST /api/modbus/start``）：停掉現有的、在 ``port`` 起新的。
+
+        和換來源用同一把鎖，不會在模擬器被換掉的同時掛到舊的模擬器上（那樣埠會一直佔著）。
+
+        Args:
+            port: 要監聽的埠。
+
+        Returns:
+            新的 server；綁不到埠時 ``is_running`` 是 False、原因在 ``error``。
+
+        Raises:
+            ValueError: 目前不是即時模擬——Modbus 只提供即時模擬的讀值。
+        """
+        from simulator.modbus_server import ModbusSimServer
+
+        with self._lifecycle_lock:
+            simulator = self.simulator
+            if simulator is None or self._source_kind != "simulation":
+                raise ValueError("Modbus 只提供即時模擬的讀值：請先在「選擇資料來源」選即時模擬"
+                                 f"（目前的來源：{self._source_kind or '未選'}）")
+            self._stop_modbus()
+            server = ModbusSimServer(port=port, turbine_count=len(simulator.turbines))
+            simulator.modbus_server = server
+            server.start()
+            return server
+
+    def stop_modbus(self) -> None:
+        """管理端手動停 Modbus（``POST /api/modbus/stop``）；等埠放開才回來。下次即時模擬起跑時照樣會起。"""
+        with self._lifecycle_lock:
+            self._stop_modbus()
 
     def _checkpoint_path(self) -> Path:
         """即時模擬的存檔位置：與目前風場的 DB 同一個目錄。"""
@@ -1066,6 +1151,8 @@ class DataBroker:
         """Stop the active data source, end the current session, and halt maintenance."""
         with self._lifecycle_lock:
             self._stop_maintenance()
+            # Modbus 跟著來源停（WMOM-20261210-09）：之後不論換成什麼來源，埠都已經放開
+            self._stop_modbus()
             if self.simulator and self.simulator.is_running:
                 self.simulator.stop()
                 if self.checkpoint_enabled and self._source_kind == "simulation":

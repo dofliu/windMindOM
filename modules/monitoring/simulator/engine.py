@@ -487,7 +487,8 @@ class WindFarmSimulator:
 
             readings.append(output)
 
-            if self.modbus_server and self.modbus_server.is_running:
+            # 批次期間不寫：Modbus 給的是即時風場，批次跑的是情境（和 OPC UA 一樣，WMOM-20261210-09）
+            if self.modbus_server and self.modbus_server.is_running and not self._bulk_running:
                 self.modbus_server.update_turbine(tid, scada_output)
 
         return readings
