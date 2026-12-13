@@ -389,7 +389,10 @@ for the Z72, 690 V for the other presets. `GET /api/config/grid` reports them as
 > starts. `POST /api/farms/{farm_id}/clone` keeps the source farm's zone. Live and scenario sessions
 > record the zone they ran with in `config.site_timezone`. (`POST /api/farms/{farm_id}/datasets/generate`
 > was removed in WMOM-20261021-05: it never produced data. Use a named scenario — `generate-bulk` with
-> `name` — and export it as a scenario pack.)
+> `name` — and export it as a scenario pack.) `POST /api/farms/{farm_id}/export` was removed in
+> WMOM-20261210-07: it returned 500 on every call and the frontend never used it. To back up a whole
+> farm use `tools/backup_data.py`; for one turbine's readings over a time range use
+> `GET /api/export/history`; external systems page through `/api/ext/v1`.
 
 #### POST `/api/faults/inject`
 

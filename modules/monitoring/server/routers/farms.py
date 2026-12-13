@@ -1,17 +1,11 @@
 """
-Wind Farm management API — CRUD, activate, clone, export.
+Wind Farm management API — CRUD, activate, clone.
 """
 
 import asyncio
-import io
-import json
 import re
-import zipfile
-from datetime import datetime
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
 
 from modules.auth.dependencies import require_authenticated, require_role
 from modules.auth.roles import Role
@@ -229,61 +223,15 @@ async def clone_farm(farm_id: str, body: dict):
     return {"status": "cloned", "farm": farm.to_dict()}
 
 
-# ── Export ──────────────────────────────────────────────────────────────
-
-@router.post(
-    "/{farm_id}/export",
-    # WMOM-20260716-05h-2：匯出＝讀取，任何登入者
-    dependencies=[Depends(require_authenticated())],
-)
-async def export_farm(farm_id: str, body: dict = {}):
-    """Export a farm as a zip file containing CSV data, events, and config.
-
-    Options:
-      format: "csv" (default)
-      include_events: true (default)
-    """
-    reg = _get_registry()
-    farm = reg.get_farm(farm_id)
-    if not farm:
-        raise HTTPException(404, f"Farm not found: {farm_id}")
-
-    from server.storage import Storage
-    db_path = str(reg.get_farm_db_path(farm_id))
-    if not Path(db_path).exists():
-        raise HTTPException(404, f"No data for farm: {farm_id}")
-
-    storage = Storage(db_path=db_path)
-
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("config.json", json.dumps(farm.to_dict(), indent=2, ensure_ascii=False))
-
-        history = storage.query_history(limit=500000)
-        if history:
-            import csv
-            csv_buf = io.StringIO()
-            writer = csv.DictWriter(csv_buf, fieldnames=history[0].keys())
-            writer.writeheader()
-            for row in history:
-                writer.writerow(dict(row))
-            zf.writestr("history.csv", csv_buf.getvalue())
-
-        include_events = body.get("include_events", True)
-        if include_events:
-            events = storage.query_events(limit=100000)
-            if events:
-                events_list = [dict(e) for e in events]
-                zf.writestr("events.json", json.dumps(events_list, indent=2, ensure_ascii=False))
-
-    buf.seek(0)
-    # 下載檔名用伺服器本地時間（給人看的檔名，不是儲存 / 比較用的時間戳）
-    filename = f"{farm_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip"
-    return StreamingResponse(
-        buf,
-        media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+# ── Export（已移除，WMOM-20261210-07）──
+# 原 ``POST /api/farms/{farm_id}/export`` 把整座風場的讀值與事件包成 zip：``storage.query_history`` 沒帶
+# ``turbine_id`` 而每次都 500（至少從 EPIC-DS 起），前端從沒呼叫過。要修好得同時處理分層儲存（較舊的讀值在
+# 每日 Parquet 檔，不在 SQLite）、情境 session 的讀值、帶故障情境的事件（只能給主管）、整座風場半年的讀值
+# 一次放進記憶體——這些另有專門的路：
+#   - 整個資料夾的備份與還原：``tools/backup_data.py``（每座風場的 DB、狀態存檔、``live_archive/``）
+#   - 一台機組一段時間的讀值：``GET /api/export/history``（CSV）
+#   - 給外部系統：``/api/ext/v1``（依游標分頁）；情境：``GET /api/scenarios/{id}/pack``
+#   - 風場設定：``GET /api/farms/{farm_id}``
 
 
 # ── Dataset Generation（已移除，WMOM-20261021-05）──
