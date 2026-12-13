@@ -151,16 +151,19 @@ export function handleUnauthorized(): void {
  * 讓 caller 既有的 `resp.ok` 錯誤處理照舊運作（不吞錯）。
  */
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const sentToken = getAuthToken();
   const merged: RequestInit = {
     ...init,
     headers: {
       ...(init.headers as Record<string, string> | undefined),
-      ...authHeaders(),
+      ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}),
     },
   };
   const resp = await fetch(input, merged);
-  if (resp.status === 401) {
-    // token 失效 / cutover 後未登入 → 清 token 並通知 handler（導回登入）。
+  // token 失效 / cutover 後未登入 → 清 token 並通知 handler（導回登入）。只在送出時的 token 還是目前的
+  // 才算：請求在路上時已經換了登入（重新登入、別的分頁登入），舊 token 的 401 不該清掉新的 token、
+  // 把剛登入的人導回登入頁（2026-12-13 程式審查）
+  if (resp.status === 401 && getAuthToken() === sentToken) {
     handleUnauthorized();
   }
   return resp;

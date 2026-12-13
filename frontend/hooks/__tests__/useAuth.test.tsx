@@ -35,6 +35,7 @@ function Harness() {
       <div data-testid="open">{String(auth.loginOpen)}</div>
       <div data-testid="expired">{String(auth.sessionExpired)}</div>
       <div data-testid="required">{String(auth.loginRequired)}</div>
+      <div data-testid="checked">{String(auth.sessionChecked)}</div>
       <button onClick={() => void auth.login('u', 'p')}>do-login</button>
       <button onClick={auth.logout}>do-logout</button>
       <button onClick={auth.openLogin}>do-open</button>
@@ -65,7 +66,21 @@ beforeEach(() => {
   vi.mocked(authClient.onUnauthorized).mockReset();
   vi.mocked(authClient.authApi.mode).mockReset();
   vi.mocked(authClient.authApi.mode).mockResolvedValue({ login_required: false });
+  vi.mocked(authClient.authApi.me).mockReset();
 });
+
+const BOB = { id: 'u9', name: 'Bob', role: 'leader' } as const;
+const CAROL = { id: 'u7', name: 'Carol', role: 'supervisor' } as const;
+
+/** 別的分頁改了 localStorage：值先改好，再送 storage 事件（同一個分頁的改動不會有這個事件）。 */
+function otherTab(token: string | null, actor: object | null, keys: Array<string | null>) {
+  vi.mocked(authClient.getAuthToken).mockReturnValue(token);
+  if (actor === null) window.localStorage.removeItem('wmom_auth_actor');
+  else window.localStorage.setItem('wmom_auth_actor', JSON.stringify(actor));
+  act(() => {
+    for (const key of keys) window.dispatchEvent(new StorageEvent('storage', { key }));
+  });
+}
 
 afterEach(cleanup);
 
@@ -190,6 +205,98 @@ describe('AuthProvider / useAuth', () => {
     await waitFor(() => expect(vi.mocked(authClient.authApi.mode)).toHaveBeenCalledTimes(2));
     await act(async () => {});
     expect(screen.getByTestId('required').textContent).toBe('true');
+  });
+
+  // ── 別的分頁的登入 / 登出（2026-12-13 程式審查）──────────────────────────────
+
+  it('別的分頁登出 → 這裡也登出；換人登入 → 這裡跟著換', () => {
+    vi.mocked(authClient.getAuthToken).mockReturnValue('tok-bob');
+    window.localStorage.setItem('wmom_auth_actor', JSON.stringify(BOB));
+    renderProvider();
+    expect(screen.getByTestId('actor').textContent).toBe('Bob');
+
+    otherTab(null, null, ['wmom_auth_token', 'wmom_auth_actor']);
+    expect(screen.getByTestId('actor').textContent).toBe('none');
+    expect(screen.getByTestId('authed').textContent).toBe('false');
+
+    otherTab('tok-carol', CAROL, ['wmom_auth_token', 'wmom_auth_actor']);
+    expect(screen.getByTestId('actor').textContent).toBe('Carol');
+  });
+
+  it('token 的事件先到、actor 還沒改：等 actor 的事件到了才換人（不會一直顯示上一個人）', () => {
+    vi.mocked(authClient.getAuthToken).mockReturnValue('tok-bob');
+    window.localStorage.setItem('wmom_auth_actor', JSON.stringify(BOB));
+    renderProvider();
+
+    vi.mocked(authClient.getAuthToken).mockReturnValue('tok-carol');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'wmom_auth_token' }));
+    });
+    expect(screen.getByTestId('actor').textContent).toBe('Bob');
+
+    otherTab('tok-carol', CAROL, ['wmom_auth_actor']);
+    expect(screen.getByTestId('actor').textContent).toBe('Carol');
+  });
+
+  it('因為 401 打開的登入框：別的分頁登入了就關掉', () => {
+    renderProvider();
+    act(() => getRegisteredHandler()!());
+    expect(screen.getByTestId('open').textContent).toBe('true');
+    expect(screen.getByTestId('expired').textContent).toBe('true');
+
+    otherTab('tok-carol', CAROL, ['wmom_auth_token', 'wmom_auth_actor']);
+
+    expect(screen.getByTestId('actor').textContent).toBe('Carol');
+    expect(screen.getByTestId('open').textContent).toBe('false');
+    expect(screen.getByTestId('expired').textContent).toBe('false');
+  });
+
+  // ── 開網頁時先驗存著的登入（2026-12-13 程式審查）────────────────────────────
+
+  it('要登入的伺服器、手上有存著的登入：/api/auth/me 回來之前 sessionChecked 是 false，回來之後用伺服器的身分', async () => {
+    vi.mocked(authClient.getAuthToken).mockReturnValue('tok-bob');
+    window.localStorage.setItem('wmom_auth_actor', JSON.stringify(BOB));
+    vi.mocked(authClient.authApi.mode).mockResolvedValue({ login_required: true });
+    let answer: (actor: authClient.AuthActor) => void = () => {};
+    vi.mocked(authClient.authApi.me).mockReturnValue(
+      new Promise(resolve => {
+        answer = resolve;
+      }),
+    );
+    renderProvider();
+    await waitFor(() => expect(vi.mocked(authClient.authApi.me)).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('checked').textContent).toBe('false');
+
+    await act(async () => answer({ id: 'u9', name: 'Bob Lin', role: 'leader' }));
+
+    expect(screen.getByTestId('checked').textContent).toBe('true');
+    expect(screen.getByTestId('actor').textContent).toBe('Bob Lin');
+    expect(JSON.parse(window.localStorage.getItem('wmom_auth_actor')!).name).toBe('Bob Lin');
+  });
+
+  it('驗的時候伺服器沒回應 → 照舊用存著的登入（不卡在載入中）', async () => {
+    vi.mocked(authClient.getAuthToken).mockReturnValue('tok-bob');
+    window.localStorage.setItem('wmom_auth_actor', JSON.stringify(BOB));
+    vi.mocked(authClient.authApi.mode).mockResolvedValue({ login_required: true });
+    vi.mocked(authClient.authApi.me).mockRejectedValue(new Error('down'));
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('checked').textContent).toBe('true'));
+    expect(screen.getByTestId('actor').textContent).toBe('Bob');
+  });
+
+  it('不用登入的伺服器、或沒有存著的登入：不驗', async () => {
+    vi.mocked(authClient.getAuthToken).mockReturnValue('tok-bob');
+    window.localStorage.setItem('wmom_auth_actor', JSON.stringify(BOB));
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('checked').textContent).toBe('true'));
+    cleanup();
+
+    vi.mocked(authClient.getAuthToken).mockReturnValue(null);
+    vi.mocked(authClient.authApi.mode).mockResolvedValue({ login_required: true });
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('required').textContent).toBe('true'));
+    expect(screen.getByTestId('checked').textContent).toBe('true');
+    expect(vi.mocked(authClient.authApi.me)).not.toHaveBeenCalled();
   });
 
   it('useOptionalAuth：沒有 AuthProvider 時回 null（不丟錯）', () => {

@@ -6,6 +6,10 @@
  * 都是 401，登入框的標題還是「連線階段已過期」）。登出、登入失效（401）時回到登入頁，`children` 卸載。
  * 還沒問到要不要登入時顯示「載入中」；伺服器不要求登入時照舊直接顯示 `children`（可以選擇登入）。
  *
+ * 要登入的伺服器、重新整理時手上有存著的登入：驗過（`sessionChecked`）才掛 `children`，驗的時候顯示「載入中」。
+ * 登入的人換了（別的分頁登出再換人登入，這個分頁可能直接從 A 看到 B）：`children` 以登入的帳號為 key，
+ * 換人就整個重新掛上，不留上一個人抓的資料（2026-12-13 程式審查）。
+ *
  * 語系直接讀 localStorage（`readStoredLang`）：`useI18n` 一掛上就抓 tag 名稱，登入前會是 401。
  */
 
@@ -50,6 +54,12 @@ const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         <LoginPage lang={lang} onLogin={auth.login} sessionExpired={auth.sessionExpired} />
       </>
     );
+  }
+  if (auth.loginRequired) {
+    if (!auth.sessionChecked) {
+      return <FullPage text={lang === 'zh' ? '載入中…' : 'Loading…'} />;
+    }
+    return <React.Fragment key={auth.actor?.id}>{children}</React.Fragment>;
   }
   return <>{children}</>;
 };

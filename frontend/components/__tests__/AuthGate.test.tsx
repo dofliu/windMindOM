@@ -144,6 +144,7 @@ describe('AuthGate', () => {
     );
     stubFetch({
       '/api/auth/mode': () => jsonResponse({ login_required: true }),
+      '/api/auth/me': () => jsonResponse({ id: 'acc-1', name: '陳工程師', role: 'employee' }),
       '/api/turbines': () => jsonResponse({ detail: 'invalid token' }, 401),
     });
     renderGate();
@@ -156,6 +157,68 @@ describe('AuthGate', () => {
     expect(await screen.findByText('連線階段已過期')).toBeInTheDocument();
     expect(screen.queryByTestId('shell')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '稍後再說' })).not.toBeInTheDocument();
+  });
+
+  // ── 重新整理時手上有存著的登入（2026-12-13 程式審查）────────────────────────
+
+  function storeSession(token: string, actor: object) {
+    window.localStorage.setItem('wmom_auth_token', token);
+    window.localStorage.setItem('wmom_auth_actor', JSON.stringify(actor));
+  }
+
+  it('存著的登入：/api/auth/me 驗過才掛畫面，驗的時候載入中', async () => {
+    storeSession('good-token', { id: 'acc-1', name: '陳工程師', role: 'employee' });
+    let answer: (r: Response) => void = () => {};
+    const requested = stubFetch({
+      '/api/auth/mode': () => jsonResponse({ login_required: true }),
+      '/api/auth/me': () =>
+        new Promise<Response>(resolve => {
+          answer = resolve;
+        }),
+    });
+    renderGate();
+    await waitFor(() => expect(requested).toEqual(['/api/auth/mode', '/api/auth/me']));
+    expect(screen.getByText('載入中…')).toBeInTheDocument();
+    expect(shellMounts).toBe(0);
+
+    await act(async () => answer(jsonResponse({ id: 'acc-1', name: '陳工程師', role: 'employee' })));
+
+    expect(await screen.findByTestId('shell')).toHaveTextContent('shell:陳工程師');
+    expect(requested).toEqual(['/api/auth/mode', '/api/auth/me']);
+  });
+
+  it('存著的登入已經失效（帳號停用、過期）：直接回登入頁、畫面從沒掛上，只送了登入相關的請求', async () => {
+    storeSession('revoked-token', { id: 'acc-1', name: '陳工程師', role: 'employee' });
+    const requested = stubFetch({
+      '/api/auth/mode': () => jsonResponse({ login_required: true }),
+      '/api/auth/me': () => jsonResponse({ detail: '帳號已停用' }, 401),
+    });
+    renderGate();
+    expect(await screen.findByText('連線階段已過期')).toBeInTheDocument();
+    expect(shellMounts).toBe(0);
+    // 401 之後照舊再問一次要不要登入；沒有送任何業務的 API
+    expect(requested).toEqual(['/api/auth/mode', '/api/auth/me', '/api/auth/mode']);
+    expect(window.localStorage.getItem('wmom_auth_token')).toBeNull();
+  });
+
+  it('別的分頁換了人（這個分頁直接從 A 看到 B）：畫面整個重新掛上', async () => {
+    storeSession('token-a', { id: 'acc-1', name: '陳工程師', role: 'employee' });
+    stubFetch({
+      '/api/auth/mode': () => jsonResponse({ login_required: true }),
+      '/api/auth/me': () => jsonResponse({ id: 'acc-1', name: '陳工程師', role: 'employee' }),
+    });
+    renderGate();
+    expect(await screen.findByTestId('shell')).toHaveTextContent('shell:陳工程師');
+    expect(shellMounts).toBe(1);
+
+    storeSession('token-b', { id: 'acc-2', name: '王主管', role: 'supervisor' });
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'wmom_auth_token' }));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'wmom_auth_actor' }));
+    });
+
+    expect(await screen.findByTestId('shell')).toHaveTextContent('shell:王主管');
+    expect(shellMounts).toBe(2);
   });
 
   it('不要求登入：直接掛畫面（沒有登入頁）', async () => {
