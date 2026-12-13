@@ -162,6 +162,9 @@ class ModbusSimServer:
         self._error: Optional[str] = None
         # start / stop 互斥：start 等到開始監聽（或失敗）才放開，stop 不會插在中間
         self._lifecycle_lock = threading.Lock()
+        # 背景執行緒公布「在監聽了」與 start() 逾時放棄，兩件事互斥：不是 start() 看得到它、關得掉，
+        # 就是它看到已經放棄、自己關掉（不會留下一個沒人管、佔著埠的 server）
+        self._publish_lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._server: Optional[object] = None
@@ -196,11 +199,16 @@ class ModbusSimServer:
             self._join_finished_thread()
             self._error = None
             ready = threading.Event()
+            cancelled = threading.Event()
             self._thread = threading.Thread(
-                target=self._run_server, args=(ready,), daemon=True, name=f"modbus-tcp-{self.port}"
+                target=self._run_server, args=(ready, cancelled), daemon=True,
+                name=f"modbus-tcp-{self.port}",
             )
             self._thread.start()
             if not ready.wait(self.START_TIMEOUT_S):
+                with self._publish_lock:
+                    # 還沒公布的話，背景執行緒之後看到這個就自己關掉；已經公布的話下面關得到它
+                    cancelled.set()
                 self._error = f"Modbus server 沒有在 {self.START_TIMEOUT_S:g} 秒內開始監聽"
                 self._shutdown_locked()
                 return False
@@ -211,35 +219,52 @@ class ModbusSimServer:
                 logger.warning(f"[Modbus] TCP server not started: {self._error}")
             return self._running
 
-    def _run_server(self, ready: threading.Event) -> None:
+    def _run_server(self, ready: threading.Event, cancelled: threading.Event) -> None:
         """背景執行緒：這個 server 自己的事件迴圈，``stop()`` 之後才結束。"""
         try:
-            asyncio.run(self._serve(ready))
+            asyncio.run(self._serve(ready, cancelled))
         except Exception as exc:  # noqa: BLE001  背景執行緒裡的錯誤記下來，由 status 回報
-            self._error = f"{type(exc).__name__}: {exc}"
+            if not cancelled.is_set():
+                self._error = f"{type(exc).__name__}: {exc}"
             logger.error(f"[Modbus] Server error: {exc}")
         finally:
-            self._running = False
-            self._loop = None
-            self._server = None
+            # 已經放棄的那一次不動共用的狀態：之後可能有新的一次 start() 在用（放棄時由 start() 收拾）
+            if not cancelled.is_set():
+                self._running = False
+                self._loop = None
+                self._server = None
             ready.set()
 
-    async def _serve(self, ready: threading.Event) -> None:
-        """建 server、監聽，一直服務到 ``shutdown()``。"""
+    async def _serve(self, ready: threading.Event, cancelled: threading.Event) -> None:
+        """建 server、監聽，一直服務到 ``shutdown()``。
+
+        監聽成功之後才把迴圈與 server 公布給 ``stop()``（關閉只會碰到已經在監聽的 server，不會插在綁埠的
+        中間）；``start()`` 先逾時放棄了的話不公布、自己把剛綁好的埠關掉。
+        """
         from pymodbus.server import ModbusTcpServer
 
+        if cancelled.is_set():
+            return
         # pymodbus 的 server 要在跑著的事件迴圈裡建
         server = ModbusTcpServer(self._server_context, address=(self.host, self.port))
-        self._loop = asyncio.get_running_loop()
-        self._server = server
         # 3.6 起叫 listen()，3.5 叫 transport_listen()；兩個都是綁不到埠時回 False（不丟例外）
         listen = getattr(server, "listen", None) or getattr(server, "transport_listen")
         if not await listen():
-            self._error = f"無法在 {self.host}:{self.port} 監聽（埠被占用或沒有權限）"
+            if not cancelled.is_set():
+                self._error = f"無法在 {self.host}:{self.port} 監聽（埠被占用或沒有權限）"
             await server.shutdown()
             return
         listener = server.transport   # asyncio 的 Server：關閉時 pymodbus 會把這個欄位清掉，先留著
-        self._running = True
+        with self._publish_lock:
+            published = not cancelled.is_set()
+            if published:
+                self._loop = asyncio.get_running_loop()
+                self._server = server
+                self._running = True
+        if not published:
+            await server.shutdown()
+            await self._close_late_connections(listener)
+            return
         ready.set()
         await server.serving
         await self._close_late_connections(listener)
@@ -290,6 +315,8 @@ class ModbusSimServer:
                 logger.warning(f"[Modbus] Shutdown did not complete cleanly: {exc}")
         self._join_finished_thread()
         self._running = False
+        self._loop = None
+        self._server = None
 
     def _join_finished_thread(self) -> None:
         """等上一個背景執行緒結束（它結束時監聽的 socket 已經關了）。"""

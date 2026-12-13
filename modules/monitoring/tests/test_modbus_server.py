@@ -195,6 +195,40 @@ def test_status_is_not_running_while_the_port_is_still_being_bound(monkeypatch) 
     assert srv.is_running is False
 
 
+def test_a_start_that_times_out_leaves_no_server_listening(monkeypatch) -> None:
+    """``start()`` 等不到開始監聽就放棄：之後才綁好的埠由背景執行緒自己關掉，不會留下沒人管、佔著埠的 server。
+
+    以前逾時時迴圈與 server 還沒公布，``stop()`` 關不到；背景執行緒之後綁好埠，就一直服務下去。
+    """
+    from pymodbus.server import ModbusTcpServer
+
+    original_listen = ModbusTcpServer.listen
+
+    async def slow_listen(self: ModbusTcpServer) -> bool:
+        await asyncio.sleep(0.3)
+        return await original_listen(self)
+
+    monkeypatch.setattr(ModbusTcpServer, "listen", slow_listen)
+    srv = ModbusSimServer(port=_free_port(), turbine_count=1, host=HOST)
+    srv.START_TIMEOUT_S = 0.05
+    try:
+        assert srv.start() is False
+        assert srv.is_running is False and "0.05" in (srv.error or "")
+        # start() 回來時背景執行緒已經結束（放棄後它自己關掉剛綁好的埠）
+        assert _refuses_connections(srv.port)
+        time.sleep(0.4)
+        assert _refuses_connections(srv.port) and srv.is_running is False
+        # 同一個物件之後照樣起得來、關得掉
+        monkeypatch.setattr(ModbusTcpServer, "listen", original_listen)
+        srv.START_TIMEOUT_S = ModbusSimServer.START_TIMEOUT_S
+        assert srv.start() is True, srv.error
+        assert not _refuses_connections(srv.port)
+        srv.stop()
+        assert _refuses_connections(srv.port)
+    finally:
+        srv.stop()
+
+
 def test_the_same_port_can_be_reused_right_after_stop(server: ModbusSimServer) -> None:
     """``stop()`` 等埠放開才回來：連線還開著時停，馬上在同一個埠起新的也起得來。"""
     assert server.start() is True
