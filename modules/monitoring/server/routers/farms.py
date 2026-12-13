@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from modules.auth.dependencies import require_authenticated, require_role
 from modules.auth.roles import Role
 from server.batch_state import reject_during_batch
+from server.farm_registry import FarmIdConflict
 from server.input_checks import InputError, check_spec, check_spec_fields, check_turbine_count
 
 router = APIRouter(prefix="/api/farms", tags=["farms"])
@@ -116,8 +117,10 @@ async def create_farm(body: dict):
         raise HTTPException(400, "name is required")
 
     farm_id = body.get("farm_id") or _sanitize_id(name)
-    if reg.get_farm(farm_id):
-        raise HTTPException(409, f"Farm already exists: {farm_id}")
+    # 只差大小寫也算已有（Windows / macOS 上是同一個資料夾）；ID 本身不合法的由 reg.create_farm 回 400
+    existing = reg.find_farm_id(farm_id) if isinstance(farm_id, str) else None
+    if existing is not None:
+        raise HTTPException(409, str(FarmIdConflict(farm_id, existing)))
 
     preset_name = body.get("preset")
     try:  # 機組數 1–100、規格依 TurbineSpec 的欄位與型別（WMOM-20261210-06：以前 turbine_count=-3 也建）
@@ -145,6 +148,8 @@ async def create_farm(body: dict):
             is_offshore=bool(body.get("is_offshore", False)),
             timezone=body.get("timezone"),
         )
+    except FarmIdConflict as exc:  # 檢查之後、建立之前別人建了同名的
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     return {"status": "created", "farm": farm.to_dict()}
@@ -237,12 +242,15 @@ async def clone_farm(farm_id: str, body: dict):
         raise HTTPException(400, "new_name is required")
 
     new_id = body.get("new_farm_id") or _sanitize_id(new_name)
-    if reg.get_farm(new_id):
-        raise HTTPException(409, f"Farm already exists: {new_id}")
+    existing = reg.find_farm_id(new_id) if isinstance(new_id, str) else None
+    if existing is not None:
+        raise HTTPException(409, str(FarmIdConflict(new_id, existing)))
 
     include_data = body.get("include_data", False)
     try:
         farm = reg.clone_farm(farm_id, new_id, new_name, include_data=include_data)
+    except FarmIdConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:  # new_farm_id 不是合法的風場 ID（WMOM-20261210-03）
         raise HTTPException(400, str(exc))
     if not farm:

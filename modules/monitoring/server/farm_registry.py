@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import sqlite3
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
@@ -38,6 +39,55 @@ logger = logging.getLogger(__name__)
 # 底線、連字號。``farm_id`` 會直接當成 ``farms/`` 底下的資料夾名稱，不能有路徑分隔或 ``..``。
 FARM_ID_PATTERN = re.compile(r"[\w-]{1,64}")
 
+# Windows 的裝置名稱（不分大小寫）：當成資料夾名稱時指到的是裝置，不是資料夾。部署文件第一個範本就是 Windows。
+_WINDOWS_DEVICE_NAMES = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"{port}{digit}" for port in ("com", "lpt") for digit in "0123456789¹²³"}
+)
+
+
+class FarmIdConflict(ValueError):
+    """新風場的 ID 和已有的風場只差大小寫（或完全相同）。
+
+    Windows 與 macOS 預設的檔案系統不分大小寫：``Alpha`` 和 ``alpha`` 是同一個資料夾，兩座風場會共用一個 DB。
+
+    Attributes:
+        existing_farm_id: 已有的那座風場的 ID。
+    """
+
+    def __init__(self, farm_id: str, existing_farm_id: str) -> None:
+        super().__init__(f"Farm already exists: {existing_farm_id}"
+                         + ("" if existing_farm_id == farm_id else f"（和 {farm_id} 只差大小寫）"))
+        self.existing_farm_id = existing_farm_id
+
+
+def farm_id_key(farm_id: str) -> str:
+    """比對風場 ID 用的鍵：不分大小寫（NFC 正規化後 casefold），和不分大小寫的檔案系統一樣看待。
+
+    Args:
+        farm_id: 風場 ID。
+
+    Returns:
+        比對用的鍵。
+    """
+    return unicodedata.normalize("NFC", farm_id).casefold()
+
+
+def farm_id_problem(farm_id: object) -> Optional[str]:
+    """新風場的 ID 哪裡不能用（建立、複製時檢查）；可以用回 None。
+
+    Args:
+        farm_id: 要檢查的值。
+
+    Returns:
+        不能用的原因，或 None。
+    """
+    if not isinstance(farm_id, str) or FARM_ID_PATTERN.fullmatch(farm_id) is None:
+        return f"farm_id must be 1–64 letters, digits, '_' or '-', got {farm_id!r}"
+    if farm_id_key(farm_id) in _WINDOWS_DEVICE_NAMES:
+        return f"farm_id {farm_id!r} is a reserved device name on Windows"
+    return None
+
 
 def is_valid_farm_id(farm_id: object) -> bool:
     """新風場可以用的 ID（建立、複製時檢查）。
@@ -46,9 +96,9 @@ def is_valid_farm_id(farm_id: object) -> bool:
         farm_id: 要檢查的值。
 
     Returns:
-        是 1–64 個文字、數字、底線或連字號組成的字串。
+        是 1–64 個文字、數字、底線或連字號組成的字串，而且不是 Windows 的裝置名稱（``CON``、``COM1``…）。
     """
-    return isinstance(farm_id, str) and FARM_ID_PATTERN.fullmatch(farm_id) is not None
+    return farm_id_problem(farm_id) is None
 
 
 def is_safe_farm_dir_name(farm_id: object) -> bool:
@@ -258,13 +308,16 @@ class FarmRegistry:
         """Create a new wind farm project with its own database directory.
 
         ``timezone``：風場 IANA 時區（None / 空字串＝預設 Asia/Taipei）；無效名稱 raise ``ValueError``。
-        ``farm_id`` 要符合 :data:`FARM_ID_PATTERN`，否則 raise ``ValueError``（WMOM-20261210-03：它是
-        ``farms/`` 底下的資料夾名稱）。
+        ``farm_id`` 要符合 :data:`FARM_ID_PATTERN`、不是 Windows 的裝置名稱，否則 raise ``ValueError``
+        （WMOM-20261210-03：它是 ``farms/`` 底下的資料夾名稱）；和已有的風場只差大小寫（或相同）raise
+        :class:`FarmIdConflict`——不分大小寫的檔案系統上兩座風場會是同一個資料夾。
         """
-        if not is_valid_farm_id(farm_id):
-            raise ValueError(
-                f"farm_id must be 1–64 letters, digits, '_' or '-', got {farm_id!r}"
-            )
+        problem = farm_id_problem(farm_id)
+        if problem is not None:
+            raise ValueError(problem)
+        existing = self.find_farm_id(farm_id)
+        if existing is not None:
+            raise FarmIdConflict(farm_id, existing)
         timezone = _validate_timezone(DEFAULT_FARM_TIMEZONE if timezone in (None, "") else timezone)
         farm_dir = self.get_farm_dir(farm_id)
         farm_dir.mkdir(parents=True, exist_ok=True)
@@ -298,6 +351,24 @@ class FarmRegistry:
         )
         config_path.write_text(json.dumps(cfg.to_dict(), indent=2, ensure_ascii=False))
         return cfg
+
+    def find_farm_id(self, farm_id: str) -> Optional[str]:
+        """已有的風場裡，ID 和 ``farm_id`` 只差大小寫（或相同）的那一座的 ID。
+
+        Args:
+            farm_id: 要找的 ID。
+
+        Returns:
+            找到的風場 ID（照登錄裡的寫法），沒有回 None。
+        """
+        key = farm_id_key(farm_id)
+        conn = self._get_conn()
+        rows = conn.execute("SELECT farm_id FROM farms").fetchall()
+        conn.close()
+        for (existing,) in rows:
+            if farm_id_key(existing) == key:
+                return str(existing)
+        return None
 
     def get_farm(self, farm_id: str) -> Optional[FarmConfig]:
         conn = self._get_conn()

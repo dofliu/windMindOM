@@ -22,7 +22,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from modules.monitoring.server.farm_registry import (
+    FarmIdConflict,
     FarmRegistry,
+    farm_id_problem,
     is_safe_farm_dir_name,
     is_valid_farm_id,
 )
@@ -193,6 +195,35 @@ def test_valid_farm_ids(farm_id: str) -> None:
 @pytest.mark.parametrize("farm_id", ["", ".", "..", "a/b", "a\\b", "a.b", "a b", "C:x", "a" * 65, None, 5])
 def test_invalid_farm_ids(farm_id: object) -> None:
     assert not is_valid_farm_id(farm_id)
+
+
+@pytest.mark.parametrize("farm_id", ["CON", "con", "Nul", "aux", "PRN", "COM1", "com9", "LPT0", "COM²", "lpt³"])
+def test_windows_device_names_are_not_farm_ids(farm_id: str) -> None:
+    """Windows 的裝置名稱（不分大小寫）當成資料夾名稱時指到的是裝置：新風場不能用。"""
+    assert not is_valid_farm_id(farm_id)
+    assert "reserved device name" in (farm_id_problem(farm_id) or "")
+
+
+@pytest.mark.parametrize("farm_id", ["console", "com10", "lpt", "nul_farm", "aux-2", "con1"])
+def test_names_that_only_start_like_a_device_are_fine(farm_id: str) -> None:
+    assert is_valid_farm_id(farm_id)
+
+
+def test_create_farm_rejects_an_id_that_differs_only_in_case(tmp_path: Path) -> None:
+    """Windows / macOS 預設的檔案系統不分大小寫：``Alpha`` 和 ``alpha`` 是同一個資料夾、同一個 DB。"""
+    registry = FarmRegistry(tmp_path / "data")
+    registry.create_farm(farm_id="Alpha", name="A")
+    before = _files(tmp_path)
+    for farm_id in ("alpha", "ALPHA", "Alpha"):
+        with pytest.raises(FarmIdConflict) as exc_info:
+            registry.create_farm(farm_id=farm_id, name="B")
+        assert exc_info.value.existing_farm_id == "Alpha"
+    with pytest.raises(FarmIdConflict):
+        registry.clone_farm("Alpha", "aLPHA", "copy")
+    assert _files(tmp_path) == before
+    assert [farm.farm_id for farm in registry.list_farms()] == ["Alpha"]
+    assert registry.find_farm_id("ALPHA") == "Alpha"
+    assert registry.find_farm_id("beta") is None
 
 
 @pytest.mark.parametrize("farm_id", ["", ".", "..", "a/b", "a\\b", "C:x", "nul\x00", None])
