@@ -112,7 +112,7 @@ async def create_farm(body: dict):
             raise HTTPException(404, f"Unknown preset: {preset_name}. Available: {list(TURBINE_PRESETS.keys())}")
         turbine_spec = TURBINE_PRESETS[preset_name].to_dict()
 
-    try:
+    try:  # ValueError：無效的時區名稱，或 farm_id 不是合法的風場 ID（WMOM-20261210-03）
         farm = reg.create_farm(
             farm_id=farm_id,
             name=name,
@@ -126,7 +126,7 @@ async def create_farm(body: dict):
             is_offshore=bool(body.get("is_offshore", False)),
             timezone=body.get("timezone"),
         )
-    except ValueError as exc:  # 無效的時區名稱
+    except ValueError as exc:
         raise HTTPException(400, str(exc))
     return {"status": "created", "farm": farm.to_dict()}
 
@@ -217,7 +217,10 @@ async def clone_farm(farm_id: str, body: dict):
         raise HTTPException(409, f"Farm already exists: {new_id}")
 
     include_data = body.get("include_data", False)
-    farm = reg.clone_farm(farm_id, new_id, new_name, include_data=include_data)
+    try:
+        farm = reg.clone_farm(farm_id, new_id, new_name, include_data=include_data)
+    except ValueError as exc:  # new_farm_id 不是合法的風場 ID（WMOM-20261210-03）
+        raise HTTPException(400, str(exc))
     if not farm:
         raise HTTPException(404, f"Source farm not found: {farm_id}")
     return {"status": "cloned", "farm": farm.to_dict()}

@@ -22,6 +22,10 @@ class _FakeFarmRegistry:
     def __init__(self) -> None:
         self._paths: dict[str, str] = {"changhua": "/tmp/rep_test_changhua.db"}
 
+    def get_farm(self, farm_id: str) -> object | None:
+        """WMOM-20261210-03：``resolve_farm_db_path`` 先查登錄。"""
+        return object() if farm_id in self._paths else None
+
     def get_farm_db_path(self, farm_id: str) -> str | None:
         return self._paths.get(farm_id)
 

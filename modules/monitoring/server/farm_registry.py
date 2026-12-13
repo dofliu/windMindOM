@@ -6,7 +6,9 @@ A global metadata DB (data/farms.db) tracks all farms and the active farm.
 """
 
 import json
+import logging
 import os
+import re
 import shutil
 import sqlite3
 from dataclasses import dataclass, field
@@ -29,6 +31,42 @@ FARMS_DB = DATA_DIR / "farms.db"
 FARMS_DIR = DATA_DIR / "farms"
 
 LEGACY_DB_NAME = "wind_farm_data.db"
+
+logger = logging.getLogger(__name__)
+
+# 新風場的 ID（WMOM-20261210-03）：和 farms router 的 ``_sanitize_id`` 產生的同一組字元——文字（含中文）、數字、
+# 底線、連字號。``farm_id`` 會直接當成 ``farms/`` 底下的資料夾名稱，不能有路徑分隔或 ``..``。
+FARM_ID_PATTERN = re.compile(r"[\w-]{1,64}")
+
+
+def is_valid_farm_id(farm_id: object) -> bool:
+    """新風場可以用的 ID（建立、複製時檢查）。
+
+    Args:
+        farm_id: 要檢查的值。
+
+    Returns:
+        是 1–64 個文字、數字、底線或連字號組成的字串。
+    """
+    return isinstance(farm_id, str) and FARM_ID_PATTERN.fullmatch(farm_id) is not None
+
+
+def is_safe_farm_dir_name(farm_id: object) -> bool:
+    """``farm_id`` 能不能直接當成 ``farms/`` 底下的一層資料夾名稱。
+
+    比 :func:`is_valid_farm_id` 寬：這個檢查之前建的風場 ID 可能有句點或空白，照樣找得到；擋的是會跑到
+    ``farms/`` 外面或下一層的寫法——空字串、``.`` / ``..``、``/``、``\\``（Windows 的分隔）、``:``（Windows
+    的磁碟代號，``farms / "C:x"`` 會變成 ``C:x``）與 NUL。
+
+    Args:
+        farm_id: 要檢查的值。
+
+    Returns:
+        可以當成一層資料夾名稱。
+    """
+    if not isinstance(farm_id, str) or farm_id in ("", ".", ".."):
+        return False
+    return not any(ch in farm_id for ch in ("/", "\\", ":", "\x00"))
 
 
 
@@ -220,9 +258,15 @@ class FarmRegistry:
         """Create a new wind farm project with its own database directory.
 
         ``timezone``：風場 IANA 時區（None / 空字串＝預設 Asia/Taipei）；無效名稱 raise ``ValueError``。
+        ``farm_id`` 要符合 :data:`FARM_ID_PATTERN`，否則 raise ``ValueError``（WMOM-20261210-03：它是
+        ``farms/`` 底下的資料夾名稱）。
         """
+        if not is_valid_farm_id(farm_id):
+            raise ValueError(
+                f"farm_id must be 1–64 letters, digits, '_' or '-', got {farm_id!r}"
+            )
         timezone = _validate_timezone(DEFAULT_FARM_TIMEZONE if timezone in (None, "") else timezone)
-        farm_dir = self._farms_dir / farm_id
+        farm_dir = self.get_farm_dir(farm_id)
         farm_dir.mkdir(parents=True, exist_ok=True)
 
         now = _utc_now_text()
@@ -322,7 +366,11 @@ class FarmRegistry:
         conn.commit()
         conn.close()
 
-        farm_dir = self._farms_dir / farm_id
+        if not is_safe_farm_dir_name(farm_id):
+            # 檢查之前登錄的怪 ID：登錄拿掉，資料夾不碰——它指到的不是 farms/ 底下的一層
+            logger.warning("Farm %r removed from the registry; its folder was left alone", farm_id)
+            return True
+        farm_dir = self.get_farm_dir(farm_id)
         if farm_dir.exists():
             shutil.rmtree(farm_dir)
         return True
@@ -353,10 +401,22 @@ class FarmRegistry:
     # ── Paths ───────────────────────────────────────────────────────────
 
     def get_farm_db_path(self, farm_id: str) -> Path:
-        """Return the SQLite database path for a specific farm."""
-        return self._farms_dir / farm_id / "wind_farm.db"
+        """Return the SQLite database path for a specific farm.
+
+        只組路徑、不查登錄（風場在不在要另外 ``get_farm``；給外面的請求用的是
+        ``shared.farm_registry_provider.resolve_farm_db_path``，它先查登錄）。``farm_id`` 不能當成一層資料夾
+        名稱時 raise ``ValueError``（:func:`is_safe_farm_dir_name`）。
+        """
+        return self.get_farm_dir(farm_id) / "wind_farm.db"
 
     def get_farm_dir(self, farm_id: str) -> Path:
+        """風場的資料夾（``farms/<farm_id>``）。
+
+        Raises:
+            ValueError: ``farm_id`` 會指到 ``farms/`` 外面或下一層（WMOM-20261210-03）。
+        """
+        if not is_safe_farm_dir_name(farm_id):
+            raise ValueError(f"Not a farm folder name: {farm_id!r}")
         return self._farms_dir / farm_id
 
     # ── Clone ───────────────────────────────────────────────────────────
@@ -431,7 +491,7 @@ class FarmRegistry:
         farm = self.get_farm(farm_id)
         if not farm:
             return
-        config_path = self._farms_dir / farm_id / "config.json"
+        config_path = self.get_farm_dir(farm_id) / "config.json"
         config_path.parent.mkdir(parents=True, exist_ok=True)
         config_path.write_text(json.dumps(farm.to_dict(), indent=2, ensure_ascii=False))
 

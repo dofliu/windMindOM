@@ -340,6 +340,23 @@ def test_load_from_farm_falls_back_to_k13_when_unknown(tmp_path):
     assert params.wind_farm.capacity_kw == 4000
 
 
+@pytest.mark.parametrize("farm_id", ["../outside", "..", "a/../../outside", "C:outside", "x\\..\\outside"])
+def test_load_from_farm_never_reads_outside_the_farms_folder(tmp_path, farm_id):
+    """WMOM-20261210-03：``dataset="farm:../x"`` 不讀 ``farms/`` 外面的 ``cost_inputs.json``，當成沒有這座風場。"""
+    farms_root = tmp_path / "farms"
+    farms_root.mkdir()
+    for folder in (tmp_path / "outside", tmp_path):
+        folder.mkdir(exist_ok=True)
+        (folder / "cost_inputs.json").write_text(
+            '{"wind_farm_overrides": {"nr_turbines": 3}}', encoding="utf-8"
+        )
+    reg = _StubFarmRegistry("other_farm", turbine_count=10, rated_power_kw=3000)
+
+    params, meta = load_engine_params_from_farm(farm_id, farm_registry=reg, farms_dir=farms_root)
+    assert meta.source == "k13_fallback"
+    assert params.wind_farm.nr_turbines == 130
+
+
 def test_apply_overrides_ignores_unknown_fields():
     """_apply_wind_farm_overrides 只接受 WindFarmParams 既有欄位，未知 key 安靜略過。"""
     base = load_k13_engine_params().wind_farm
