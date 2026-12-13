@@ -147,7 +147,8 @@ status 照樣說 running。
 
 - 後端全部（`python -m pytest`，這台有裝 chromadb / sentence-transformers，knowledge 的測試有跑）：第一次 3318 passed /
   **1 failed** / 13 skipped / 1 xfailed（1364 秒）。失敗的是 `test_downsampling.py` 直接呼叫路由函式、用不認得的範圍（見 §5），
-  改用 `5m`；加上疲勞警報 404 的案例與審查的修正（§11）之後再跑一次：{FULL2}。
+  改用 `5m`；加上疲勞警報 404 的案例與審查的修正（§11）之後再跑一次：**3378 passed / 13 skipped / 1 xfailed**
+  （1080 秒），沒有失敗。
 - auth ＋ workflow 的測試（改 -04 / -05 時）：780 passed。
 - 前端：vitest 78 個檔 1636 passed；`tsc --noEmit` 0；`vite build` OK（chunk 大小的警告和之前一樣）。審查的修正之後 1647 passed
   （authClient +2、useAuth +6、AuthGate +3），`tsc` 0、build OK。
