@@ -1379,6 +1379,19 @@ class Storage:
             result.append(d)
         return result
 
+    def has_turbine_readings(self, turbine_id: str) -> bool:
+        """SQLite 裡有沒有這台機組的讀值（走 ``(turbine_id, timestamp)`` 索引，找到第一筆就停）。
+
+        Args:
+            turbine_id: 機組 ID。
+
+        Returns:
+            有沒有。
+        """
+        row = self._get_conn().execute(
+            "SELECT 1 FROM turbine_data WHERE turbine_id = ? LIMIT 1", (turbine_id,)).fetchone()
+        return row is not None
+
     def count_session_readings(self, session_id: int) -> int:
         """某 session 的 raw 讀值筆數（走 session 索引，不讀 ``scada_json``）。
 

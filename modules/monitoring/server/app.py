@@ -429,6 +429,13 @@ app.add_middleware(
     allow_headers=CORS_ALLOW_HEADERS,
 )
 
+# 422 的回應：請求裡有 NaN / Infinity 時，FastAPI 預設的 422 編不成 JSON、變成 500（WMOM-20261210-06）
+from fastapi.exceptions import RequestValidationError  # noqa: E402
+
+from server.input_checks import validation_error_response  # noqa: E402
+
+app.add_exception_handler(RequestValidationError, validation_error_response)
+
 # Register routers (after app creation to avoid circular imports)
 from server.routers.turbines import router as turbines_router  # noqa: E402
 from server.routers.config import router as config_router  # noqa: E402

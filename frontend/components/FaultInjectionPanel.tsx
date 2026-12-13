@@ -20,6 +20,7 @@ import {
 } from './ui';
 import { useTheme } from '../theme/ThemeProvider';
 import { authFetch } from '../services/authClient';
+import { responseErrorText } from '../utils/responseError';
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
@@ -125,6 +126,9 @@ const FaultInjectionPanel: React.FC<Props> = ({ lang = 'zh' }) => {
     if (res.ok) {
       setMessage(u(`Fault injected to ${selectedTurbine}`, `已注入故障到 ${selectedTurbine}`));
       refreshActive();
+    } else {
+      // 這座風場沒有的機組 404、速率超出 0–1 的 422（WMOM-20261210-06）：以前什麼都不顯示
+      setMessage(u('Not injected: ', '沒有注入：') + (await responseErrorText(res)));
     }
     setTimeout(() => setMessage(''), 3000);
   };

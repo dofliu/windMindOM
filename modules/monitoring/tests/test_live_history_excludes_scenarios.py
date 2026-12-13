@@ -63,10 +63,15 @@ def storage(tmp_path: Path) -> Storage:
 
 
 class _Broker:
-    """真的 ``DataBroker.get_history`` / ``get_history_events``（只用到 ``storage``）。"""
+    """真的 ``DataBroker.get_history`` / ``get_history_events`` / ``knows_turbine``（只用到 ``storage``）。
+
+    沒有資料來源在跑（``turbine_ids`` 是空的）：機組認不認得只看歷史裡有沒有它的讀值（WMOM-20261210-06）。
+    """
 
     get_history = DataBroker.get_history
     get_history_events = DataBroker.get_history_events
+    knows_turbine = DataBroker.knows_turbine
+    turbine_ids: tuple = ()
 
     def __init__(self, storage: Storage) -> None:
         self.storage = storage

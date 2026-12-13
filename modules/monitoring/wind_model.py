@@ -46,6 +46,18 @@ from dataclasses import replace
 
 from simulator.wind_series import MeasuredWindPlayback
 
+# 固定風況的 profile：(風速 m/s, 風向 deg, 氣溫 °C, 湍流強度)
+FIXED_PROFILES = {
+    'calm':     (2.0,  270, 20.0, 0.05),
+    'moderate': (8.0,  270, 25.0, 0.10),
+    'rated':    (13.0, 270, 25.0, 0.10),
+    'strong':   (18.0, 285, 22.0, 0.12),
+    'storm':    (26.0, 300, 18.0, 0.20),
+    'gusty':    (10.0, 260, 25.0, 0.30),
+}
+# set_profile 認得的全部名稱（POST /api/config/wind 只收這些，WMOM-20261210-06）
+PROFILE_NAMES = ('auto', *FIXED_PROFILES, 'ramp_up', 'ramp_down')
+
 
 class _MeasuredChange:
     """``set_measured`` / ``clear_measured`` 的待套用變更（一次指派，Live 執行緒在下一步套用）。"""
@@ -269,14 +281,7 @@ class WindEnvironmentModel:
           'ramp_down'   — gradual decrease 18→3 m/s over 10 minutes
           'auto'        — return to natural pattern
         """
-        profiles = {
-            'calm':     (2.0,  270, 20.0, 0.05),
-            'moderate': (8.0,  270, 25.0, 0.10),
-            'rated':    (13.0, 270, 25.0, 0.10),
-            'strong':   (18.0, 285, 22.0, 0.12),
-            'storm':    (26.0, 300, 18.0, 0.20),
-            'gusty':    (10.0, 260, 25.0, 0.30),
-        }
+        profiles = FIXED_PROFILES
 
         if profile == 'auto':
             self.clear_override()

@@ -1421,6 +1421,22 @@ class DataBroker:
                 return _sim_output_to_reading(output, hist, tid_faults or None)
         return None
 
+    def knows_turbine(self, turbine_id: str) -> bool:
+        """這座風場有沒有這台機組：資料來源裡有，或歷史裡有它的讀值（WMOM-20261210-06）。
+
+        給歷史查詢分辨「沒有這台機組」（404）與「這段時間沒有資料」（空的）：機組數改少之後，拿掉的機組的歷史照樣
+        查得到；伺服器剛啟動、還沒選資料來源時也查得到。
+
+        Args:
+            turbine_id: 機組 ID。
+
+        Returns:
+            有沒有。
+        """
+        if turbine_id in self.turbine_ids:
+            return True
+        return self.storage is not None and self.storage.has_turbine_readings(turbine_id)
+
     def get_history(self, turbine_id: str, start: Optional[str] = None,
                     end: Optional[str] = None, limit: int = 1000,
                     session_id: Optional[int] = None) -> List[dict]:

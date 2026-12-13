@@ -1,7 +1,7 @@
 import csv
 import io
 import json
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from modules.auth.dependencies import require_authenticated, resolve_actor_when_enforced
 from fastapi.responses import StreamingResponse
 from typing import Optional
@@ -91,8 +91,13 @@ async def export_history(
 
     CSV format flattens all 40 SCADA tags into individual columns,
     ready for analysis in Excel, Python pandas, or R.
+
+    只有即時風場的讀值（不含情境，WMOM-20261210-08）；這座風場沒有的機組 404（WMOM-20261210-06）。
     """
-    rows = get_broker().get_history(turbine_id, start, end, limit)
+    broker = get_broker()
+    if not broker.knows_turbine(turbine_id):
+        raise HTTPException(404, f"Turbine {turbine_id} not found")
+    rows = broker.get_history(turbine_id, start, end, limit)
 
     if format == "csv":
         return _export_csv(turbine_id, rows)

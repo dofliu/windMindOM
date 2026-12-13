@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from modules.auth.dependencies import require_authenticated, require_role
 from modules.auth.roles import Role
 from server.batch_state import reject_during_batch
+from server.input_checks import InputError, check_spec, check_spec_fields, check_turbine_count
 
 router = APIRouter(prefix="/api/farms", tags=["farms"])
 
@@ -29,6 +30,22 @@ def _sanitize_id(name: str) -> str:
     s = re.sub(r"[^\w\s-]", "", name.lower())
     s = re.sub(r"[\s]+", "_", s.strip())
     return s[:60] or "farm"
+
+
+def _checked_farm_spec(spec: object) -> dict:
+    """建風場 / 改風場的 ``turbine_spec``：依 ``TurbineSpec`` 的欄位、型別與上下限檢查（WMOM-20261210-06）。
+
+    存進風場的是整份規格（之後每次啟動都用它建模擬器），所以 None 只能給可以是 None 的欄位，
+    合併預設值之後還要 切入 < 額定 < 切出。
+
+    Raises:
+        InputError: 不認得的欄位、型別不對、超出範圍或風速順序不對。
+    """
+    from simulator.physics.turbine_physics import TurbineSpec
+
+    cleaned = check_spec_fields(spec, partial=False)  # type: ignore[arg-type]  # 不是 Mapping 時它丟 InputError
+    check_spec(TurbineSpec.from_dict(cleaned))
+    return cleaned
 
 
 # ── List / Get ──────────────────────────────────────────────────────────
@@ -102,10 +119,12 @@ async def create_farm(body: dict):
     if reg.get_farm(farm_id):
         raise HTTPException(409, f"Farm already exists: {farm_id}")
 
-    turbine_count = body.get("turbine_count", 14)
-    turbine_spec = body.get("turbine_spec", {})
-
     preset_name = body.get("preset")
+    try:  # 機組數 1–100、規格依 TurbineSpec 的欄位與型別（WMOM-20261210-06：以前 turbine_count=-3 也建）
+        turbine_count = check_turbine_count(body.get("turbine_count", 14))
+        turbine_spec = {} if preset_name else _checked_farm_spec(body.get("turbine_spec") or {})
+    except InputError as exc:
+        raise HTTPException(400, str(exc)) from exc
     if preset_name:
         from simulator.physics.turbine_physics import TURBINE_PRESETS
         if preset_name not in TURBINE_PRESETS:
@@ -141,8 +160,13 @@ async def create_farm(body: dict):
 async def update_farm(farm_id: str, body: dict):
     """Update farm metadata (name, description, location, turbine_spec, timezone, etc.).
 
-    時區變更在下次啟動該風場的模擬時生效。
+    時區變更在下次啟動該風場的模擬時生效。``turbine_spec`` 和建風場一樣檢查（WMOM-20261210-06）。
     """
+    if body.get("turbine_spec") is not None:
+        try:
+            body = {**body, "turbine_spec": _checked_farm_spec(body["turbine_spec"])}
+        except InputError as exc:
+            raise HTTPException(400, str(exc)) from exc
     try:
         farm = _get_registry().update_farm(farm_id, **body)
     except ValueError as exc:  # 無效的時區名稱 / is_offshore 型別

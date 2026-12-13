@@ -3,6 +3,8 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional, List, Dict
 
+from server.input_checks import AMBIENT_TEMP_RANGE_C, MAX_TURBULENCE, MAX_TURBINES, MAX_WIND_SPEED_M_S
+
 
 class TurbineStatus(str, Enum):
     OPERATING = "OPERATING"
@@ -161,21 +163,39 @@ class DataSourceConfig(BaseModel):
 
 
 class SimulationConfig(BaseModel):
-    turbineCount: int = 14
-    baseWindSpeed: float = 10.0
-    turbulenceIntensity: float = 0.1
+    """即時模擬的設定；伺服器建模擬器時也用它（機組數取自風場）。
+
+    範圍（WMOM-20261210-06）：機組數至少 1（以前 −1 讓即時模擬停掉）；風速、湍流強度要是範圍內的有限數字。
+    ``POST /api/config/simulation`` 收的是 :class:`SimulationConfigRequest`，機組數另有上限。
+    """
+    turbineCount: int = Field(14, ge=1)
+    baseWindSpeed: float = Field(10.0, ge=0, le=MAX_WIND_SPEED_M_S, allow_inf_nan=False)
+    turbulenceIntensity: float = Field(0.1, ge=0, le=MAX_TURBULENCE, allow_inf_nan=False)
     # timeStep 是 Live 自由跑迴圈的節奏（秒）。加上界（0, 60]：批次端點會於 finally 阻塞式 join
     # 等 Live thread 退場，其最壞等待≈一個 timeStep；無上界時一個異常大的 timeStep 會讓同步的批次
     # 端點卡住單 worker。UI 從不送此值（見 useSettings），僅直呼 API 可達，故上界不影響正常使用。
-    timeStep: float = Field(1.0, gt=0, le=60)
+    timeStep: float = Field(1.0, gt=0, le=60, allow_inf_nan=False)
+
+
+class SimulationConfigRequest(SimulationConfig):
+    """``POST /api/config/simulation`` 的內容：機組數 1–100（設定頁的範圍）。
+
+    上限只放在這裡：伺服器以風場的機組數建 :class:`SimulationConfig`，以前用 API 建的機組數較多的風場照樣啟動得了。
+    """
+    turbineCount: int = Field(14, ge=1, le=MAX_TURBINES)
 
 
 class WindOverrideRequest(BaseModel):
-    """Set manual wind conditions. null values keep auto mode."""
-    windSpeed: Optional[float] = None       # m/s (None = auto)
-    windDirection: Optional[float] = None   # deg (None = auto)
-    ambientTemp: Optional[float] = None     # °C (None = auto)
-    turbulence: Optional[float] = None      # 0.0-0.5 (None = keep current)
+    """Set manual wind conditions. null values keep auto mode.
+
+    範圍（WMOM-20261210-06）：風速 0–50 m/s、風向 0–360°、氣溫 −50–60 °C、湍流強度 0–0.5，都要是有限的數字；
+    ``profile`` 只收風況模型認得的名稱（``wind_model.PROFILE_NAMES``，路由檢查）。
+    """
+    windSpeed: Optional[float] = Field(None, ge=0, le=MAX_WIND_SPEED_M_S, allow_inf_nan=False)   # m/s (None = auto)
+    windDirection: Optional[float] = Field(None, ge=0, le=360, allow_inf_nan=False)   # deg (None = auto)
+    ambientTemp: Optional[float] = Field(None, ge=AMBIENT_TEMP_RANGE_C[0], le=AMBIENT_TEMP_RANGE_C[1],
+                                         allow_inf_nan=False)                       # °C (None = auto)
+    turbulence: Optional[float] = Field(None, ge=0, le=MAX_TURBULENCE, allow_inf_nan=False)  # None = keep current
     profile: Optional[str] = None           # 'calm','moderate','rated','strong','storm','gusty','ramp_up','ramp_down','auto'
 
 
@@ -199,16 +219,21 @@ class WindSeriesApplyRequest(BaseModel):
 
 
 class GridOverrideRequest(BaseModel):
-    frequencyHz: Optional[float] = None
-    voltageV: Optional[float] = None
+    """手動的電網頻率 / 電壓，或具名的 profile。
+
+    要是有限的數字（WMOM-20261210-06）；相對於額定值的範圍與 profile 名稱由路由檢查（額定值跟著機型）。
+    """
+    frequencyHz: Optional[float] = Field(None, gt=0, allow_inf_nan=False)
+    voltageV: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     profile: Optional[str] = None  # 'nominal','low_freq','high_freq','undervoltage','overvoltage','weak_grid','recovery','auto'
 
 
 class FaultInjectionRequest(BaseModel):
+    """注入故障。嚴重度 0–1、成長速度每秒 0–1（WMOM-20261210-06：以前 ``initialSeverity=9`` 也收）。"""
     scenarioId: str
     turbineId: str
-    severityRate: float = 0.001   # per second
-    initialSeverity: float = 0.0
+    severityRate: float = Field(0.001, ge=0, le=1, allow_inf_nan=False)   # per second
+    initialSeverity: float = Field(0.0, ge=0, le=1, allow_inf_nan=False)
 
 
 class FaultClearRequest(BaseModel):

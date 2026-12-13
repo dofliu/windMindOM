@@ -15,8 +15,18 @@ import { Btn, Card, Field, Input, PageHeader, Select, StatusPill } from './ui';
 import { useTheme } from '../theme/ThemeProvider';
 import type { SourceMode } from '../hooks/useSourceGate';
 import { authFetch } from '../services/authClient';
+import { responseErrorText } from '../utils/responseError';
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
+
+/**
+ * 套用之後的訊息。後端會擋下範圍外、型別不對的值（WMOM-20261210-06）：擋下時以紅色顯示原因——以前電網
+ * 照樣顯示「已套用」，風況則一律說「無法連線」。
+ */
+interface Notice {
+  text: string;
+  error: boolean;
+}
 
 const WIND_PROFILES = [
   { id: 'auto', en: 'Auto (daily pattern)', zh: '自動（日變化）' },
@@ -118,18 +128,18 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
   const [windStatus, setWindStatus] = useState<WindStatus | null>(null);
   const [windProfile, setWindProfile] = useState('auto');
   const [customWind, setCustomWind] = useState({ speed: '10', direction: '270', temp: '25', turbulence: '0.1' });
-  const [windMsg, setWindMsg] = useState('');
+  const [windMsg, setWindMsg] = useState<Notice | null>(null);
   const [gridStatus, setGridStatus] = useState<GridStatus | null>(null);
   const [gridProfile, setGridProfile] = useState('auto');
   // 自訂電網的預設值＝這座風場的額定值。原本寫死 50 Hz / 690 V：在 Z72（60 Hz / 3500 V）的風場直接按「套用」
   // 會讓全場欠壓跳機。額定值變了（換風場、換機型）就重填——使用者之前打的是上一個機型的數字
   const [customGrid, setCustomGrid] = useState({ frequency: '', voltage: '' });
-  const [gridMsg, setGridMsg] = useState('');
+  const [gridMsg, setGridMsg] = useState<Notice | null>(null);
 
   // turbine spec
   const [, setTurbineSpec] = useState<TurbineSpec | null>(null);
   const [specPresets, setSpecPresets] = useState<Record<string, TurbineSpec>>({});
-  const [specMsg, setSpecMsg] = useState('');
+  const [specMsg, setSpecMsg] = useState<Notice | null>(null);
   const [editSpec, setEditSpec] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -206,6 +216,17 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
 
   // ─── handlers (API 不動) ─────────────────────────────────
 
+  const applied = (text: string): Notice => ({ text, error: false });
+  // 後端回了（含擋下輸入的 400 / 422）＝連得上：顯示它擋下的原因
+  const notApplied = async (res: Response): Promise<Notice> => ({
+    text: u('Not applied: ', '沒有套用：') + (await responseErrorText(res)),
+    error: true,
+  });
+  const unreachable = (): Notice => ({
+    text: u(`Failed (${API_BASE} not responding)`, `無法連線 (${API_BASE})`),
+    error: true,
+  });
+
   const handleSetProfile = async (profile: string) => {
     setWindProfile(profile);
     try {
@@ -214,15 +235,14 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ profile }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setWindMsg(u(`Switched to: ${profile}`, `已切換: ${profile}`));
+      setWindMsg(res.ok ? applied(u(`Switched to: ${profile}`, `已切換: ${profile}`)) : await notApplied(res));
       setApiConnected(true);
     } catch {
-      setWindMsg(u(`Failed (${API_BASE} not responding)`, `無法連線 (${API_BASE})`));
+      setWindMsg(unreachable());
       setApiConnected(false);
     }
     refreshWindStatus();
-    setTimeout(() => setWindMsg(''), 5000);
+    setTimeout(() => setWindMsg(null), 5000);
   };
 
   const handleSetCustomWind = async () => {
@@ -237,66 +257,80 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
           turbulence: parseFloat(customWind.turbulence) || null,
         }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setWindMsg(u('Custom wind applied', '已套用自訂風況'));
+      setWindMsg(res.ok ? applied(u('Custom wind applied', '已套用自訂風況')) : await notApplied(res));
       setApiConnected(true);
     } catch {
-      setWindMsg(u(`Failed (${API_BASE} not responding)`, `無法連線 (${API_BASE})`));
+      setWindMsg(unreachable());
       setApiConnected(false);
     }
     refreshWindStatus();
-    setTimeout(() => setWindMsg(''), 5000);
+    setTimeout(() => setWindMsg(null), 5000);
   };
 
   const handleSetGridProfile = async (profile: string) => {
     setGridProfile(profile);
-    await authFetch(`${API_BASE}/api/config/grid`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ profile }),
-    });
-    setGridMsg(u(`Grid: ${profile}`, `電網: ${profile}`));
+    try {
+      const res = await authFetch(`${API_BASE}/api/config/grid`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile }),
+      });
+      setGridMsg(res.ok ? applied(u(`Grid: ${profile}`, `電網: ${profile}`)) : await notApplied(res));
+    } catch {
+      setGridMsg(unreachable());
+    }
     refreshGridStatus();
-    setTimeout(() => setGridMsg(''), 3000);
+    setTimeout(() => setGridMsg(null), 3000);
   };
 
   const handleSetCustomGrid = async () => {
-    await authFetch(`${API_BASE}/api/config/grid`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        frequencyHz: parseFloat(customGrid.frequency) || null,
-        voltageV: parseFloat(customGrid.voltage) || null,
-      }),
-    });
-    setGridMsg(u('Custom grid applied', '已套用自訂電網'));
+    try {
+      const res = await authFetch(`${API_BASE}/api/config/grid`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          frequencyHz: parseFloat(customGrid.frequency) || null,
+          voltageV: parseFloat(customGrid.voltage) || null,
+        }),
+      });
+      // 頻率要在額定值 ±20 %、電壓 0 到額定值的 2 倍，範圍外後端回 422
+      setGridMsg(res.ok ? applied(u('Custom grid applied', '已套用自訂電網')) : await notApplied(res));
+    } catch {
+      setGridMsg(unreachable());
+    }
     refreshGridStatus();
-    setTimeout(() => setGridMsg(''), 3000);
+    setTimeout(() => setGridMsg(null), 3000);
   };
 
   const handleSetPreset = async (preset: string) => {
-    const res = await authFetch(`${API_BASE}/api/config/turbine-spec`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ preset }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setTurbineSpec(data.spec);
-      setEditSpec({
-        rated_power_kw: String(data.spec.rated_power_kw),
-        rotor_diameter: String(data.spec.rotor_diameter),
-        cut_in_speed: String(data.spec.cut_in_speed),
-        rated_speed: String(data.spec.rated_speed),
-        cut_out_speed: String(data.spec.cut_out_speed),
-        gear_ratio: String(data.spec.gear_ratio),
-        max_rotor_rpm: String(data.spec.max_rotor_rpm),
-        nominal_voltage: String(data.spec.nominal_voltage),
-        curtailment_kw: data.spec.curtailment_kw != null ? String(data.spec.curtailment_kw) : '',
+    try {
+      const res = await authFetch(`${API_BASE}/api/config/turbine-spec`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preset }),
       });
-      setSpecMsg(u(`Applied: ${preset}`, `已套用: ${preset}`));
-      setTimeout(() => setSpecMsg(''), 3000);
+      if (res.ok) {
+        const data = await res.json();
+        setTurbineSpec(data.spec);
+        setEditSpec({
+          rated_power_kw: String(data.spec.rated_power_kw),
+          rotor_diameter: String(data.spec.rotor_diameter),
+          cut_in_speed: String(data.spec.cut_in_speed),
+          rated_speed: String(data.spec.rated_speed),
+          cut_out_speed: String(data.spec.cut_out_speed),
+          gear_ratio: String(data.spec.gear_ratio),
+          max_rotor_rpm: String(data.spec.max_rotor_rpm),
+          nominal_voltage: String(data.spec.nominal_voltage),
+          curtailment_kw: data.spec.curtailment_kw != null ? String(data.spec.curtailment_kw) : '',
+        });
+        setSpecMsg(applied(u(`Applied: ${preset}`, `已套用: ${preset}`)));
+      } else {
+        setSpecMsg(await notApplied(res));
+      }
+    } catch {
+      setSpecMsg(unreachable());
     }
+    setTimeout(() => setSpecMsg(null), 3000);
   };
 
   const handleApplySpec = async () => {
@@ -305,17 +339,24 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
       const s = String(v ?? '');
       payload[k] = s === '' ? null : parseFloat(s);
     }
-    const res = await authFetch(`${API_BASE}/api/config/turbine-spec`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setTurbineSpec(data.spec);
-      setSpecMsg(u('Turbine spec updated', '已更新風機規格'));
-      setTimeout(() => setSpecMsg(''), 3000);
+    try {
+      const res = await authFetch(`${API_BASE}/api/config/turbine-spec`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setTurbineSpec(data.spec);
+        setSpecMsg(applied(u('Turbine spec updated', '已更新風機規格')));
+      } else {
+        // 範圍外（例：額定功率 ≤ 0）或風速順序不對（切入 < 額定 < 切出），後端回 400、規格不改
+        setSpecMsg(await notApplied(res));
+      }
+    } catch {
+      setSpecMsg(unreachable());
     }
+    setTimeout(() => setSpecMsg(null), 3000);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -614,7 +655,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
             <Btn type="button" variant="primary" onClick={handleApplySpec} ariaLabel={u('Apply spec', '套用規格')}>
               {u('Apply turbine spec', '套用風機規格')}
             </Btn>
-            {specMsg && <StatusPill tone="accent">{specMsg}</StatusPill>}
+            {specMsg && <StatusPill tone={specMsg.error ? 'danger' : 'accent'}>{specMsg.text}</StatusPill>}
           </div>
         </Section>
       )}
@@ -722,7 +763,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
             <Btn type="button" onClick={handleSetCustomWind} variant="primary">
               {u('Apply custom wind', '套用自訂風況')}
             </Btn>
-            {windMsg && <StatusPill tone="info">{windMsg}</StatusPill>}
+            {windMsg && <StatusPill tone={windMsg.error ? 'danger' : 'info'}>{windMsg.text}</StatusPill>}
           </div>
         </Section>
       )}
@@ -827,7 +868,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
             <Btn type="button" onClick={handleSetCustomGrid} variant="primary">
               {u('Apply custom grid', '套用自訂電網')}
             </Btn>
-            {gridMsg && <StatusPill tone="amber">{gridMsg}</StatusPill>}
+            {gridMsg && <StatusPill tone={gridMsg.error ? 'danger' : 'amber'}>{gridMsg.text}</StatusPill>}
           </div>
         </Section>
       )}

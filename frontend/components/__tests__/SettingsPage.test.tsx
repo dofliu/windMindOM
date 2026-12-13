@@ -466,6 +466,83 @@ describe('SettingsPage 系統設定面板', () => {
     expect(body).toMatchObject({ rated_power_kw: 5000, curtailment_kw: null });
   });
 
+  // ── 後端擋下輸入時顯示原因（WMOM-20261210-06）────────────────────────────
+
+  /** defaultFetch，但某個 POST 回 `{ok: false}`（後端擋下輸入）或連不上（reject）。 */
+  function failingPost(urlPart: string, failure: { status: number; body: unknown } | 'network'): typeof defaultFetch {
+    return (input, init) => {
+      const url = String(input);
+      if ((init?.method ?? 'GET').toUpperCase() === 'POST' && url.includes(urlPart)) {
+        if (failure === 'network') return Promise.reject(new TypeError('Failed to fetch'));
+        return Promise.resolve({
+          ok: false,
+          status: failure.status,
+          json: async () => failure.body,
+        } as unknown as Response);
+      }
+      return defaultFetch(input, init);
+    };
+  }
+
+  it('自訂電網被擋下（422）→ 顯示原因，不是「已套用自訂電網」', async () => {
+    fetchMock.mockImplementation(
+      failingPost('/api/config/grid', {
+        status: 422,
+        body: { detail: [{ loc: ['body', 'voltageV'], msg: 'voltageV 必須不小於 0、不大於 7000（收到 9000）' }] },
+      }),
+    );
+    await renderSettings(makeSettings(DataSourceType.SIMULATION));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '套用自訂電網' }));
+    });
+    expect(screen.getByText('沒有套用：voltageV: voltageV 必須不小於 0、不大於 7000（收到 9000）')).toBeInTheDocument();
+    expect(screen.queryByText('已套用自訂電網')).not.toBeInTheDocument();
+  });
+
+  it('自訂風況被擋下（422）→ 顯示原因；後端有回應，不說「無法連線」', async () => {
+    fetchMock.mockImplementation(
+      failingPost('/api/config/wind', {
+        status: 422,
+        body: { detail: [{ loc: ['body', 'windSpeed'], msg: 'Input should be less than or equal to 50' }] },
+      }),
+    );
+    await renderSettings(makeSettings(DataSourceType.SIMULATION));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '套用自訂風況' }));
+    });
+    expect(screen.getByText('沒有套用：windSpeed: Input should be less than or equal to 50')).toBeInTheDocument();
+    expect(screen.queryByText(/無法連線/)).not.toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.queryByText(/沒有套用/)).not.toBeInTheDocument();
+  });
+
+  it('套用風機規格被擋下（400）→ 顯示原因', async () => {
+    fetchMock.mockImplementation(
+      failingPost('/api/config/turbine-spec', {
+        status: 400,
+        body: { detail: '風速必須是 切入 < 額定 < 切出（收到 14 / 12 / 25 m/s）' },
+      }),
+    );
+    await renderSettings(makeSettings(DataSourceType.SIMULATION));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '套用規格' }));
+    });
+    expect(screen.getByText('沒有套用：風速必須是 切入 < 額定 < 切出（收到 14 / 12 / 25 m/s）')).toBeInTheDocument();
+    expect(screen.queryByText('已更新風機規格')).not.toBeInTheDocument();
+  });
+
+  it('電網 profile 連不上 → 顯示「無法連線」（以前沒有處理、按鈕之後什麼都不顯示）', async () => {
+    fetchMock.mockImplementation(failingPost('/api/config/grid', 'network'));
+    await renderSettings(makeSettings(DataSourceType.SIMULATION));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '低頻' }));
+    });
+    expect(screen.getByText(/^無法連線 \(/)).toBeInTheDocument();
+    expect(screen.queryByText('電網: low_freq')).not.toBeInTheDocument();
+  });
+
   // ── 模擬設定（模擬參數/風況/電網/機組）依實際來源 gate（WMOM-20260720-06 / DEC-20260720-01）──
   it('來源為 view → 顯示「模擬設定目前不可調整」提示、隱藏模擬參數/風況/電網/機組四區塊', async () => {
     fetchMock.mockImplementation(sourceKindFetch('view'));

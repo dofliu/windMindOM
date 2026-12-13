@@ -185,6 +185,8 @@ All turbines in a single response (same data as `/api/turbines` but in `{count, 
 
 Query stored history from SQLite. Only the live farm's readings and events: scenario sessions are left out
 (WMOM-20261210-08) — read a scenario through `GET /api/scenarios/{id}/turbines/{turbine_id}/history`.
+A turbine the farm does not have → 404 (WMOM-20261210-06): one that is neither in the running source nor in the
+stored readings. A turbine removed by lowering the turbine count keeps its history.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -227,7 +229,7 @@ Farm-level downsampled trend: total power (MW) and average wind speed per time b
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `range` | string | `5m` | `5m`, `1h`, `6h`, `12h`, `1d`, `7d`（不認得的當成 `5m`） |
+| `range` | string | `5m` | `5m`, `1h`, `6h`, `12h`, `1d`, `7d`（其他值回 422，WMOM-20261210-06；以前當成 `5m`） |
 | `points` | int | 150 | Downsample target (10-500) |
 
 - `5m` / `1h`：即時模擬在跑時取記憶體裡的緩衝。
@@ -244,7 +246,7 @@ Farm-level downsampled trend: total power (MW) and average wind speed per time b
 #### GET `/api/export/history`
 
 Server-side export with format selection. Like `/api/turbines/{turbine_id}/history`, only the live farm's readings
-(no scenario sessions, WMOM-20261210-08).
+(no scenario sessions, WMOM-20261210-08), and a turbine the farm does not have → 404 (WMOM-20261210-06).
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -384,6 +386,29 @@ The farm grid's nominal frequency / voltage follow the farm's turbine spec (WMOM
 for the Z72, 690 V for the other presets. `GET /api/config/grid` reports them as `nominal_frequency_hz` /
 `nominal_voltage_v`. Profiles and farm events are relative to the nominal values; a manual override
 (`frequencyHz` / `voltageV`) is absolute, so give it in that farm's units.
+
+> **Input checks (WMOM-20261210-06).** The settings endpoints check their input, and nothing changes when a check
+> fails (the live simulation keeps running, no batch starts, wind / grid / time scale / turbine spec stay as they were).
+> - Pydantic bodies → 422: `POST /api/config/simulation` (`turbineCount` 1–100, `baseWindSpeed` 0–50 m/s,
+>   `turbulenceIntensity` 0–0.5, `timeStep` (0, 60]); `POST /api/config/wind` (`windSpeed` 0–50, `windDirection`
+>   0–360, `ambientTemp` −50–60, `turbulence` 0–0.5, `profile` one of the names above); `POST /api/config/grid`
+>   (`profile` one of the names above; a manual `frequencyHz` within ±20 % of the nominal frequency and `voltageV`
+>   from 0 to twice the nominal voltage — the nominal values follow the turbine type); `POST /api/faults/inject`
+>   (`severityRate` and `initialSeverity` 0–1). Numbers must be finite: Python's JSON parser accepts `NaN` /
+>   `Infinity`, and the 422 reports them in `detail[].input` as the strings `"NaN"` / `"Infinity"` / `"-Infinity"`
+>   (FastAPI's default 422 could not be encoded and became a 500).
+> - dict bodies → 400: `POST /api/config/simulation/generate-bulk` (`duration_hours` > 0 and ≤ 8760, `time_step`
+>   1–3600 s, at most 3,153,600 steps — a year at 10 s); `POST /api/config/simulation/time-scale` (`time_scale`
+>   required, 1–86400; `{}` used to reset it to 1); `POST /api/config/turbine-spec` (field names and types follow
+>   `TurbineSpec`, physical bounds where a field has them — e.g. `rated_power_kw` > 0, `cp_max` below the Betz
+>   limit, `generator_poles` an integer ≥ 2 — and after merging cut-in < rated < cut-out; `null` leaves a field
+>   unchanged; `true` / `false` are not numbers); `POST /api/farms` (`turbine_count` an integer 1–100,
+>   `turbine_spec` the same checks — the spec is stored whole, so `null` only for optional fields such as
+>   `curtailment_kw`) and `PATCH /api/farms/{farm_id}` (`turbine_spec`).
+> - Unknown turbine → 404: `/api/turbines/{id}/history`, `/api/export/history`, `/api/faults/inject`,
+>   `/api/faults/clear` (which also returns 404 for an unknown `scenarioId`).
+> - `GET /api/turbines/farm-trend` with a `range` other than `5m` / `1h` / `6h` / `12h` / `1d` / `7d` → 422.
+> - The 100-turbine limit applies to requests only: a farm created earlier with more turbines still starts.
 
 > **Timestamps are UTC (WMOM-20261021-03-c).** Stored and returned timestamp strings are
 > `YYYY-MM-DDTHH:MM:SS.ffffff+00:00`; Pydantic `datetime` fields (e.g. `TurbineReading.timestamp`)

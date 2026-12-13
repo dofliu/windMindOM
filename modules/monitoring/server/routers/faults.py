@@ -14,7 +14,7 @@ from server import batch_state
 from server.batch_state import reject_during_batch
 from server.models import FaultInjectionRequest, FaultClearRequest, GearToothDefectRequest
 from simulator.bulk_events import BulkEvent
-from simulator.physics.fault_engine import TEST_PLANS, TestPlanStep
+from simulator.physics.fault_engine import FAULT_SCENARIOS, TEST_PLANS, TestPlanStep
 from simulator.time_utils import iso_utc
 
 router = APIRouter(prefix="/api/faults", tags=["faults"])
@@ -58,10 +58,15 @@ async def list_scenarios():
     dependencies=[Depends(reject_during_batch), Depends(require_role(Role.SUPERVISOR))],
 )
 async def inject_fault(req: FaultInjectionRequest):
-    """Inject a fault into a specific turbine."""
+    """Inject a fault into a specific turbine.
+
+    嚴重度 0–1、成長速度每秒 0–1（範圍外 422）；不存在的機組 404（WMOM-20261210-06：以前回 200）。
+    """
     b = get_broker()
     if not b.simulator:
         raise HTTPException(400, "Simulator not running")
+    if req.turbineId not in b.simulator.turbines:
+        raise HTTPException(404, f"Turbine {req.turbineId} not found")
 
     ok = b.simulator.fault_engine.inject(
         scenario_id=req.scenarioId,
@@ -109,10 +114,17 @@ async def get_active_faults():
     dependencies=[Depends(reject_during_batch), Depends(require_role(Role.SUPERVISOR))],
 )
 async def clear_faults(req: FaultClearRequest):
-    """Clear faults. Omit both fields to clear all."""
+    """Clear faults. Omit both fields to clear all.
+
+    不存在的機組、不認得的故障情境 404（WMOM-20261210-06：以前回 200、什麼都沒做）。
+    """
     b = get_broker()
     if not b.simulator:
         raise HTTPException(400, "Simulator not running")
+    if req.turbineId is not None and req.turbineId not in b.simulator.turbines:
+        raise HTTPException(404, f"Turbine {req.turbineId} not found")
+    if req.scenarioId is not None and req.scenarioId not in FAULT_SCENARIOS:
+        raise HTTPException(404, f"Unknown scenario: {req.scenarioId}")
 
     b.simulator.fault_engine.clear(
         turbine_id=req.turbineId,
