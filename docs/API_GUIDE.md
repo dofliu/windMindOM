@@ -420,7 +420,17 @@ for the Z72, 690 V for the other presets. `GET /api/config/grid` reports them as
 >   limit, `generator_poles` an integer ≥ 2 — and after merging cut-in < rated < cut-out; `null` leaves a field
 >   unchanged; `true` / `false` are not numbers); `POST /api/farms` (`turbine_count` an integer 1–100,
 >   `turbine_spec` the same checks — the spec is stored whole, so `null` only for optional fields such as
->   `curtailment_kw`) and `PATCH /api/farms/{farm_id}` (`turbine_spec`).
+>   `curtailment_kw`) and `PATCH /api/farms/{farm_id}` (`turbine_spec`). Every numeric `TurbineSpec` field
+>   has bounds: time constants and averaging windows > 0 and ≤ 86400 s, delays 0–86400 s, rates and currents
+>   > 0, the rotor-speed / wind-speed thresholds of the PLC checks ≥ 0, any other field within ±1e6 — every
+>   value these checks accept runs in the simulator. `POST /api/faults/test-plans/{plan_id}/run`: an unknown
+>   plan → 404 and a bad `time_step` → 400, both before the batch slot is taken. An integer too large for a
+>   float (e.g. `10**400`) is not a number: 400 on dict bodies, 422 on validated ones (it used to be a 500).
+> - New farm IDs (`farm_id` of `POST /api/farms`, `new_farm_id` of `POST /api/farms/{farm_id}/clone`; when
+>   omitted, derived from the name): 1–64 word characters (letters in any script, digits, `_`, `-`); a Windows
+>   device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`…, `LPT1`…, any case) → 400; an ID that differs from an
+>   existing farm's only in case (`Alpha` vs `alpha`) → 409, since Windows and macOS file systems would put
+>   both farms in the same folder.
 > - Unknown turbine → 404: `/api/turbines/{id}/history`, `/api/export/history`, `/api/faults/inject`,
 >   `/api/faults/clear` (which also returns 404 for an unknown `scenarioId`).
 > - `GET /api/turbines/farm-trend` with a `range` other than `5m` / `1h` / `6h` / `12h` / `1d` / `7d` → 422.

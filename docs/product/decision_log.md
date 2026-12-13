@@ -2361,17 +2361,26 @@ DEC-20261202-03：手冊 QA 答案檔給了學生，「找到的頁」可以照�
   - 選單依角色收：成本模型、報表、營運、故障模擬只列給主管與管理員（`utils/roleAccess.canSeeView`），換成看不到目前這一頁的角色時回總覽；沒有登入時照舊全部顯示。這只是畫面，權限仍由後端擋。
   - 職責分離的錯誤改成中文、說是哪一階（「同一個人不能連簽兩階（職責分離）：這份簽核的前一階（員工）是你簽的，這一階要由別人簽」）；拿掉開發期的文案。
 - **不做**：管理帳號的畫面（`tools/manage_users.py` 與 admin 端點夠用）；選單以外的細部隱藏（機組詳情頁的疲勞 / 剩餘壽命等管理端功能要給誰看，和 WMOM-20261210-16 一起決定）。
+- **審查之後**（同一天，兩個審查代理看整份 diff）：
+  - 版本加一以前是讀出帳號、加一、整筆寫回——伺服器與 `manage_users.py` 同時改時會少加一次；恢復帳號也不加，於是這個欄位加上之前就停用的帳號（版本 0）一恢復，停用前的 token（沒有 `ver`，當作 0）又能用。改成 `UserStore.update_account`：只改給的欄位，`end_sessions` 時在同一個 `UPDATE` 裡 `token_version + 1`；停用、**恢復**、重設密碼都加。`users.with_sessions_ended` 只留給手上就是最新那份帳號的場合（測試）。
+  - 前端：`authFetch` 收到 401 時只在送出去的 token 還是現在的 token 才當成登入失效（以前舊的請求晚回來的 401 會把剛登入的 token 清掉）；`AuthProvider` 在 token 改變與別的分頁改了身分時從 localStorage 同步（以前 token 換了、畫面上的人沒換）；要求登入的伺服器、重新整理時存著的登入先用 `/api/auth/me` 驗過（`sessionChecked`）才掛 App——以前先掛上、送出一串 API 才被 401 踢回來；`AuthGate` 以帳號 id 當 key，換人時整個 App 重掛。正式模式的瀏覽器實測 23 項通過（work-log §12）。
+  - 留著不改（取捨）：帳號資料庫讀不到時 `/ws/realtime` 連線期間先不關（連上那一刻 1011）；async 的路由裡同步查帳號（依 id 查一筆）。
 
 ## DEC-20261213-02 — 端點的輸入與資料範圍：farm_id 只收登錄過的風場、設定類端點檢查輸入、即時的歷史不含情境、拿掉風場匯出
 
 - **日期**：2026-12-13（WMOM-20261210-03、-06、-07、-08）
 - **問題**：完整功能測試發現：(1) `farm_id` 從不檢查——不存在的風場在 workflow、成本帳本、月報共 16 個端點回 500，`farm_id=..` 會在 `farms/` 外面建出資料庫檔；(2) 設定類端點不檢查輸入——`turbineCount=-1` 讓即時模擬停掉、批次的 `time_step=0` 回 500、荒謬的數值與不認得的 profile 都 200、`time-scale {}` 把倍率重設成 1、不存在的機組查歷史 / 注入故障回 200、`farm-trend?range=bogus` 默默退回 5 分鐘；(3) 產生情境之後，即時的歷史查詢與 CSV 匯出混進情境的讀值（事件早就排除了）；(4) `POST /api/farms/{id}/export` 每次都 500，沒處理的例外還讓 uvicorn 關掉 keep-alive 連線。
 - **決定**：
-  - `shared/farm_registry_provider.resolve_farm_db_path` 先查登錄，沒有就 404；`FarmRegistry` 組路徑之前檢查 `farm_id` 是一層資料夾名稱，新的風場（建立、複製）只收 1–64 個英文字母、數字、底線、連字號；刪除之前登錄的怪 ID 時不碰資料夾；成本的 `dataset=farm:<id>` 也不讀 `farms/` 外面的檔案。
+  - `shared/farm_registry_provider.resolve_farm_db_path` 先查登錄，沒有就 404；`FarmRegistry` 組路徑之前檢查 `farm_id` 是一層資料夾名稱，新的風場（建立、複製）只收 1–64 個文字（可以是中文）、數字、底線、連字號；刪除之前登錄的怪 ID 時不碰資料夾；成本的 `dataset=farm:<id>` 也不讀 `farms/` 外面的檔案。
   - 輸入檢查：用 Pydantic 模型的端點加範圍與有限數字（422）；收 dict 的端點由 `server/input_checks.py` 檢查（400，和同一個端點原本的檢查一樣）。機組規格依 `TurbineSpec` 的欄位、型別、物理上下限與「切入 < 額定 < 切出」檢查；profile 只收模型認得的名稱；批次先檢查再佔位子；`time-scale` 必填；不存在的機組一律 404（`DataBroker.knows_turbine`：資料來源或歷史裡有——機組數改少之後拿掉的機組，歷史照樣查得到）；被擋下時什麼都不改。FastAPI 預設的 422 把輸入原樣放回，`NaN` / `Infinity` 編不成 JSON 變成 500，伺服器登記的處理器（`validation_error_response`）把它們寫成字串。前端顯示後端擋下的原因（`utils/responseError.ts`）。
   - 即時的歷史（`GET /api/turbines/{id}/history`、`/api/export/history`）不指定 session 時排除情境 session，和事件一致；條件在 SQL 裡，`limit` 算排除之後的筆數（情境的時間比較晚，依時間倒序取時不會把即時的擠掉）。情境的讀值走 `/api/scenarios/{id}/turbines/{tid}/history`。
   - 風場匯出端點**拿掉**、不是修好：要修好得同時處理分層儲存、情境讀值、帶故障情境的事件與整座風場的記憶體用量；備份工具、歷史匯出、對外 API 已經涵蓋，前端也從沒呼叫過。
 - **不做**：完整功能測試沒碰到的端點不逐一加值域（新增設定類端點時照 `input_checks.py` 的寫法）。
+- **審查之後**（同一天）：
+  - 新風場的 ID 不分大小寫比對（`farm_id_key`：NFC ＋ casefold）：Windows 與 macOS 預設的檔案系統不分大小寫，`Alpha` 和 `alpha` 會是同一個資料夾、兩座風場共用一個 DB——建立、複製時和已有的只差大小寫回 409（`FarmIdConflict`，在動任何檔案之前擋）；Windows 的裝置名稱（CON、PRN、AUX、NUL、COM0–9、LPT0–9，含上標 ¹²³）回 400。ID 的字元是 `[\w-]{1,64}`，和 farms router 產生的同一組（文字可以是中文）。
+  - 機組規格每個數字欄位都有上下限（`input_checks._SPEC_BOUNDS`）：時間常數與平均的時間窗 0 < x ≤ 1 天（當分母或窗長，0 會在 Live 執行緒除以零）、延時 0 ≤ x ≤ 1 天、速率與電流 > 0、判定的轉速 / 風速門檻不能是負的，沒有列的 |x| ≤ 1e6（1e300 之類的值會在物理計算裡溢位）。**檢查放行的值都要跑得起來**：測試把每個欄位設成上下限的值（約 166 組）在風場引擎裡以 dt 5 s 跑、風速 4 / 12 / 30 m/s，不能有例外或非有限的輸出；新的數字欄位沒有上下限時測試擋。
+  - 測試計畫和批次一樣先檢查再佔位子（先找計畫 404、檢查步長 400）；大到轉不成 float 的整數（`10**400`）不算數字（以前 `OverflowError` → 500）。
+  - `knows_turbine` 只看 SQLite 的熱層、也算情境的列：只改說明——歷史與匯出也只讀熱層，結果一致。
 
 ## DEC-20261213-03 — Modbus：公布的位址＝讀得到的位址（從 0 起算）；server 歸 DataBroker 管、只在即時模擬開
 
@@ -2382,6 +2391,7 @@ DEC-20261202-03：手冊 QA 答案檔給了學生，「找到的頁」可以照�
   - Modbus server 的生命週期歸 `DataBroker`：換模擬器（切資料來源、改機組數量、換風場）與 `broker.stop()` 一律先停舊的；只有即時模擬才開，由伺服器開機時登記的 `modbus_factory`（`MODBUS_PORT`）建立；管理端的 `/api/modbus/start` 也走 broker（不是即時模擬或綁不到埠回 409）。
   - 每個 server 有自己的事件迴圈：`start()` 等埠綁好才回來，綁不到回 False 並記下原因（status 的 `running` / `error`）；`stop()` 等埠放開，同一個埠馬上起得來。
   - 批次產生情境時不寫暫存器：Modbus 給的是即時風場（和 OPC UA 一樣）。
+- **審查之後**（同一天）：`start()` 等 5 秒逾時放棄之後，背景執行緒才綁好的埠沒有人關，留下一個在監聽、沒人管的 server（下一次 `start()` 綁不到）。改成監聽成功之後才在 `_publish_lock` 裡公布迴圈、server 與 `running`；每次 `start()` 一個 `cancelled`，放棄的那一次由背景執行緒自己關掉剛綁好的埠，也不動共用的狀態（之後可能有新的一次 `start()` 在用）。Live 執行緒每一步只讀一次 `modbus_server`。測試把 listen 放慢、逾時縮短：舊的程式留下監聽的埠，新的不會。
 
 ## DEC-{YYYYMMDD}-{NN} — 一句話描述
 

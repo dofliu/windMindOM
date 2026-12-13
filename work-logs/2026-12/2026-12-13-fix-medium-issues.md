@@ -5,7 +5,8 @@
   DEC-20261213-03（Modbus 的位址與生命週期）
 - **分支**：`claude/awesome-ritchie-zfcb7t`
 - **劉老師**：「繼續完成下一步工作 與測試」
-- **順序**：-07 → -03 → -04 → -08 → -06 → -09 → -05，一個 issue 一個 commit（-06 另有兩個小的後續 commit）
+- **順序**：-07 → -03 → -04 → -08 → -06 → -09 → -05，一個 issue 一個 commit（-06 另有兩個小的後續 commit）；之後重跑
+  2026-12-10 的兩組 API 測試程式（§10）、兩個審查代理看整份 diff 並修掉找到的（§11，5 個 commit）、正式模式的瀏覽器實測（§12）
 
 ## 1. -07：`POST /api/farms/{id}/export` 每次都 500 → 拿掉
 
@@ -21,8 +22,8 @@ keep-alive 連線。要修好得同時處理分層儲存（舊的讀值在每日
 開 SQLite 失敗回 500，`farm_id=..` 會在 `FARM_DATA_DIR` 底下（`farms/` 外面）建出 `wind_farm.db`。
 
 - `resolve_farm_db_path` 先查登錄（`get_farm`），沒有就 404。
-- `FarmRegistry` 組路徑之前檢查 `farm_id` 是一層資料夾名稱；新的風場（建立、複製）只收 1–64 個英文字母、數字、底線、連字號；
-  刪除之前登錄的怪 ID 時不碰資料夾。
+- `FarmRegistry` 組路徑之前檢查 `farm_id` 是一層資料夾名稱；新的風場（建立、複製）只收 1–64 個文字（可以是中文）、數字、底線、
+  連字號（審查之後再加：不分大小寫不能和已有的重複、不收 Windows 的裝置名稱，見 §11）；刪除之前登錄的怪 ID 時不碰資料夾。
 - 成本模組的 `dataset=farm:<id>` 也不讀 `farms/` 外面的 `cost_inputs.json`。
 - 測試：`tests/test_farm_id_must_be_registered.py` 44 個（用真的登錄與 router 重現 N-05 / N-06）；三個測試用的假登錄改成
   和真的一樣先查登錄。
@@ -137,21 +138,97 @@ status 照樣說 running。
 - API_GUIDE：Login and accounts 一節（`/api/auth/mode`、`/api/auth/assignees`）、Modbus TCP 一節、輸入檢查的回應碼、拿掉風場匯出。
   STARTUP_GUIDE 的「Modbus 會自動在 5020 埠啟動」改成選了即時模擬之後才有、位址從 0 起算。部署文件 §6.1（-04）。
 - ISSUES：-03 ～ -09 done；open 10 / in_progress 2 / deferred 2 / done 205 = 219。
+- 審查之後（§11）：DEC-20261213-01 ～ -03 各補一段「審查之後」；CLAUDE.md §10 的三條守則跟著改（帳號版本在資料庫裡加、
+  恢復也加；風場 ID 不分大小寫、不收裝置名稱、可以是中文；機組規格每個數字欄位都有上下限、接受的值要跑得起來；測試計畫先檢查
+  再佔位子；Modbus 監聽之後才公布；前端 401 只認送出去的 token、跟著別的分頁、開網頁先驗存著的登入）。API_GUIDE 的輸入檢查
+  一節補上機組規格的上下限、測試計畫的 404 / 400、大整數、新風場 ID 的規則（不分大小寫重複 409、裝置名稱 400）。
 
 ## 9. 全部測試
 
 - 後端全部（`python -m pytest`，這台有裝 chromadb / sentence-transformers，knowledge 的測試有跑）：第一次 3318 passed /
   **1 failed** / 13 skipped / 1 xfailed（1364 秒）。失敗的是 `test_downsampling.py` 直接呼叫路由函式、用不認得的範圍（見 §5），
-  改用 `5m`；加上疲勞警報 404 的案例之後再跑一次：{FULL2}。
+  改用 `5m`；加上疲勞警報 404 的案例與審查的修正（§11）之後再跑一次：{FULL2}。
 - auth ＋ workflow 的測試（改 -04 / -05 時）：780 passed。
-- 前端：vitest 78 個檔 1636 passed；`tsc --noEmit` 0；`vite build` OK（chunk 大小的警告和之前一樣）。
-- ruff（F、E9）：改過的檔案沒有新的問題（`server/routers/turbines.py` 有一個沒用到的 `iso_utc`，#275 留下的，沒動）。
+- 前端：vitest 78 個檔 1636 passed；`tsc --noEmit` 0；`vite build` OK（chunk 大小的警告和之前一樣）。審查的修正之後 1647 passed
+  （authClient +2、useAuth +6、AuthGate +3），`tsc` 0、build OK。
+- ruff（F、E9）：改過的檔案沒有新的問題（`server/routers/turbines.py` 有一個沒用到的 `iso_utc`，#275 留下的，沒動）。審查的
+  修正之後對整個分支改過的 Python 檔再看一次：11 個，每個檔案的數目和 main 上的同一個檔案一樣（都是本來就有的）。
 
 ## 10. 重跑 2026-12-10 的 API 測試程式
 
-（見下一節之後補上）
+真的伺服器（`python run.py`、`WMOM_AUTH_ENFORCE=true`、`WMOM_DEV_MODE=false`、全新的資料夾），兩組測試程式照 2026-12-10 的
+寫法（不在 repo，見測試報告的附錄 B），只改了 -02 ～ -09 讓預期跟著變的地方：
 
-## 11. 下次怎麼接手
+- **第一組（監控 / 情境 / 安全 / 重啟，74 個案例、涵蓋 84/84 個 operation）**：全部跑一次 67 pass / 3 fail / 2 blocked /
+  2 skipped（272 秒、611 個請求；server log 沒有 5xx、沒有 Traceback）。
+  - FAULT-00、-01 失敗，-02、-03 因此 blocked：測試用員工查 `GET /api/faults/active`，-02（DEC-20261210-01）之後只給主管。
+    預期改成主管之後，監控的兩個模組（m1 ＋ m2）重跑 38/38。
+  - STORE-01（各機組的 10 秒歷史筆數相同）：每筆都在整 10 秒、相鄰剛好差 10 秒，只有筆數 WT001 133、WT014 136——兩次查詢之間
+    風場又寫進了 3 筆。重跑通過，是測試先後查兩台的時間差，不是缺陷。
+  - 跟著產品改的預期：FARM-05 改成確認風場匯出已拿掉（-07）、SEC-01（沒有 token 一律 401）因此不再有例外；TP-01 與
+    FAULT-00 ～ -03 的 `/api/faults/active` 用主管。先只跑 m1 / m3 / m4 那一次 FARM-06 失敗，是因為它要 m2 注入的故障事件，
+    全部一起跑時通過。2 個 skipped 和 2026-12-10 一樣（KIT-02 不是對資料包目錄的檢查、SIMCFG-02 要 Windows 的 OPC DA）。
+  - 新找到的：TURB-05 的預期寫「不存在的機組 404」，但 2026-12-10 那次沒有斷言；這次加上斷言，疲勞警報時間軸
+    （`/api/turbines/{id}/fatigue-alarms`）回 200——改成 404（§5 的後續 commit）。
+  - -11 又碰到：程式目錄裡有 pytest 留下的 `wind_farm_data.db`（2026-12-10 17:20），全新資料夾第一次開機會把它搬成風場。
+    這次先登錄預設風場 `default_z72_2mw` 再跑。
+- **第二組（運維 / 管理端，96 個案例）**：94 pass / 2 fail / 0 blocked（694 秒、1485 個請求、26 次 CLI；三份 server log 都沒有
+  ERROR）。2026-12-10 是 90 / 6。
+  - 這次通過的 4 個：N-05（不存在的 `farm_id`，16 個請求都是 404）、N-06（`farm_id=..` 等都是 404、沒有多出檔案）、
+    T-01b（`manage_users.py deactivate` 之後舊 token 立刻 401）、Z-02（整批沒有 5xx、沒有 Traceback）。
+  - 還失敗的 2 個都是 -10（low，open）：W-06b（領料單送簽被拒留下孤兒簽核鏈）、N-07（明細接受不存在的料件）。
+  - 跟著產品改的預期：W-06 的職責分離錯誤改成中文（-05）。
+
+## 11. 程式審查與修正
+
+兩個審查代理分別看後端與前端的 diff（-03 ～ -09），找到的都修了，一個 issue 一個 commit：
+
+- **-06（`8884b65`）**
+  - 機組規格以前只檢查型別與「切入 < 額定 < 切出」：時間常數、延時、門檻可以是 0、負數或 1e300（除以零、溢位、永遠到不了的
+    延時）。現在每個數字欄位都有上下限：時間常數與平均的時間窗 0 < x ≤ 1 天、延時 0 ≤ x ≤ 1 天、速率與電流要大於 0、
+    判定的轉速 / 風速門檻不能是負的，其他沒有特別列的 |x| ≤ 1e6（`input_checks._SPEC_BOUNDS`）。
+    `test_every_numeric_spec_field_has_finite_bounds` 擋新欄位沒有上下限；`test_every_spec_value_the_checks_accept_runs_in_the_farm`
+    把每個欄位設成上下限的值（約 166 組），在風場引擎裡以 dt 5 s 跑 60 步、風速 4 / 12 / 30 m/s 輪流，不能有例外或非有限的輸出
+    （約 11 秒）。另外在這台用 600 步 × 699 組跑過一次（469 秒，沒有失敗；不進 CI）。
+  - 測試計畫以前先佔批次的位子才檢查步長：先找計畫（404）、檢查時長與步長（400），再佔位子。
+  - 很大的整數（`10**400`）`float()` 時丟 `OverflowError`，以前 500：`is_number` 當成不是數字（收 dict 的 400、Pydantic 的 422）。
+  - `knows_turbine` 只看 SQLite 的熱層、也算情境的列：只改說明（歷史與匯出也只讀熱層，結果一致）。
+- **-09（`232b978`）**：`start()` 等 5 秒逾時放棄之後，背景執行緒才綁好的埠沒有人關，留下一個在監聽的 server。現在監聽成功之後
+  才公布（迴圈、server、`running`，在 `_publish_lock` 裡），每次 `start()` 一個 `cancelled`，放棄的那一次自己關掉；Live 執行緒
+  每一步只讀一次 `modbus_server`。測試把 listen 放慢到 0.3 秒、逾時設 0.05 秒：舊的程式留下監聽的埠，新的不會。
+- **-03（`a049cef`）**：Windows 與 macOS 預設的檔案系統不分大小寫，`Alpha` 和 `alpha` 會是同一個資料夾、兩座風場共用一個 DB。
+  建立、複製時不分大小寫比對（NFC ＋ casefold，`farm_id_key`）→ 409（`FarmIdConflict`，在動任何檔案之前）；Windows 的裝置名稱
+  （CON、PRN、AUX、NUL、COM0–9、LPT0–9，含上標 ¹²³，不分大小寫）→ 400。ID 的字元照舊是 `[\w-]{1,64}`（可以有中文）。
+  測試：新的 `modules/monitoring/tests/test_farm_id_conflict.py` 10 個、`tests/test_farm_id_must_be_registered.py` 44 → 61。
+- **-04（`5972e28`）**：停用、重設密碼的「版本加一」以前是讀出帳號、加一、整筆寫回——伺服器與 `manage_users.py` 同時改時會少加
+  一次；恢復帳號不加版本，這個欄位加上之前就停用的帳號（版本 0）恢復之後，停用前的 token（沒有 `ver`，當作 0）又能用。
+  新增 `UserStore.update_account`：只改給的欄位，`end_sessions` 時在同一個 `UPDATE` 裡 `token_version + 1`；
+  `manage_users.py` 的 set-password、activate、deactivate 都用它、都讓版本加一。測試：`test_account_revocation.py` 22 → 24、
+  `test_manage_users_cli.py` +1（兩個行程同時改，版本 [0, 2, 3]）。
+- **-05（`e406897`）**
+  - 舊的請求晚回來的 401 會把剛登入的新 token 清掉（登入之後馬上又被登出）：`authFetch` 只在送出去的 token 還是現在的 token 時
+    才當成登入失效。
+  - 別的分頁登入、登出、換人時，這個分頁的 token 換了、畫面上的人沒換：`AuthProvider` 在 token 改變（`onAuthTokenChange`）與
+    別的分頁改了身分（storage 事件）時從 localStorage 同步。
+  - 重新整理時存著的登入可能已經停用：以前 App 先掛上、送出一串 API 才被 401 踢回登入頁。要求登入時先用 `/api/auth/me` 驗
+    （`sessionChecked`），驗過才掛 App；`AuthGate` 以 `actor.id` 當 key，換人時整個 App 重掛、不留前一個人的畫面狀態。
+  - 測試：authClient +2、useAuth +6、AuthGate +3。
+- **沒有改的**（取捨，記下來）：`/ws/realtime` 在帳號資料庫讀不到時，連上那一刻以 1011 關閉、連線期間先不關（-04 的設計）；
+  async 的路由裡同步查帳號（依 id 查一筆，很快）。
+
+## 12. 瀏覽器實測（正式模式）
+
+真的伺服器（`WMOM_AUTH_ENFORCE=true`）＋重新建置的 `frontend/dist`，Playwright（Chromium）23 項全部通過：
+
+- 登入前只送 `GET /api/auth/mode`、只有登入頁（標題「登入 windMindOM」，沒有「連線階段已過期」「過渡期」「稍後再說」）。
+- 員工與組長的選單只有 9 頁（沒有成本模型、報表、營運、故障模擬）；側欄寫「登入：陳技師 · 員工」、沒有身分切換器。
+- 建立工單的精靈與派工對話框都是下拉選單（林技師、陳技師、王組長；不含總務與管理員），派工對話框的「目前身份」是登入的帳號。
+- 重新整理：先送 `/api/auth/mode` 與 `/api/auth/me`，驗過之後才送其他 API，還是同一個人。
+- 用 `manage_users.py` 停用之後重新整理：直接回到「連線階段已過期」的登入頁，只送了登入相關的請求。
+- 另一個分頁登入（林技師）與登出：這個分頁不用重新整理就跟著換。
+- 頁面沒有 JavaScript 錯誤；伺服器的 log 沒有 ERROR。截圖逐張看過。
+
+## 13. 下次怎麼接手
 
 - 2026-12-10 測試找到的 14 個問題：高的 2 個（-02、-13）與中的 7 個都修了。還開著：
   - **-16**（medium）：帳號內其他看得到故障情境的地方（歷史事件的「Fault injected」、`scadaTags` 的模擬器內部量、
@@ -163,6 +240,8 @@ status 照樣說 running。
 - 其他：WMOM-20261207-03（低風速 1 ↔ 2 來回，先查手冊）、WMOM-20261206-01（回答文字的判定和人的判定對照，要有學生的回答）、
   WMOM-20261202-03（H127，等材料）；WMOM-20261129-02（手冊 QA 答案，等劉老師確認）。
 - 新增只給主管的頁面要加進 `utils/roleAccess.ts` 的 `SUPERVISOR_ONLY_VIEWS`；App 一開就會送請求的 provider 要放進 `AuthGate`
-  裡面；新增「之後舊的 token 不該再用」的帳號操作走 `users.with_sessions_ended`；新增設定類端點照 `server/input_checks.py`
-  的寫法；新增會重建模擬器的路走 broker 原本的路（Modbus 跟著 broker）。這些都寫進 CLAUDE.md §10 了。
+  裡面；新增「之後舊的 token 不該再用」的帳號操作走 `UserStore.update_account(..., end_sessions=True)`（版本在資料庫裡加）；
+  新增設定類端點照 `server/input_checks.py` 的寫法，`TurbineSpec` 新增數字欄位要在 `_SPEC_BOUNDS` 給上下限（不給就是
+  |x| ≤ 1e6，而且上下限的值要在風場裡跑得起來，測試會擋）；新增會重建模擬器的路走 broker 原本的路（Modbus 跟著 broker）；
+  前端新增會依登入身分給不同資料的狀態，換人時要跟著換（`AuthGate` 以 `actor.id` 重掛）。這些都寫進 CLAUDE.md §10 了。
 - 兩組 API 測試程式不在 repo（測試帳號的密碼寫在案例裡，見測試報告的附錄 B）。下次重寫或重跑時，把 §10 列的預期改動帶進去。
