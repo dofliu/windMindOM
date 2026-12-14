@@ -51,7 +51,7 @@ WMOM_JWT_SECRET=super_secret_dev_key_for_wind_mind_om
    python run.py
    ```
    * 伺服器預設會啟動在 `http://localhost:8100`。
-   * Modbus TCP 模擬器會自動於 `5020` 埠啟動。
+   * 資料來源選了即時模擬之後，Modbus TCP 會在 `5020` 埠提供即時讀值（`MODBUS_PORT` 可改；暫存器位址從 0 起算，見 [`API_GUIDE.md`](API_GUIDE.md) 的 Modbus TCP 一節）。
    * 若要自動尋找可用埠號，可以加上參數：`python run.py --auto-port`。
 
 ### 3. 啟動前端開發伺服器 (Frontend)

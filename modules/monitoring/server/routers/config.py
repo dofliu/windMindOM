@@ -8,8 +8,10 @@ from modules.auth.dependencies import require_authenticated, require_role
 from modules.auth.roles import Role
 from server import batch_state
 from server.batch_state import reject_during_batch
-from server.models import (DataSourceConfig, SimulationConfig, DataSourceMode, WindOverrideRequest, GridOverrideRequest,
-                           WindSeriesApplyRequest, WindSeriesImportRequest)
+from server.input_checks import (InputError, check_bulk_duration_and_step, check_grid_override, check_spec,
+                                 check_spec_fields, check_time_scale)
+from server.models import (DataSourceConfig, SimulationConfigRequest, DataSourceMode, WindOverrideRequest,
+                           GridOverrideRequest, WindSeriesApplyRequest, WindSeriesImportRequest)
 from simulator.bulk_events import BulkEvent
 from simulator.farm_events import FARM_EVENT_KINDS, FarmEvent
 from simulator.ground_truth import GroundTruthRecorder
@@ -196,8 +198,12 @@ async def set_datasource(config: DataSourceConfig):
     # WMOM-20260716-05h-2：設定變更＝主管
     dependencies=[Depends(reject_during_batch), Depends(require_role(Role.SUPERVISOR))],
 )
-async def set_simulation(config: SimulationConfig):
-    """Update simulation parameters. Only restarts if turbine count changed."""
+async def set_simulation(config: SimulationConfigRequest):
+    """Update simulation parameters. Only restarts if turbine count changed.
+
+    機組數 1–100、風速 0–50 m/s、湍流強度 0–0.5，範圍外回 422（WMOM-20261210-06：以前 ``turbineCount=-1`` 回 500、
+    即時模擬停掉）。
+    """
     b = get_broker()
 
     # Must-fix（WMOM-20260720-04 (3)）：definitive fix——前端 #146 的來源 gate 只能 best-effort
@@ -266,6 +272,10 @@ async def set_wind(req: WindOverrideRequest):
     Profiles: calm, moderate, rated, strong, storm, gusty, ramp_up, ramp_down, auto
     Or set individual values: windSpeed, windDirection, ambientTemp, turbulence
     """
+    from wind_model import PROFILE_NAMES
+
+    if req.profile is not None and req.profile not in PROFILE_NAMES:  # WMOM-20261210-06：以前不認得的也收
+        raise HTTPException(422, f"不認得的風況 profile：{req.profile}（可用：{', '.join(PROFILE_NAMES)}）")
     b = get_broker()
     if not b.simulator:
         raise HTTPException(400, "Simulator not running")
@@ -461,12 +471,13 @@ async def set_time_scale(body: dict):
     time_scale=60: 1 minute of simulation per second
     time_scale=3600: 1 hour of simulation per second
     """
+    try:  # WMOM-20261210-06：以前沒給時當作 1（{} 把倍率重設成 1）、不是數字時 500
+        scale = check_time_scale(body)
+    except InputError as exc:
+        raise HTTPException(400, str(exc)) from exc
     b = get_broker()
     if not b.simulator:
         raise HTTPException(400, "Simulator not running")
-    scale = body.get("time_scale", 1.0)
-    if scale < 1.0 or scale > 86400:
-        raise HTTPException(400, "time_scale must be between 1 and 86400")
     if b.simulator.backfilling:
         # 回填是全速補跑、不看時間倍率（WMOM-20261126-02）：補完再設
         raise HTTPException(409, "歷史回填中，回填結束後才能設定時間倍率")
@@ -516,20 +527,19 @@ def _generate_bulk(body: dict) -> dict:
     確保無第二個 writer。資料落地另以專屬 ``session_id`` 隔離（見 ``name`` 參數）。
     註：姊妹端點 ``faults.py::run_test_plan`` 亦共用 ``pause_live_for_batch``。
     """
+    try:  # WMOM-20261210-06：time_step=0 以前除以零回 500，duration_hours ≤ 0 回 200 卻什麼都沒產生
+        duration, step = check_bulk_duration_and_step(body)
+    except InputError as exc:
+        raise HTTPException(400, str(exc)) from exc
     with batch_state.batch_slot("產生情境"):
-        return _generate_bulk_in_slot(body)
+        return _generate_bulk_in_slot(body, duration, step)
 
 
-def _generate_bulk_in_slot(body: dict) -> dict:
-    """``_generate_bulk`` 佔到批次位子後的本體。"""
+def _generate_bulk_in_slot(body: dict, duration: float, step: float) -> dict:
+    """``_generate_bulk`` 佔到批次位子後的本體（時長與步長已檢查過）。"""
     b = get_broker()
     if not b.simulator:
         raise HTTPException(400, "Simulator not running")
-
-    duration = body.get("duration_hours", 24)
-    step = body.get("time_step", 10.0)
-    if duration > 8760:
-        raise HTTPException(400, "Max 8760 hours (1 year)")
 
     # Scenario 模式：選填故障排程（WMOM-20260718-03, DEC-20260718-01）。
     schedule = _parse_fault_schedule(
@@ -774,6 +784,14 @@ async def set_grid(req: GridOverrideRequest):
         raise HTTPException(400, "Simulator not running")
 
     gm = b.simulator.grid_model
+    # WMOM-20261210-06：profile 只收認得的；手動值相對於額定值（跟著機型）檢查
+    if req.profile is not None and req.profile not in gm.PROFILE_NAMES:
+        raise HTTPException(422, f"不認得的電網 profile：{req.profile}（可用：{', '.join(gm.PROFILE_NAMES)}）")
+    if not req.profile:
+        try:
+            check_grid_override(req.frequencyHz, req.voltageV, gm.base_frequency_hz, gm.base_voltage_v)
+        except InputError as exc:
+            raise HTTPException(422, str(exc)) from exc
     b.close_open_events("grid", source="config")
     if req.profile:
         gm.set_profile(req.profile)
@@ -897,6 +915,10 @@ async def set_turbine_spec(spec_dict: dict):
     Available presets: z72_2mw, vestas_v90_3mw, sg_8mw, goldwind_2.5mw
 
     The farm grid's nominal voltage / frequency follow the spec (WMOM-20261202-01).
+
+    欄位依 ``TurbineSpec`` 的名稱與型別檢查、有物理上下限的欄位檢查範圍，合併之後要 切入 < 額定 < 切出 風速；
+    不通過回 400、什麼都不改（WMOM-20261210-06：以前 ``"rated_power_kw": "x"`` 也收，模擬器之後在 Live 執行緒
+    出錯）。值是 null 的欄位不改。
     """
     b = get_broker()
     if not b.simulator:
@@ -915,8 +937,12 @@ async def set_turbine_spec(spec_dict: dict):
         # Get current spec and merge updates
         first_model = list(b.simulator.turbines.values())[0]
         current = first_model.spec.to_dict()
-        current.update({k: v for k, v in spec_dict.items() if v is not None})
-        new_spec = TurbineSpec.from_dict(current)
+        try:
+            current.update(check_spec_fields(spec_dict, partial=True))
+            new_spec = TurbineSpec.from_dict(current)
+            check_spec(new_spec)
+        except InputError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     # Apply to all turbines (and the farm grid's nominal voltage / frequency)
     b.simulator.apply_turbine_spec(new_spec, rebuild=True)

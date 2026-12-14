@@ -336,10 +336,26 @@ def load_k13_engine_params(
 # ─────────────────────────────────────────────────────────────────────────
 
 
+def _is_folder_name(farm_id: object) -> bool:
+    """``farm_id`` 能不能當成 ``farms/`` 底下的一層資料夾名稱（同監控的 ``is_safe_farm_dir_name``）。
+
+    成本模組不 import 監控，這裡另寫一份同樣的規則：不是空字串、``.`` / ``..``，沒有 ``/``、``\\``、``:``、NUL。
+    """
+    if not isinstance(farm_id, str) or farm_id in ("", ".", ".."):
+        return False
+    return not any(ch in farm_id for ch in ("/", "\\", ":", "\x00"))
+
+
 def _load_cost_inputs_json(
     farm_id: str, farms_dir: Path | None = None
 ) -> dict[str, Any] | None:
-    """讀取 farm 對應的 cost_inputs.json；找不到回 None。"""
+    """讀取 farm 對應的 cost_inputs.json；找不到回 None。
+
+    ``farm_id`` 來自請求的 ``dataset="farm:<id>"``：不是一層資料夾名稱（``..``、含路徑分隔）時當成沒有
+    （WMOM-20261210-03），不讀 ``farms/`` 外面的檔。
+    """
+    if not _is_folder_name(farm_id):
+        return None
     fd = farms_dir or DEFAULT_FARMS_DIR
     p = fd / farm_id / "cost_inputs.json"
     if not p.exists():

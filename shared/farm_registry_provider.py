@@ -59,11 +59,25 @@ def resolve_farm_db_path(farm_id: str) -> str:
     """查 farm 對應 SQLite DB path；找不到 farm → 404。
 
     所有 4 個 routers 解析 farm DB path 時統一走這條，避免重複 lazy init 邏輯。
+
+    只收登錄過的風場（WMOM-20261210-03）：``FarmRegistry.get_farm_db_path`` 只是把 ``farm_id`` 接在
+    ``farms/`` 後面、從不回 None，以前不存在的風場一路走到開 SQLite 檔才 500，``farm_id=..`` 還會在
+    ``farms/`` 外面建出 ``wind_farm.db``。先查登錄（``get_farm``），沒有就 404；登錄裡的 ID 組不出路徑
+    （``get_farm_db_path`` raise ``ValueError``）也是 404。
+
+    Raises:
+        HTTPException: 404＝沒有這座風場；500＝``FarmRegistry`` 載入不了（見 :func:`get_farm_registry`）。
     """
     registry = get_farm_registry()
-    db_path = registry.get_farm_db_path(farm_id)
+    not_found = HTTPException(status_code=404, detail=f"Farm not found: {farm_id}")
+    if registry.get_farm(farm_id) is None:
+        raise not_found
+    try:
+        db_path = registry.get_farm_db_path(farm_id)
+    except ValueError:
+        raise not_found from None
     if db_path is None:
-        raise HTTPException(status_code=404, detail=f"Farm not found: {farm_id}")
+        raise not_found
     return str(db_path)
 
 

@@ -1,7 +1,7 @@
 import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from modules.auth.dependencies import require_authenticated, resolve_actor_when_enforced
-from typing import Dict, Optional, List
+from typing import Dict, Literal, Optional, List
 from datetime import timedelta
 from server.models import TurbineReading, FarmStatus
 from server.realtime_access import hide_active_faults, sees_active_faults
@@ -64,7 +64,9 @@ def trend_bucket_seconds(seconds: int, points: int) -> int:
     dependencies=[Depends(require_authenticated())],
 )
 async def farm_trend(
-    time_range: str = Query("5m", alias="range", description="Time range: 5m, 1h, 6h, 12h, 1d, 7d"),
+    # 不認得的 range 回 422（WMOM-20261210-06：以前默默退回 5 分鐘）
+    time_range: Literal["5m", "1h", "6h", "12h", "1d", "7d"] = Query(
+        "5m", alias="range", description="Time range: 5m, 1h, 6h, 12h, 1d, 7d"),
     points: int = Query(150, ge=10, le=500, description="Target data points"),
 ):
     """Get farm-wide aggregated trend data (total power, avg wind speed).
@@ -76,7 +78,7 @@ async def farm_trend(
     broker = get_broker()
 
     range_map = {"5m": 300, "1h": 3600, "6h": 21600, "12h": 43200, "1d": 86400, "7d": 604800}
-    seconds = range_map.get(time_range, 300)
+    seconds = range_map[time_range]
 
     # Short ranges: use in-memory buffer (fast)
     if seconds <= 3600 and broker.simulator:
@@ -175,8 +177,13 @@ async def get_turbine_history(
     end: Optional[str] = Query(None, description="ISO datetime end"),
     limit: int = Query(500, ge=1, le=10000),
 ):
-    """Get turbine historical data (from SQLite)."""
+    """Get turbine historical data (from SQLite).
+
+    只有即時風場的讀值與事件（不含情境，WMOM-20261210-08）；這座風場沒有的機組 404（WMOM-20261210-06）。
+    """
     broker = get_broker()
+    if not broker.knows_turbine(turbine_id):
+        raise HTTPException(404, f"Turbine {turbine_id} not found")
     rows = broker.get_history(turbine_id, start, end, limit)
     events = broker.get_history_events(turbine_id, start, end, min(limit, 1000))
     return {"turbineId": turbine_id, "count": len(rows), "data": rows, "events": events}
@@ -226,9 +233,15 @@ async def get_fatigue_alarm_history(
     turbine_id: str,
     limit: int = Query(20, ge=1, le=200),
 ):
-    """這台機組的疲勞警報等級變化紀錄（新的在前；WMOM-20260505-25 的觸發時間軸）。"""
+    """這台機組的疲勞警報等級變化紀錄（新的在前；WMOM-20260505-25 的觸發時間軸）。
+
+    這座風場沒有的機組 404（和歷史查詢一樣，WMOM-20261210-06）。
+    """
+    broker = get_broker()
+    if not broker.knows_turbine(turbine_id):
+        raise HTTPException(404, f"Turbine {turbine_id} not found")
     events = await asyncio.to_thread(
-        get_broker().get_history_events, turbine_id, None, None, limit, None, None, "fatigue")
+        broker.get_history_events, turbine_id, None, None, limit, None, None, "fatigue")
     return {"turbineId": turbine_id, "events": fatigue_alarm_history(events, turbine_id)}
 
 

@@ -20,6 +20,7 @@ import {
   type WorkOrderResponse,
 } from '../../services/workOrderService';
 import { useCurrentUser } from '../../hooks/useCurrentUser';
+import AssigneeSelect from './AssigneeSelect';
 import { BriefingCard } from './BriefingCard';
 import {
   followupLabel,
@@ -115,7 +116,8 @@ const WorkOrderDetailModal: React.FC<Props> = ({
   const [followupNote, setFollowupNote] = useState('');
   const [rejectReason, setRejectReason] = useState('');
   const [cancelReason, setCancelReason] = useState('');
-  // dispatch assignee：建單若未指派，派工時可在此補帶（hotfix-2026-05-10）
+  // dispatch assignee：建單若未指派，派工時在此選人（hotfix-2026-05-10；WMOM-20261210-05 改成選人）。
+  // 空字串＝沒有改，用工單原本的指派
   const [dispatchAssignee, setDispatchAssignee] = useState('');
   const [reopenReason, setReopenReason] = useState('');
   // WMOM-20260510-01 Part D：offshore farm start_work 必填 weather_window_id
@@ -417,8 +419,8 @@ const WorkOrderDetailModal: React.FC<Props> = ({
               <Card tone="accent" padding={12}>
                 <div style={{ fontSize: 12, color: C.accent }}>
                   {ui(
-                    '⏳ Pending signoff. Approve via /admin/workflow/approval (WMOM-20).',
-                    '⏳ 等待簽核中。請至 /admin/workflow/approval 處理（WMOM-20 上線）。',
+                    '⏳ Pending signoff. Approve or reject it on the Approval tab of this page.',
+                    '⏳ 等待簽核中。到本頁上方的「簽核」分頁通過或駁回。',
                   )}
                 </div>
               </Card>
@@ -437,50 +439,36 @@ const WorkOrderDetailModal: React.FC<Props> = ({
                   {ui('Dispatch work order', '派工')}
                 </div>
                 <div style={{ fontSize: 12, color: C.sub, marginBottom: 10 }}>
-                  {ui(
-                    `Acting as: ${currentUser.name} (mock login). Switch user from the sidebar to act as a different role.`,
-                    `目前身份：${currentUser.name}（模擬登入）。可從左側 sidebar 切換不同 role。`,
-                  )}
+                  {currentUser.simulated
+                    ? ui(
+                        `Acting as: ${currentUser.name} (mock login). Switch user from the sidebar to act as a different role.`,
+                        `目前身份：${currentUser.name}（模擬登入）。可從左側 sidebar 切換不同 role。`,
+                      )
+                    : ui(`Acting as: ${currentUser.name}`, `目前身份：${currentUser.name}`)}
                 </div>
-                {/* hotfix-2026-05-10：建單時若未指派，派工時補帶 assignee_id */}
+                {/* 建單時若未指派，派工時在這裡選人（WMOM-20261210-05：以前要填技師的 UUID）；
+                    已經指派過的預設選原本的人 */}
                 <div style={{ marginBottom: 10 }}>
-                  <Field
-                    label={ui('Assignee UUID (technician to perform the work)', '派工對象 UUID（執行維修的技師）')}
-                    hint={
-                      wo.assignee_id
-                        ? ui(
-                            `Currently assigned to ${wo.assignee_id}. Leave blank to keep, or enter a new UUID to reassign.`,
-                            `目前指派給 ${wo.assignee_id}。留空保留原值，或輸入新 UUID 重新指派。`,
-                          )
-                        : ui(
-                            `Required (work order has no assignee yet). Leave blank to assign to ${currentUser.name}.`,
-                            `必填（工單尚未指派）。留空將指派給 ${currentUser.name}。`,
-                          )
-                    }
-                  >
-                    <Input
-                      value={dispatchAssignee}
-                      onChange={setDispatchAssignee}
-                      placeholder={wo.assignee_id ?? currentUser.id}
-                      fullWidth
-                      monospace
-                    />
-                  </Field>
+                  <AssigneeSelect
+                    value={dispatchAssignee || wo.assignee_id || ''}
+                    onChange={setDispatchAssignee}
+                    currentAssigneeId={wo.assignee_id}
+                    emptyLabel={wo.assignee_id ? undefined : ui('Choose who will do the work…', '請選擇派工對象…')}
+                    label={ui('Assignee (who will do the work)', '派工對象（執行維修的人）')}
+                    ariaLabel={ui('Assignee', '派工對象')}
+                    lang={lang}
+                  />
                 </div>
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                   <Btn onClick={resetForms}>{ui('Cancel', '取消')}</Btn>
                   <Btn
                     variant="primary"
                     onClick={() => {
-                      // 若 input 為空：工單已有 assignee 則用既有；否則指派給目前 mock-login user
-                      const trimmed = dispatchAssignee.trim();
-                      const assignee =
-                        trimmed.length > 0
-                          ? trimmed
-                          : (wo.assignee_id ?? currentUser.id);
+                      const assignee = dispatchAssignee || wo.assignee_id;
+                      if (!assignee) return undefined;
                       return runMutation(() => onDispatch(wo.id, assignee));
                     }}
-                    disabled={submitting}
+                    disabled={submitting || !(dispatchAssignee || wo.assignee_id)}
                     ariaLabel={ui('Confirm dispatch', '確認派工')}
                   >
                     {submitting ? ui('Dispatching…', '派工中…') : ui('Confirm dispatch', '確認派工')}

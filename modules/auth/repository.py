@@ -13,7 +13,9 @@ drop-in production 實作；dev_mode 仍走 in-memory demo。
 
 from __future__ import annotations
 
-from sqlalchemy import Boolean, String, create_engine, func, select
+from sqlalchemy import Boolean, Integer, String, create_engine, func, inspect, select, text, update
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from .api_keys import ApiKey
@@ -37,6 +39,8 @@ class UserRow(AuthBase):
     role: Mapped[str] = mapped_column(String(32))
     password_hash: Mapped[str] = mapped_column(String(512))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 登入版本（WMOM-20261210-04）：停用、恢復、重設密碼時加一，之前發出的 token 失效
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     def to_auth_user(self) -> AuthUser:
         """轉回 domain 的 :class:`AuthUser`。"""
@@ -47,7 +51,28 @@ class UserRow(AuthBase):
             role=Role(self.role),
             password_hash=self.password_hash,
             is_active=self.is_active,
+            token_version=int(self.token_version or 0),
         )
+
+
+def _add_token_version_column(engine: Engine) -> None:
+    """之前建的帳號資料庫沒有 ``token_version`` 欄：補上，已有的帳號是 0（WMOM-20261210-04）。
+
+    ``create_all`` 只建不存在的表、不補欄位。伺服器與 ``tools/manage_users.py`` 可能同時開同一個資料庫：
+    兩邊都看到沒有這一欄、都去補時，後補的那一方會得到「欄位已存在」，當作已經補好。
+    """
+    columns = {column["name"] for column in inspect(engine).get_columns(UserRow.__tablename__)}
+    if "token_version" in columns:
+        return
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(
+                f"ALTER TABLE {UserRow.__tablename__} ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"
+            ))
+    except OperationalError:
+        columns = {column["name"] for column in inspect(engine).get_columns(UserRow.__tablename__)}
+        if "token_version" not in columns:
+            raise
 
 
 class SqlUserStore:
@@ -56,6 +81,7 @@ class SqlUserStore:
     def __init__(self, db_url: str = "sqlite:///./wmom_auth.db") -> None:
         self._engine = create_engine(db_url, future=True)
         AuthBase.metadata.create_all(self._engine)
+        _add_token_version_column(self._engine)
         self._sessionmaker = sessionmaker(self._engine, expire_on_commit=False, future=True)
 
     def add(self, user: AuthUser) -> None:
@@ -71,6 +97,7 @@ class SqlUserStore:
                         role=user.role.value,
                         password_hash=user.password_hash,
                         is_active=user.is_active,
+                        token_version=user.token_version,
                     )
                 )
             else:
@@ -78,7 +105,46 @@ class SqlUserStore:
                 existing.role = user.role.value
                 existing.password_hash = user.password_hash
                 existing.is_active = user.is_active
+                # 只往上：拿較早讀出的帳號來寫（另一邊剛停用過）不會把版本改回去、讓失效的 token 又能用
+                existing.token_version = max(int(existing.token_version or 0), user.token_version)
             sess.commit()
+
+    def update_account(self, username: str, *, password_hash: str | None = None,
+                       is_active: bool | None = None, end_sessions: bool = False) -> AuthUser | None:
+        """改已有的帳號：只改給的欄位，``end_sessions`` 時登入版本加一——都在同一個 ``UPDATE`` 裡。
+
+        版本在資料庫裡加（``token_version + 1``），不是拿之前讀出來的值加一再寫回：伺服器與
+        ``tools/manage_users.py`` 兩個程序同時改同一個帳號時，各加各的、不會少加一次；沒有給的欄位不寫，
+        也不會把另一邊剛改的（停用、新密碼）蓋回去。
+
+        Args:
+            username: 帳號名稱（不分大小寫）。
+            password_hash: 新的密碼雜湊；None＝不改。
+            is_active: 有效或停用；None＝不改。
+            end_sessions: 之前發出的 token 全部失效（登入版本加一）。
+
+        Returns:
+            改好的帳號；找不到回 None。
+        """
+        key = username.strip().lower()
+        values: dict[str, object] = {}
+        if password_hash is not None:
+            values["password_hash"] = password_hash
+        if is_active is not None:
+            values["is_active"] = is_active
+        if end_sessions:
+            values["token_version"] = UserRow.token_version + 1
+        with self._sessionmaker.begin() as sess:
+            if values:
+                sess.execute(update(UserRow).where(UserRow.username == key).values(**values))
+            row = sess.scalar(select(UserRow).where(UserRow.username == key))
+            return row.to_auth_user() if row is not None else None
+
+    def get_by_id(self, user_id: str) -> AuthUser | None:
+        """依 id 取 user（驗 token 時用，``sub`` 是 id）；無則 ``None``。"""
+        with self._sessionmaker() as sess:
+            row = sess.get(UserRow, user_id)
+            return row.to_auth_user() if row is not None else None
 
     def get_by_username(self, username: str) -> AuthUser | None:
         """依 username（大小寫不敏感）取 user；無則 ``None``。"""

@@ -4,8 +4,12 @@
  * themed（走 `useTheme`）+ 雙語（`lang` prop）。自管表單 state（帳密 / 送出中 / 錯誤）；
  * 登入邏輯由 `onLogin`（成功 resolve、失敗 throw）注入 → 與 AuthProvider 解耦、好測。
  *
- * 過渡期未強制登入，故 overlay **可關**（`onClose`）；`sessionExpired` 只改標題文案
- * （「連線階段已過期」）。Enter 送出（包 `<form>`）。
+ * 兩種用法（WMOM-20261210-05）：
+ *   - 伺服器不要求登入：overlay **可關**（傳 `onClose`）——顯示「稍後再說」與底下的說明。
+ *   - 伺服器要求登入（`WMOM_AUTH_ENFORCE=true`）：App 在登入之前只顯示這一頁，不傳 `onClose`——沒有
+ *     「稍後再說」、不顯示「不用登入也能操作」的說明，點背景也不會關。
+ * `sessionExpired` 只改標題文案（「連線階段已過期」）：只有真的因為 401 被導回時才是 true，第一次開網頁是
+ * 「登入 windMindOM」。Enter 送出（包 `<form>`）。
  */
 
 import React, { useState } from 'react';
@@ -150,12 +154,14 @@ const LoginPage: React.FC<LoginPageProps> = ({ lang, onLogin, onClose, sessionEx
           </div>
         </form>
 
-        <div style={{ marginTop: 16, fontSize: 11, color: C.faint, lineHeight: 1.5 }}>
-          {t(
-            '過渡期未強制登入，可先「稍後再說」以現有身分操作。',
-            'Login is optional during transition — you may continue with "Not now".',
-          )}
-        </div>
+        {onClose && (
+          <div style={{ marginTop: 16, fontSize: 11, color: C.faint, lineHeight: 1.5 }}>
+            {t(
+              '這台伺服器不要求登入：可以先「稍後再說」，以開發用的模擬身分操作。',
+              'This server does not require login — choose "Not now" to continue with a mock identity.',
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1334,11 +1334,17 @@ class Storage:
 
     def query_history(self, turbine_id: str, start: Optional[str] = None,
                       end: Optional[str] = None, limit: int = 1000,
-                      session_id: Optional[int] = None) -> List[dict]:
+                      session_id: Optional[int] = None,
+                      exclude_scenario_sessions: bool = False) -> List[dict]:
         """Query raw turbine_data rows for a turbine within an optional time range.
 
         當 ``session_id`` 給定時只回傳該 session 的資料——情境模式用它把某個已保存
         情境（＝一個專屬 session）的資料與其他歷史/Live 資料隔離開來調閱。
+
+        ``exclude_scenario_sessions``（沒給 ``session_id`` 時才有作用）：排除情境 session 的讀值——即時風場的
+        歷史頁與 CSV 匯出用（WMOM-20261210-08，和 ``query_events`` 的同名參數一樣）。情境以模擬時間寫入、從
+        產生當下往後排，不排除的話會混進即時風場的時間軸，而且比風場時鐘還晚、依時間倒序取前幾筆時把即時的
+        讀值擠掉。條件在 SQL 裡，``limit`` 算的是排除之後的筆數。
         """
         conn = self._get_conn()
         query = "SELECT * FROM turbine_data WHERE turbine_id = ?"
@@ -1347,6 +1353,9 @@ class Storage:
         if session_id is not None:
             query += " AND session_id = ?"
             params.append(session_id)
+        elif exclude_scenario_sessions:
+            query += " AND " + self._NOT_SCENARIO_SQL
+            params.append(self.SCENARIO_KIND)
         start, end = normalize_iso(start), normalize_iso(end)
         if start:
             query += " AND timestamp >= ?"
@@ -1369,6 +1378,19 @@ class Storage:
                     pass
             result.append(d)
         return result
+
+    def has_turbine_readings(self, turbine_id: str) -> bool:
+        """SQLite 裡有沒有這台機組的讀值（走 ``(turbine_id, timestamp)`` 索引，找到第一筆就停）。
+
+        Args:
+            turbine_id: 機組 ID。
+
+        Returns:
+            有沒有。
+        """
+        row = self._get_conn().execute(
+            "SELECT 1 FROM turbine_data WHERE turbine_id = ? LIMIT 1", (turbine_id,)).fetchone()
+        return row is not None
 
     def count_session_readings(self, session_id: int) -> int:
         """某 session 的 raw 讀值筆數（走 session 索引，不讀 ``scada_json``）。

@@ -2348,6 +2348,51 @@ DEC-20261202-03：手冊 QA 答案檔給了學生，「找到的頁」可以照�
   - 前端：連上之後有登入就送 auth 訊息、沒有送 `ping`；帶了 token 還被以 4401 關閉時和 REST 的 401 一樣清 token、導回登入（`authClient.handleUnauthorized`），沒帶 token 被拒（剛登出）就安靜地等，登入之後才再連。連線的身分在連上時就定了，所以換了登入（登出、換人、別的分頁；`authClient.onAuthTokenChange`）要馬上關掉舊的連線、用新的 token 重連，畫面上的 `activeFaults` 先拿掉；已經換掉的連線晚到的事件（讀值、4401）一律不管——不然主管登出、員工登入之後舊的連線照舊收答案，晚到的 4401 也會清掉剛登入的 token（審查找到）。
 - **不做**：帳號內其他看得到故障情境的地方（歷史事件裡的「Fault injected」、`scadaTags` 的模擬器內部量、測試計畫清單、情境掛載的故障事件）——超出這個 issue，另開 WMOM-20261210-16；停用帳號的舊 token 在 WMOM-20261210-04。
 
+## DEC-20261213-01 — 登入的 token 每次都對帳號（停用、重設密碼馬上失效）；正式模式的前端以登入的帳號為準
+
+- **日期**：2026-12-13（WMOM-20261210-04、-05）
+- **問題**：完整功能測試（WMOM-20261210-01）發現：(1) 帳號停用之後，停用前拿到的 token 還能用到過期（12 小時），部署文件卻寫「帳號離開了就 `deactivate`」；(2) 正式模式（`WMOM_AUTH_ENFORCE=true`）下前端還是開發期的樣子：登入之前就送 6 個 API（都 401，登入框的標題是「連線階段已過期」）、工單頁的「目前身份」是開發用的模擬身分（員工帳號查工作日誌 403）、派工要貼 UUID、員工看得到全部選單（成本模型點進去 403）、畫面上還有「M5+ 上線」「過渡期」，同一個人連簽兩階時顯示叫使用者設 `WMOM_DEV_MODE` 的英文錯誤。
+- **決定**：
+  - token 帶「登入版本」（`ver`），帳號的 `token_version` 在停用、重設密碼時加一（`users.with_sessions_ended`）。每次驗 token 都查一次帳號（`modules/auth/accounts.py`，REST 的三條路共用 `_verified_payload`）：帳號不存在、停用、角色和 token 裡的不同、版本對不上 → 401；帳號資料庫讀不到 → 503。**不快取**：依 id 查一筆很便宜，`tools/manage_users.py` 在另一個行程改資料庫，下一個請求就看得到。查帳號的方式由伺服器啟動時登記（和登入同一個帳號資料庫），沒登記時只驗簽章與到期（自己建 app 的測試與工具）。舊的 token 沒有 `ver` 當作 0，升級不用叫每個人重新登入；資料庫裡的版本只往上（伺服器與工具同時寫時不會改回去）。
+  - `/ws/realtime` 連上時同樣查帳號，連線期間每 15 秒再查一次，不能用了以 4401 關閉；資料庫讀不到時，連上那一刻以 1011 關閉（前端照一般的斷線重連），連線期間讀不到先不動。
+  - 前端先問 `GET /api/auth/mode`（不用登入，只回 `login_required`）。要求登入的伺服器，登入之前只顯示登入頁（`components/AuthGate.tsx`），不掛其他畫面、不送其他 API；問不到當作不用登入（照舊），之後收到 401 時再問一次。
+  - 有人登入時「目前的使用者」就是登入的帳號（`useCurrentUser` 讀 `useAuth`）；開發用的模擬身分與切換器只在沒有登入、伺服器也不要求登入時出現。後端寫入本來就以 token 的身分為準（`resolve_actor_id`），畫面現在和它一致。
+  - 派工改成選人：`GET /api/auth/assignees` 列出在職的員工與組長（id / 名字 / 角色，不給帳號名稱），角色門檻和建立工單相同（員工、組長、主管、管理員；測試鎖住兩者一致——建立工單的精靈也要選人）。工單已經指派給清單外的人（例如模擬維修班）時照樣顯示。
+  - 選單依角色收：成本模型、報表、營運、故障模擬只列給主管與管理員（`utils/roleAccess.canSeeView`），換成看不到目前這一頁的角色時回總覽；沒有登入時照舊全部顯示。這只是畫面，權限仍由後端擋。
+  - 職責分離的錯誤改成中文、說是哪一階（「同一個人不能連簽兩階（職責分離）：這份簽核的前一階（員工）是你簽的，這一階要由別人簽」）；拿掉開發期的文案。
+- **不做**：管理帳號的畫面（`tools/manage_users.py` 與 admin 端點夠用）；選單以外的細部隱藏（機組詳情頁的疲勞 / 剩餘壽命等管理端功能要給誰看，和 WMOM-20261210-16 一起決定）。
+- **審查之後**（同一天，兩個審查代理看整份 diff）：
+  - 版本加一以前是讀出帳號、加一、整筆寫回——伺服器與 `manage_users.py` 同時改時會少加一次；恢復帳號也不加，於是這個欄位加上之前就停用的帳號（版本 0）一恢復，停用前的 token（沒有 `ver`，當作 0）又能用。改成 `UserStore.update_account`：只改給的欄位，`end_sessions` 時在同一個 `UPDATE` 裡 `token_version + 1`；停用、**恢復**、重設密碼都加。`users.with_sessions_ended` 只留給手上就是最新那份帳號的場合（測試）。
+  - 前端：`authFetch` 收到 401 時只在送出去的 token 還是現在的 token 才當成登入失效（以前舊的請求晚回來的 401 會把剛登入的 token 清掉）；`AuthProvider` 在 token 改變與別的分頁改了身分時從 localStorage 同步（以前 token 換了、畫面上的人沒換）；要求登入的伺服器、重新整理時存著的登入先用 `/api/auth/me` 驗過（`sessionChecked`）才掛 App——以前先掛上、送出一串 API 才被 401 踢回來；`AuthGate` 以帳號 id 當 key，換人時整個 App 重掛。正式模式的瀏覽器實測 23 項通過（work-log §12）。
+  - 留著不改（取捨）：帳號資料庫讀不到時 `/ws/realtime` 連線期間先不關（連上那一刻 1011）；async 的路由裡同步查帳號（依 id 查一筆）。
+
+## DEC-20261213-02 — 端點的輸入與資料範圍：farm_id 只收登錄過的風場、設定類端點檢查輸入、即時的歷史不含情境、拿掉風場匯出
+
+- **日期**：2026-12-13（WMOM-20261210-03、-06、-07、-08）
+- **問題**：完整功能測試發現：(1) `farm_id` 從不檢查——不存在的風場在 workflow、成本帳本、月報共 16 個端點回 500，`farm_id=..` 會在 `farms/` 外面建出資料庫檔；(2) 設定類端點不檢查輸入——`turbineCount=-1` 讓即時模擬停掉、批次的 `time_step=0` 回 500、荒謬的數值與不認得的 profile 都 200、`time-scale {}` 把倍率重設成 1、不存在的機組查歷史 / 注入故障回 200、`farm-trend?range=bogus` 默默退回 5 分鐘；(3) 產生情境之後，即時的歷史查詢與 CSV 匯出混進情境的讀值（事件早就排除了）；(4) `POST /api/farms/{id}/export` 每次都 500，沒處理的例外還讓 uvicorn 關掉 keep-alive 連線。
+- **決定**：
+  - `shared/farm_registry_provider.resolve_farm_db_path` 先查登錄，沒有就 404；`FarmRegistry` 組路徑之前檢查 `farm_id` 是一層資料夾名稱，新的風場（建立、複製）只收 1–64 個文字（可以是中文）、數字、底線、連字號；刪除之前登錄的怪 ID 時不碰資料夾；成本的 `dataset=farm:<id>` 也不讀 `farms/` 外面的檔案。
+  - 輸入檢查：用 Pydantic 模型的端點加範圍與有限數字（422）；收 dict 的端點由 `server/input_checks.py` 檢查（400，和同一個端點原本的檢查一樣）。機組規格依 `TurbineSpec` 的欄位、型別、物理上下限與「切入 < 額定 < 切出」檢查；profile 只收模型認得的名稱；批次先檢查再佔位子；`time-scale` 必填；不存在的機組一律 404（`DataBroker.knows_turbine`：資料來源或歷史裡有——機組數改少之後拿掉的機組，歷史照樣查得到）；被擋下時什麼都不改。FastAPI 預設的 422 把輸入原樣放回，`NaN` / `Infinity` 編不成 JSON 變成 500，伺服器登記的處理器（`validation_error_response`）把它們寫成字串。前端顯示後端擋下的原因（`utils/responseError.ts`）。
+  - 即時的歷史（`GET /api/turbines/{id}/history`、`/api/export/history`）不指定 session 時排除情境 session，和事件一致；條件在 SQL 裡，`limit` 算排除之後的筆數（情境的時間比較晚，依時間倒序取時不會把即時的擠掉）。情境的讀值走 `/api/scenarios/{id}/turbines/{tid}/history`。
+  - 風場匯出端點**拿掉**、不是修好：要修好得同時處理分層儲存、情境讀值、帶故障情境的事件與整座風場的記憶體用量；備份工具、歷史匯出、對外 API 已經涵蓋，前端也從沒呼叫過。
+- **不做**：完整功能測試沒碰到的端點不逐一加值域（新增設定類端點時照 `input_checks.py` 的寫法）。
+- **審查之後**（同一天）：
+  - 新風場的 ID 不分大小寫比對（`farm_id_key`：NFC ＋ casefold）：Windows 與 macOS 預設的檔案系統不分大小寫，`Alpha` 和 `alpha` 會是同一個資料夾、兩座風場共用一個 DB——建立、複製時和已有的只差大小寫回 409（`FarmIdConflict`，在動任何檔案之前擋）；Windows 的裝置名稱（CON、PRN、AUX、NUL、COM0–9、LPT0–9，含上標 ¹²³）回 400。ID 的字元是 `[\w-]{1,64}`，和 farms router 產生的同一組（文字可以是中文）。
+  - 機組規格每個數字欄位都有上下限（`input_checks._SPEC_BOUNDS`）：時間常數與平均的時間窗 0 < x ≤ 1 天（當分母或窗長，0 會在 Live 執行緒除以零）、延時 0 ≤ x ≤ 1 天、速率與電流 > 0、判定的轉速 / 風速門檻不能是負的，沒有列的 |x| ≤ 1e6（1e300 之類的值會在物理計算裡溢位）。**檢查放行的值都要跑得起來**：測試把每個欄位設成上下限的值（約 166 組）在風場引擎裡以 dt 5 s 跑、風速 4 / 12 / 30 m/s，不能有例外或非有限的輸出；新的數字欄位沒有上下限時測試擋。
+  - 測試計畫和批次一樣先檢查再佔位子（先找計畫 404、檢查步長 400）；大到轉不成 float 的整數（`10**400`）不算數字（以前 `OverflowError` → 500）。
+  - `knows_turbine` 只看 SQLite 的熱層、也算情境的列：只改說明——歷史與匯出也只讀熱層，結果一致。
+
+## DEC-20261213-03 — Modbus：公布的位址＝讀得到的位址（從 0 起算）；server 歸 DataBroker 管、只在即時模擬開
+
+- **日期**：2026-12-13（WMOM-20261210-09）
+- **問題**：`/api/modbus/registers` 公布的位址比實際讀得到的多 1（`ModbusSequentialDataBlock(0, …)` 加 `setValues(addr)`，pymodbus 會位移一格）；資料來源切換之後暫存器不再更新，`/api/modbus/status` 卻仍說 running——停掉再啟動時舊的埠還沒放開、新的綁不到，`_running` 在建構時就是 true。
+- **決定**：
+  - 暫存器經 slave context 寫（和讀同一套位址換算），公布的位址就是 function code 3 讀得到的位址，從 0 起算（224＝`WTUR_TurSt`）；用從 1 起算的工具（4xxxx）時加 40001。寫進 API_GUIDE 的 Modbus TCP 一節。
+  - Modbus server 的生命週期歸 `DataBroker`：換模擬器（切資料來源、改機組數量、換風場）與 `broker.stop()` 一律先停舊的；只有即時模擬才開，由伺服器開機時登記的 `modbus_factory`（`MODBUS_PORT`）建立；管理端的 `/api/modbus/start` 也走 broker（不是即時模擬或綁不到埠回 409）。
+  - 每個 server 有自己的事件迴圈：`start()` 等埠綁好才回來，綁不到回 False 並記下原因（status 的 `running` / `error`）；`stop()` 等埠放開，同一個埠馬上起得來。
+  - 批次產生情境時不寫暫存器：Modbus 給的是即時風場（和 OPC UA 一樣）。
+- **審查之後**（同一天）：`start()` 等 5 秒逾時放棄之後，背景執行緒才綁好的埠沒有人關，留下一個在監聽、沒人管的 server（下一次 `start()` 綁不到）。改成監聽成功之後才在 `_publish_lock` 裡公布迴圈、server 與 `running`；每次 `start()` 一個 `cancelled`，放棄的那一次由背景執行緒自己關掉剛綁好的埠，也不動共用的狀態（之後可能有新的一次 `start()` 在用）。Live 執行緒每一步只讀一次 `modbus_server`。測試把 listen 放慢、逾時縮短：舊的程式留下監聽的埠，新的不會。
+
 ## DEC-{YYYYMMDD}-{NN} — 一句話描述
 
 **Date**: YYYY-MM-DD

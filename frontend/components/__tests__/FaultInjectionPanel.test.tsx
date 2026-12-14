@@ -148,6 +148,8 @@ interface FetchOpts {
   rejectMount?: boolean;
   /** `/api/faults/inject` 回應的 `ok`（預設 true）。 */
   injectOk?: boolean;
+  /** `/api/faults/inject` 失敗時的 body（預設 `{}`；後端擋下時是 `{detail}`，WMOM-20261210-06）。 */
+  injectBody?: unknown;
   /** 覆寫 run 端點行為（預設回傳 `makeTestPlanResult()`；'reject' 模擬失敗）。 */
   runHandler?: (url: string) => Promise<Response>;
 }
@@ -175,7 +177,7 @@ function installFetch(opts: FetchOpts = {}) {
         : jsonRes(active);
     }
     if (method === 'POST' && url.includes('/api/faults/inject')) {
-      return jsonRes({}, opts.injectOk ?? true);
+      return jsonRes(opts.injectBody ?? {}, opts.injectOk ?? true);
     }
     if (method === 'POST' && url.includes('/api/faults/clear')) return jsonRes({});
     if (method === 'POST' && /\/api\/faults\/test-plans\/.+\/run$/.test(url)) return runHandler(url);
@@ -388,6 +390,27 @@ describe('FaultInjectionPanel — 注入故障', () => {
     });
     expect(screen.queryByText('已注入故障到 WT001')).not.toBeInTheDocument();
     expect(callsTo('/api/faults/active')).toHaveLength(1);
+  });
+
+  it('後端擋下（這座風場沒有的機組 404）→ 顯示原因，不是什麼都不顯示（WMOM-20261210-06）', async () => {
+    installFetch({
+      scenarios: [makeScenario({ id: 's1' })],
+      injectOk: false,
+      injectBody: { detail: 'Turbine WT001 not found' },
+    });
+    await renderPanel();
+    fireEvent.change(screen.getByRole('combobox', { name: '故障場景' }), {
+      target: { value: 's1' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '注入故障' }));
+    });
+    expect(screen.getByText('沒有注入：Turbine WT001 not found')).toBeInTheDocument();
+    expect(screen.queryByText('已注入故障到 WT001')).not.toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(screen.queryByText('沒有注入：Turbine WT001 not found')).not.toBeInTheDocument();
   });
 
   it('訊息 3 秒後自動清除', async () => {

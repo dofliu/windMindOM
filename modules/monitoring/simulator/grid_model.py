@@ -97,6 +97,9 @@ class GridEnvironmentModel:
         self._profile_start_pending = False
         self._profile_start_time = None
 
+    # set_profile 認得的全部名稱（POST /api/config/grid 只收這些，WMOM-20261210-06）
+    PROFILE_NAMES = ("auto", *_PROFILES, "recovery")
+
     def set_profile(self, profile: str):
         """Activate a named grid profile (nominal, low_freq, high_freq, etc.)."""
         nom_f = self.base_frequency_hz

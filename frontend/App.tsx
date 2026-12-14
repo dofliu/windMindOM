@@ -42,9 +42,11 @@ import OperationsPage from './components/operations/OperationsPage';
 import FieldPage from './components/field/FieldPage';
 import GuidedTourPage from './components/tour/GuidedTourPage';
 import { ThemeProvider, useTheme } from './theme/ThemeProvider';
-import { UserProvider } from './hooks/useCurrentUser';
+import { UserProvider, useCurrentUser } from './hooks/useCurrentUser';
 import { AuthProvider, useAuth } from './hooks/useAuth';
+import { authRoleLabel, canSeeView } from './utils/roleAccess';
 import LoginPage from './components/LoginPage';
+import AuthGate from './components/AuthGate';
 import SourceSelectPage, { type SourceCardId } from './components/SourceSelectPage';
 import { Btn, Sidebar, type NavItem } from './components/ui';
 import { dataSourceLabel, parseActiveFarm, type ActiveFarmLite } from './utils/farmHeader';
@@ -93,8 +95,8 @@ const SECONDARY_NAV: NavItem[] = [
 
 /**
  * Sidebar footer 的登入狀態 chip（WMOM-20260716-05f-b）。
- * 已登入 → 顯示身分 + 登出；未登入 → 顯示「登入」鈕（開 overlay）。
- * 與 dev 的 UserSwitcher 並存（過渡期：token 走真登入、body actor_id 走 switcher）。
+ * 已登入 → 顯示身分（名字與角色）+ 登出；未登入 → 顯示「登入」鈕（開 overlay，只在伺服器不要求登入時看得到）。
+ * 已登入時開發用的 UserSwitcher 不顯示（目前的使用者就是登入的帳號，WMOM-20261210-05）。
  */
 const LoginStatus: React.FC<{ lang: 'zh' | 'en' }> = ({ lang }) => {
   const { C } = useTheme();
@@ -104,7 +106,7 @@ const LoginStatus: React.FC<{ lang: 'zh' | 'en' }> = ({ lang }) => {
     return (
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
         <span
-          title={`${auth.actor.name}（${auth.actor.role}）`}
+          title={`${auth.actor.name}（${authRoleLabel(auth.actor.role, lang)}）`}
           style={{
             flex: 1,
             minWidth: 0,
@@ -116,6 +118,7 @@ const LoginStatus: React.FC<{ lang: 'zh' | 'en' }> = ({ lang }) => {
         >
           {t('登入：', 'As: ')}
           <span style={{ color: C.text, fontWeight: 600 }}>{auth.actor.name}</span>
+          {` · ${authRoleLabel(auth.actor.role, lang)}`}
         </span>
         <Btn size="sm" variant="ghost" onClick={auth.logout} ariaLabel={t('登出', 'Sign out')}>
           {t('登出', 'Sign out')}
@@ -141,6 +144,9 @@ const AppShell: React.FC = () => {
   const { settings, saveSettings } = useSettings();
   const { lang, setLang } = useI18n();
   const auth = useAuth();
+  const { canSwitchUser } = useCurrentUser();
+  // 登入的角色決定看得到哪些頁面（只給主管的頁面其他角色不列）；沒有登入＝照舊全部顯示
+  const role = auth.actor?.role ?? null;
 
   // ── Data hooks（不動 API） ──
   const mockData = useMockTurbineData();
@@ -360,17 +366,28 @@ const AppShell: React.FC = () => {
   );
   const activeNavId: string = view;
 
-  const primaryNav: NavItem[] = PRIMARY_NAV;
+  // 選單依登入的角色收起來（WMOM-20261210-05：以前員工看得到全部 13 個，成本模型點進去 403）
+  const primaryNav: NavItem[] = useMemo(
+    () => PRIMARY_NAV.filter(n => canSeeView(n.id, role)),
+    [role],
+  );
   const secondaryNav: NavItem[] = useMemo(
     () =>
-      SECONDARY_NAV.map(n =>
+      SECONDARY_NAV.filter(n => canSeeView(n.id, role)).map(n =>
         n.id === 'faults' && faultCount > 0 ? { ...n, badge: faultCount } : n,
       ),
-    [faultCount],
+    [faultCount, role],
   );
+  // 換成看不到這一頁的角色（不要求登入的伺服器上，在主管的頁面時改用員工帳號登入）→ 回總覽
+  const viewAllowed = canSeeView(view, role);
+  useEffect(() => {
+    if (!viewAllowed) setView('overview');
+  }, [viewAllowed]);
 
   // ── Render content ──
   const renderContent = () => {
+    // 看不到的頁面連一次都不掛（掛上就會送它的 API）；上面的 effect 會換回總覽
+    if (!viewAllowed) return null;
     switch (view) {
       case 'overview':
         return (
@@ -521,7 +538,8 @@ const AppShell: React.FC = () => {
         footerExtra={
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <FarmSelector lang={lang} />
-            <UserSwitcher lang={lang} />
+            {/* 開發用的模擬身分：只在沒有登入、伺服器也不要求登入時（WMOM-20261210-05） */}
+            {canSwitchUser && <UserSwitcher lang={lang} />}
             <LoginStatus lang={lang} />
           </div>
         }
@@ -620,15 +638,19 @@ const AppShell: React.FC = () => {
   );
 };
 
+// AuthProvider 在 UserProvider 外面：有人登入時「目前的使用者」就是登入的帳號（useCurrentUser 讀 useAuth）。
+// AuthGate：伺服器要求登入時，登入之前只顯示登入頁、不掛 AppShell（WMOM-20261210-05）
 const App: React.FC = () => (
   <ThemeProvider>
-    <UserProvider>
-      <AuthProvider>
+    <AuthProvider>
+      <UserProvider>
         <ScenarioMountProvider>
-          <AppShell />
+          <AuthGate>
+            <AppShell />
+          </AuthGate>
         </ScenarioMountProvider>
-      </AuthProvider>
-    </UserProvider>
+      </UserProvider>
+    </AuthProvider>
   </ThemeProvider>
 );
 

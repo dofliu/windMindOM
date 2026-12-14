@@ -22,6 +22,7 @@ import React from 'react';
 import WorkOrderDetailModal from '../WorkOrderDetailModal';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import { UserProvider } from '../../../hooks/useCurrentUser';
+import { AuthProvider } from '../../../hooks/useAuth';
 import { DEFAULT_USER } from '../../../services/mockUsers';
 import type {
   FollowupKind,
@@ -105,6 +106,8 @@ interface RenderOpts {
   onCancel?: (id: string, reason: string) => Promise<WorkOrderResponse>;
   onReopen?: (id: string, reason: string) => Promise<WorkOrderResponse>;
   onClose?: () => void;
+  /** 外面再包一層真的 AuthProvider（登入的帳號；要先在 localStorage 放 token 與 actor、stub fetch）。 */
+  withAuth?: boolean;
 }
 
 /** 預設所有 transition callback 都 resolve 回「同單但帶指定 overrides」的 WO。 */
@@ -124,19 +127,33 @@ function renderModal(opts: RenderOpts = {}) {
     onReopen: opts.onReopen ?? resolveWith(wo, { status: 'reopened' }),
     onClose: opts.onClose ?? vi.fn(),
   };
-  render(
-    <ThemeProvider>
-      <UserProvider>
-        <WorkOrderDetailModal
-          workOrder={wo}
-          farmIsOffshore={opts.farmIsOffshore ?? false}
-          lang={opts.lang ?? 'zh'}
-          {...handlers}
-        />
-      </UserProvider>
-    </ThemeProvider>,
+  const modal = (
+    <UserProvider>
+      <WorkOrderDetailModal
+        workOrder={wo}
+        farmIsOffshore={opts.farmIsOffshore ?? false}
+        lang={opts.lang ?? 'zh'}
+        {...handlers}
+      />
+    </UserProvider>
   );
+  render(<ThemeProvider>{opts.withAuth ? <AuthProvider>{modal}</AuthProvider> : modal}</ThemeProvider>);
   return handlers;
+}
+
+/** 模擬身分 Bob（組長）的 id。 */
+const BOB_ID = '00000000-0000-0000-0000-0000000000a2';
+
+/** 在派工對話框選人。 */
+function pickAssignee(id: string) {
+  fireEvent.change(screen.getByLabelText('派工對象'), { target: { value: id } });
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
 }
 
 /**
@@ -163,13 +180,14 @@ const formSubmit = (cancelName: string, submitName: string) =>
 
 beforeEach(() => {
   // 清 localStorage 讓 UserProvider 一律 fallback 到 DEFAULT_USER（Alice Chen），
-  // dispatch form 的 assignee fallback 斷言才穩定。
+  // dispatch form 的「目前身份」斷言才穩定；也清掉登入的 token / actor。
   window.localStorage.clear();
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 // ─── 殼層 / 靜態展示 ─────────────────────────────────────────────────────────
@@ -253,9 +271,11 @@ describe('WorkOrderDetailModal — 殼層與靜態展示', () => {
     expect(screen.getByText('異音復發')).toBeInTheDocument();
   });
 
-  it('awaiting_signoff → 顯示待簽核提示卡', () => {
+  it('awaiting_signoff → 顯示待簽核提示卡（指向本頁的「簽核」分頁，不是開發期的備註）', () => {
     renderModal({ workOrder: makeWO({ status: 'awaiting_signoff' }) });
-    expect(screen.getByText(/等待簽核中/)).toBeInTheDocument();
+    expect(screen.getByText('⏳ 等待簽核中。到本頁上方的「簽核」分頁通過或駁回。')).toBeInTheDocument();
+    // WMOM-20261210-05：以前寫「請至 /admin/workflow/approval 處理（WMOM-20 上線）」
+    expect(screen.queryByText(/admin\/workflow|WMOM-20/)).not.toBeInTheDocument();
   });
 
   it('lang=en → dialog aria-label / 狀態 pill / action 按鈕英文', () => {
@@ -331,48 +351,119 @@ describe('WorkOrderDetailModal — status 驅動的 action 按鈕可見性', () 
 // ─── transition forms：dispatch ─────────────────────────────────────────────
 
 describe('WorkOrderDetailModal — dispatch form', () => {
-  it('點派工 → 開 form 顯示目前身份；空 assignee → fallback currentUser.id', async () => {
+  // WMOM-20261210-05：派工改成選人（以前要填技師的 UUID，留空就指派給目前的模擬身分）。
+  // 沒有登入（只包 UserProvider）＝清單是模擬身分裡做現場工作的人：Alice（員工）、Bob（組長）、Owner。
+  it('點派工 → 顯示目前身份（模擬登入）；還沒選人不能確認；選 Alice → 帶 Alice 的 id', async () => {
     const onDispatch = resolveWith(makeWO(), { status: 'dispatched' });
     renderModal({ workOrder: makeWO({ status: 'draft', assignee_id: null }), onDispatch });
     fireEvent.click(footerBtn('派工'));
-    expect(screen.getByText(/目前身份/)).toBeInTheDocument();
+    expect(screen.getByText(/目前身份：Alice Chen（模擬登入）/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '確認派工' })).toBeDisabled();
+    pickAssignee(DEFAULT_USER.id);
     fireEvent.click(screen.getByRole('button', { name: '確認派工' }));
     await waitFor(() => expect(onDispatch).toHaveBeenCalledWith('wo-1', DEFAULT_USER.id));
   });
 
-  it('已有 assignee 且 input 留空 → 用既有 assignee_id', async () => {
+  it('清單是做現場工作的人（員工、組長）；沒有 UUID 輸入框', () => {
+    renderModal({ workOrder: makeWO({ status: 'draft', assignee_id: null }) });
+    fireEvent.click(footerBtn('派工'));
+    const options = within(screen.getByLabelText('派工對象')).getAllByRole('option');
+    expect(options.map(o => o.textContent)).toEqual([
+      '請選擇派工對象…',
+      'Alice Chen（員工）',
+      'Bob Lin（組長）',
+      'Owner (dev)（員工）',
+    ]);
+    expect(screen.queryByText(/UUID/)).not.toBeInTheDocument();
+  });
+
+  it('已有 assignee（不在清單裡）→ 預設選原本的人、標「目前指派」，直接確認帶原本的 id', async () => {
     const onDispatch = resolveWith(makeWO(), { status: 'dispatched' });
     renderModal({
       workOrder: makeWO({ status: 'draft', assignee_id: 'tech-existing' }),
       onDispatch,
     });
     fireEvent.click(footerBtn('派工'));
+    const select = screen.getByLabelText('派工對象') as HTMLSelectElement;
+    expect(select.value).toBe('tech-existing');
+    expect(select.selectedOptions[0].textContent).toBe('其他人（tech-exi…）（目前指派）');
+    // 已經指派過的不列「請選擇」
+    expect(within(select).queryByText('請選擇派工對象…')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '確認派工' }));
     await waitFor(() => expect(onDispatch).toHaveBeenCalledWith('wo-1', 'tech-existing'));
   });
 
-  it('輸入 assignee → 帶 trim 後的值', async () => {
-    const onDispatch = resolveWith(makeWO(), { status: 'dispatched' });
-    renderModal({ workOrder: makeWO({ status: 'draft' }), onDispatch });
+  it('模擬維修班指派過的工單 → 寫「模擬維修班」', () => {
+    renderModal({
+      workOrder: makeWO({ status: 'draft', assignee_id: '00000000-0000-4000-8000-00000000c0e2' }),
+    });
     fireEvent.click(footerBtn('派工'));
-    const input = screen.getByLabelText(/派工對象 UUID/);
-    fireEvent.change(input, { target: { value: '  tech-99  ' } });
-    fireEvent.click(screen.getByRole('button', { name: '確認派工' }));
-    await waitFor(() => expect(onDispatch).toHaveBeenCalledWith('wo-1', 'tech-99'));
+    const select = screen.getByLabelText('派工對象') as HTMLSelectElement;
+    expect(select.selectedOptions[0].textContent).toBe('模擬維修班（目前指派）');
   });
 
-  it('assignee 只輸入空白 → trim 後視為空 → fallback currentUser.id', async () => {
+  it('改選另一個人 → 帶那個人的 id', async () => {
     const onDispatch = resolveWith(makeWO(), { status: 'dispatched' });
-    renderModal({ workOrder: makeWO({ status: 'draft', assignee_id: null }), onDispatch });
+    renderModal({ workOrder: makeWO({ status: 'draft', assignee_id: DEFAULT_USER.id }), onDispatch });
     fireEvent.click(footerBtn('派工'));
-    fireEvent.change(screen.getByLabelText(/派工對象 UUID/), { target: { value: '   ' } });
+    expect((screen.getByLabelText('派工對象') as HTMLSelectElement).value).toBe(DEFAULT_USER.id);
+    pickAssignee(BOB_ID);
     fireEvent.click(screen.getByRole('button', { name: '確認派工' }));
-    await waitFor(() => expect(onDispatch).toHaveBeenCalledWith('wo-1', DEFAULT_USER.id));
+    await waitFor(() => expect(onDispatch).toHaveBeenCalledWith('wo-1', BOB_ID));
+  });
+
+  it('登入的帳號 → 目前身份不寫「模擬登入」，清單來自後端的帳號', async () => {
+    window.localStorage.setItem('wmom_auth_token', 'test-token');
+    window.localStorage.setItem(
+      'wmom_auth_actor',
+      JSON.stringify({ id: 'acc-lead', name: '王組長', role: 'leader' }),
+    );
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/api/auth/mode')) return jsonResponse({ login_required: true });
+      if (url.endsWith('/api/auth/assignees')) {
+        return jsonResponse([{ id: 'acc-tech', name: '陳技師', role: 'employee' }]);
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const onDispatch = resolveWith(makeWO(), { status: 'dispatched' });
+    renderModal({ workOrder: makeWO({ status: 'draft', assignee_id: null }), onDispatch, withAuth: true });
+    fireEvent.click(footerBtn('派工'));
+    expect(screen.getByText('目前身份：王組長')).toBeInTheDocument();
+    expect(screen.queryByText(/模擬登入/)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('option', { name: '陳技師（員工）' })).toBeInTheDocument());
+    // 沒有模擬身分
+    expect(screen.queryByRole('option', { name: /Alice/ })).not.toBeInTheDocument();
+    pickAssignee('acc-tech');
+    fireEvent.click(screen.getByRole('button', { name: '確認派工' }));
+    await waitFor(() => expect(onDispatch).toHaveBeenCalledWith('wo-1', 'acc-tech'));
+    const assigneeCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/api/auth/assignees'));
+    expect(assigneeCall).toBeDefined();
+  });
+
+  it('讀不到可以派工的人 → 寫原因，不能確認', async () => {
+    window.localStorage.setItem('wmom_auth_token', 'test-token');
+    window.localStorage.setItem(
+      'wmom_auth_actor',
+      JSON.stringify({ id: 'acc-t', name: '林總務', role: 'treasury' }),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/api/auth/mode')) return jsonResponse({ login_required: true });
+        return jsonResponse({ detail: '角色 treasury 無此操作權限' }, 403);
+      }),
+    );
+    renderModal({ workOrder: makeWO({ status: 'draft', assignee_id: null }), withAuth: true });
+    fireEvent.click(footerBtn('派工'));
+    expect(await screen.findByText('讀不到可以派工的人：角色 treasury 無此操作權限')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '確認派工' })).toBeDisabled();
   });
 
   it('dispatch 成功 → 本地狀態更新為已派工（Dispatch 消失、Start work 出現）', async () => {
     renderModal({ workOrder: makeWO({ status: 'draft' }) });
     fireEvent.click(footerBtn('派工'));
+    pickAssignee(DEFAULT_USER.id);
     fireEvent.click(screen.getByRole('button', { name: '確認派工' }));
     await waitFor(() => expect(screen.getByText('已派工')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: '派工' })).not.toBeInTheDocument();
@@ -383,6 +474,7 @@ describe('WorkOrderDetailModal — dispatch form', () => {
     const onDispatch = vi.fn().mockRejectedValue(new Error('派工後端拒絕'));
     renderModal({ workOrder: makeWO({ status: 'draft' }), onDispatch });
     fireEvent.click(footerBtn('派工'));
+    pickAssignee(DEFAULT_USER.id);
     fireEvent.click(screen.getByRole('button', { name: '確認派工' }));
     await waitFor(() => expect(screen.getByText('⚠ 派工後端拒絕')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: '確認派工' })).toBeInTheDocument();
@@ -392,6 +484,7 @@ describe('WorkOrderDetailModal — dispatch form', () => {
     const onDispatch = vi.fn().mockRejectedValue(new Error('派工後端拒絕'));
     renderModal({ workOrder: makeWO({ status: 'draft' }), onDispatch });
     fireEvent.click(footerBtn('派工'));
+    pickAssignee(DEFAULT_USER.id);
     fireEvent.click(screen.getByRole('button', { name: '確認派工' }));
     await waitFor(() => expect(screen.getByText('⚠ 派工後端拒絕')).toBeInTheDocument());
     // form 內取消 → resetForms() 內 setError(null) 應清掉錯誤卡並收 form
@@ -407,6 +500,7 @@ describe('WorkOrderDetailModal — dispatch form', () => {
     );
     renderModal({ workOrder: makeWO({ status: 'draft' }), onDispatch });
     fireEvent.click(footerBtn('派工'));
+    pickAssignee(DEFAULT_USER.id);
     fireEvent.click(screen.getByRole('button', { name: '確認派工' }));
     const submitting = await screen.findByText('派工中…');
     expect(submitting.closest('button')).toBeDisabled();

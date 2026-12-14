@@ -3,7 +3,9 @@
 直接操作帳號資料庫（不必登入）：建帳號、列出、重設密碼、停用 / 恢復。和 admin 端點
 ``POST /api/auth/users`` 用同一個資料庫；系統沒有改密碼的畫面與端點，忘記密碼就用這支重設。
 請在伺服器那台機器、用與伺服器相同的 ``WMOM_AUTH_DB_URL`` 執行（環境變數沒設時讀專案根目錄的
-``.env``，和 ``run.py`` 一樣）。伺服器不必重啟：改了馬上生效（已經登入的人手上的登入憑證到期前仍有效）。
+``.env``，和 ``run.py`` 一樣）。伺服器不必重啟：改了馬上生效。停用與重設密碼會讓這個帳號已經登入的地方
+全部要重新登入（帳號的登入版本加一，之前發出的 token 失效；即時資料的連線 15 秒內斷開，WMOM-20261210-04）；
+恢復帳號不會讓停用前的 token 又能用。
 
 範例：
   # 建帳號（會問兩次密碼；角色 employee / leader / supervisor / treasury / admin）
@@ -24,7 +26,6 @@ import argparse
 import getpass
 import os
 import sys
-from dataclasses import replace
 from pathlib import Path
 from typing import List, Optional
 from uuid import uuid4
@@ -130,12 +131,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         except ValueError as exc:
             print(f"錯誤：{exc}", file=sys.stderr)
             return 2
-        store.add(replace(existing, password_hash=hash_password(password)))
-        print(f"已重設 {username} 的密碼。")
+        # 登入版本在資料庫裡加一（伺服器那邊同時改也不會少加），之前發出的 token 全部失效
+        store.update_account(username, password_hash=hash_password(password), end_sessions=True)
+        print(f"已重設 {username} 的密碼；這個帳號已經登入的地方要用新密碼重新登入。")
         return 0
-    active = args.command == "activate"
-    store.add(replace(existing, is_active=active))
-    print(f"已{'恢復' if active else '停用'}帳號 {username}。")
+    if args.command == "activate":
+        # 恢復也加一：停用前發出、還沒到期的 token 不會因為恢復又能用（包括這個欄位之前就停用的帳號）
+        store.update_account(username, is_active=True, end_sessions=True)
+        print(f"已恢復帳號 {username}；要重新登入。")
+        return 0
+    store.update_account(username, is_active=False, end_sessions=True)
+    print(f"已停用帳號 {username}；已經登入的地方馬上失效。")
     return 0
 
 

@@ -34,6 +34,11 @@ interface LoginResult {
   actor: AuthActor;
 }
 
+/** `GET /api/auth/mode`：這台伺服器要不要登入（WMOM-20261210-05）。 */
+export interface AuthMode {
+  login_required: boolean;
+}
+
 // ─── token 變更通知（WMOM-20261210-02）──────────────────────────────────────
 //
 // 即時資料的 WebSocket 只在連上時送一次 token，之後換了登入（登出、換人登入、
@@ -146,16 +151,19 @@ export function handleUnauthorized(): void {
  * 讓 caller 既有的 `resp.ok` 錯誤處理照舊運作（不吞錯）。
  */
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const sentToken = getAuthToken();
   const merged: RequestInit = {
     ...init,
     headers: {
       ...(init.headers as Record<string, string> | undefined),
-      ...authHeaders(),
+      ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}),
     },
   };
   const resp = await fetch(input, merged);
-  if (resp.status === 401) {
-    // token 失效 / cutover 後未登入 → 清 token 並通知 handler（導回登入）。
+  // token 失效 / cutover 後未登入 → 清 token 並通知 handler（導回登入）。只在送出時的 token 還是目前的
+  // 才算：請求在路上時已經換了登入（重新登入、別的分頁登入），舊 token 的 401 不該清掉新的 token、
+  // 把剛登入的人導回登入頁（2026-12-13 程式審查）
+  if (resp.status === 401 && getAuthToken() === sentToken) {
     handleUnauthorized();
   }
   return resp;
@@ -202,5 +210,35 @@ export const authApi = {
       throw new Error(`身分查詢失敗（HTTP ${resp.status}）`);
     }
     return (await resp.json()) as AuthActor;
+  },
+
+  /**
+   * 這台伺服器要不要登入（WMOM-20261210-05）。開網頁時先問：要登入就先只顯示登入頁，登入之前不送其他 API。
+   *
+   * 刻意走原生 `fetch`、不帶 token：這個端點不用登入；手上的舊 token 過期了也不該在這裡觸發「登入失效」。
+   */
+  async mode(): Promise<AuthMode> {
+    const resp = await fetch(`${API_BASE}/api/auth/mode`);
+    if (!resp.ok) {
+      throw new Error(`登入模式查詢失敗（HTTP ${resp.status}）`);
+    }
+    const data = (await resp.json()) as Partial<AuthMode>;
+    if (typeof data.login_required !== 'boolean') {
+      throw new Error('登入模式查詢失敗（回應格式不對）');
+    }
+    return { login_required: data.login_required };
+  },
+
+  /**
+   * 建立工單與派工時可以選的人：啟用中的員工與組長帳號（id、名字、角色，WMOM-20261210-05）。
+   * 員工、組長、主管、管理員可以查（和建立工單一樣），其他角色 throw（帶後端的訊息）。
+   */
+  async assignees(): Promise<AuthActor[]> {
+    const resp = await authFetch(`${API_BASE}/api/auth/assignees`);
+    if (!resp.ok) {
+      const detail = await _readDetail(resp);
+      throw new Error(detail ?? `派工對象查詢失敗（HTTP ${resp.status}）`);
+    }
+    return (await resp.json()) as AuthActor[];
   },
 };

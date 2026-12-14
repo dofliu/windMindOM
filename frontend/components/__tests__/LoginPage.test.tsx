@@ -62,11 +62,20 @@ describe('LoginPage', () => {
     expect(screen.getByText('連線階段已過期')).toBeInTheDocument();
   });
 
-  it('有 onClose → 顯示「稍後再說」並可點', () => {
+  it('有 onClose（伺服器不要求登入）→ 顯示「稍後再說」並可點、顯示說明', () => {
     const onClose = vi.fn();
     renderLogin({ onClose });
+    expect(screen.getByText(/這台伺服器不要求登入/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '稍後再說' }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('沒有 onClose（伺服器要求登入）→ 沒有「稍後再說」、不說不用登入，標題是登入不是過期', () => {
+    renderLogin();
+    expect(screen.queryByRole('button', { name: '稍後再說' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/不要求登入|過渡期/)).not.toBeInTheDocument();
+    expect(screen.getByText('登入 windMindOM')).toBeInTheDocument();
+    expect(screen.queryByText('連線階段已過期')).not.toBeInTheDocument();
   });
 
   it('英文 lang → 顯示英文欄位', () => {

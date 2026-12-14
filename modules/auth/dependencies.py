@@ -20,6 +20,7 @@ from fastapi import Depends, HTTPException, Request, status
 
 from shared.dev_mode import is_dev_mode_enabled
 
+from .accounts import AccountError, AccountUnavailable, check_token_payload
 from .roles import Role
 from .tokens import TokenError, decode_access_token
 
@@ -65,24 +66,52 @@ def _extract_bearer_token(request: Request) -> str | None:
     return None
 
 
+def _verified_payload(token: str) -> dict[str, object]:
+    """驗 token：簽章、到期時間，再查帳號還能不能用（WMOM-20261210-04，``accounts.check_token_payload``）。
+
+    Args:
+        token: Bearer token。
+
+    Returns:
+        token 的內容。
+
+    Raises:
+        HTTPException: 401（token 無效、過期，或帳號不存在 / 停用 / 角色改了 / 登入版本對不上）；
+            503（帳號資料庫讀不到——不是 token 的問題，不叫人重新登入）。
+    """
+    try:
+        payload = decode_access_token(token)
+    except TokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"invalid token: {exc}",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+    try:
+        check_token_payload(payload)
+    except AccountError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(exc),
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+    except AccountUnavailable as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    return payload
+
+
 def get_current_actor(request: Request) -> Actor:
     """解析請求的身分。
 
-    有效 token → token 的主體；無 / 無效 token → dev_mode fallback 或 401。
+    有效 token → token 的主體；無 / 無效 token → dev_mode fallback 或 401。token 的帳號停用、角色改了或
+    重設過密碼也是 401（:func:`_verified_payload`）。
 
     Raises:
-        HTTPException: 401（非 dev_mode 且無有效 token）。
+        HTTPException: 401（非 dev_mode 且無有效 token）；503（帳號資料庫讀不到）。
     """
     token = _extract_bearer_token(request)
     if token is not None:
-        try:
-            payload = decode_access_token(token)
-        except TokenError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"invalid token: {exc}",
-                headers={"WWW-Authenticate": "Bearer"},
-            ) from exc
+        payload = _verified_payload(token)
         try:
             role = Role(payload["role"])
         except (KeyError, ValueError) as exc:
@@ -147,19 +176,12 @@ def resolve_actor_id(request: Request, body_actor_id: str | None) -> str:
         有效的 actor_id 字串（交給 domain / repository）。
 
     Raises:
-        HTTPException: 401（token 無效，或 enforce 下無 token）；400（過渡期連 body actor_id 都缺）。
+        HTTPException: 401（token 無效、帳號不能用了，或 enforce 下無 token）；400（過渡期連 body actor_id
+            都缺）；503（帳號資料庫讀不到）。
     """
     token = _extract_bearer_token(request)
     if token is not None:
-        try:
-            payload = decode_access_token(token)
-        except TokenError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"invalid token: {exc}",
-                headers={"WWW-Authenticate": "Bearer"},
-            ) from exc
-        return str(payload["sub"])
+        return str(_verified_payload(token)["sub"])
 
     if is_auth_enforced():
         raise HTTPException(
@@ -190,15 +212,7 @@ def resolve_actor_id_optional(request: Request, body_actor_id: str | None) -> st
     """
     token = _extract_bearer_token(request)
     if token is not None:
-        try:
-            payload = decode_access_token(token)
-        except TokenError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"invalid token: {exc}",
-                headers={"WWW-Authenticate": "Bearer"},
-            ) from exc
-        return str(payload["sub"])
+        return str(_verified_payload(token)["sub"])
     if is_auth_enforced():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

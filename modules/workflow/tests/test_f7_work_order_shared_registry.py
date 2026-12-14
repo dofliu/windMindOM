@@ -22,10 +22,13 @@ from modules.workflow.routers import work_order_router
 
 
 class _FakeFarmRegistry:
-    """Mock — 只 stub get_farm_db_path。"""
+    """Mock — 照真的 ``FarmRegistry``：``get_farm`` 只認登錄過的（WMOM-20261210-03 起先查登錄）。"""
 
     def __init__(self) -> None:
         self._paths: dict[str, str] = {"changhua": "/tmp/wo_test_changhua.db"}
+
+    def get_farm(self, farm_id: str) -> object | None:
+        return object() if farm_id in self._paths else None
 
     def get_farm_db_path(self, farm_id: str) -> str | None:
         return self._paths.get(farm_id)

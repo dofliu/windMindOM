@@ -12,9 +12,10 @@ from modules.auth.dependencies import require_authenticated, require_role
 from modules.auth.roles import Role
 from server import batch_state
 from server.batch_state import reject_during_batch
+from server.input_checks import InputError, check_bulk_duration_and_step
 from server.models import FaultInjectionRequest, FaultClearRequest, GearToothDefectRequest
 from simulator.bulk_events import BulkEvent
-from simulator.physics.fault_engine import TEST_PLANS, TestPlanStep
+from simulator.physics.fault_engine import FAULT_SCENARIOS, TEST_PLANS, TestPlanStep
 from simulator.time_utils import iso_utc
 
 router = APIRouter(prefix="/api/faults", tags=["faults"])
@@ -58,10 +59,15 @@ async def list_scenarios():
     dependencies=[Depends(reject_during_batch), Depends(require_role(Role.SUPERVISOR))],
 )
 async def inject_fault(req: FaultInjectionRequest):
-    """Inject a fault into a specific turbine."""
+    """Inject a fault into a specific turbine.
+
+    嚴重度 0–1、成長速度每秒 0–1（範圍外 422）；不存在的機組 404（WMOM-20261210-06：以前回 200）。
+    """
     b = get_broker()
     if not b.simulator:
         raise HTTPException(400, "Simulator not running")
+    if req.turbineId not in b.simulator.turbines:
+        raise HTTPException(404, f"Turbine {req.turbineId} not found")
 
     ok = b.simulator.fault_engine.inject(
         scenario_id=req.scenarioId,
@@ -109,10 +115,17 @@ async def get_active_faults():
     dependencies=[Depends(reject_during_batch), Depends(require_role(Role.SUPERVISOR))],
 )
 async def clear_faults(req: FaultClearRequest):
-    """Clear faults. Omit both fields to clear all."""
+    """Clear faults. Omit both fields to clear all.
+
+    不存在的機組、不認得的故障情境 404（WMOM-20261210-06：以前回 200、什麼都沒做）。
+    """
     b = get_broker()
     if not b.simulator:
         raise HTTPException(400, "Simulator not running")
+    if req.turbineId is not None and req.turbineId not in b.simulator.turbines:
+        raise HTTPException(404, f"Turbine {req.turbineId} not found")
+    if req.scenarioId is not None and req.scenarioId not in FAULT_SCENARIOS:
+        raise HTTPException(404, f"Unknown scenario: {req.scenarioId}")
 
     b.simulator.fault_engine.clear(
         turbine_id=req.turbineId,
@@ -228,21 +241,29 @@ async def run_test_plan(plan_id: str, body: dict = {}):
 
 
 def _run_test_plan(plan_id: str, body: dict) -> dict:
-    """``run_test_plan`` 在背景執行緒的本體（佔住唯一的批次位子）。"""
+    """``run_test_plan`` 在背景執行緒的本體（佔住唯一的批次位子）。
+
+    計畫與步長在佔位子之前檢查：以前 ``time_step=0`` 在停了即時模擬、清掉全場的故障之後才除以零回 500
+    （WMOM-20261210-06 的審查找到；和 ``config.generate_bulk`` 同一套檢查）。
+    """
+    plan = TEST_PLANS.get(plan_id)
+    if not plan:
+        raise HTTPException(404, f"Unknown test plan: {plan_id}. Available: {list(TEST_PLANS.keys())}")
+    try:
+        _, time_step = check_bulk_duration_and_step(
+            {"duration_hours": plan["duration_hours"], "time_step": body.get("time_step", 10.0)})
+    except InputError as exc:
+        raise HTTPException(400, str(exc)) from exc
     with batch_state.batch_slot("執行測試計畫"):
-        return _run_test_plan_in_slot(plan_id, body)
+        return _run_test_plan_in_slot(plan_id, plan, time_step)
 
 
-def _run_test_plan_in_slot(plan_id: str, body: dict) -> dict:
+def _run_test_plan_in_slot(plan_id: str, plan: dict, time_step: float) -> dict:
+    """``_run_test_plan`` 佔到批次位子後的本體（計畫與步長已檢查過）。"""
     b = get_broker()
     if not b.simulator:
         raise HTTPException(400, "Simulator not running")
 
-    plan = TEST_PLANS.get(plan_id)
-    if not plan:
-        raise HTTPException(404, f"Unknown test plan: {plan_id}. Available: {list(TEST_PLANS.keys())}")
-
-    time_step = body.get("time_step", 10.0)
     duration = plan["duration_hours"]
     steps = sorted(plan["steps"], key=lambda s: s.offset_seconds)
 

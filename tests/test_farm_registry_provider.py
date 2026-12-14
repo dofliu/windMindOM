@@ -21,16 +21,23 @@ from shared import farm_registry_provider
 
 
 class _FakeFarmRegistry:
-    """Mock — 只 stub get_farm_db_path。"""
+    """Mock — 照真的 ``FarmRegistry``：``get_farm`` 只認登錄過的，``get_farm_db_path`` 對任何 ID 都組得出路徑。
+
+    WMOM-20261210-03：以前的 mock 對未知的 ID 回 None，真的 ``FarmRegistry`` 從不回 None——測試過了，
+    生產環境不存在的風場卻一路走到開 SQLite 檔才 500。
+    """
 
     init_calls: int = 0
 
     def __init__(self) -> None:
         type(self).init_calls += 1
-        self._paths: dict[str, str] = {"changhua": "/tmp/changhua.db"}
+        self._farms: set[str] = {"changhua"}
 
-    def get_farm_db_path(self, farm_id: str) -> str | None:
-        return self._paths.get(farm_id)
+    def get_farm(self, farm_id: str) -> object | None:
+        return object() if farm_id in self._farms else None
+
+    def get_farm_db_path(self, farm_id: str) -> str:
+        return f"/tmp/{farm_id}.db"
 
 
 @pytest.fixture(autouse=True)

@@ -182,6 +182,38 @@ describe('authFetch', () => {
     expect(handler).toHaveBeenCalledOnce();
   });
 
+  it('請求在路上時換了登入：舊 token 的 401 不清掉新的 token、不觸發 handler（2026-12-13 程式審查）', async () => {
+    setAuthToken('old-token');
+    const handler = vi.fn();
+    onUnauthorized(handler);
+    fetchMock.mockImplementation(async () => {
+      setAuthToken('new-token'); // 回應回來之前重新登入了（或別的分頁登入）
+      return mockResp(401);
+    });
+
+    const resp = await authFetch('http://x/api/y');
+
+    expect(resp.status).toBe(401);
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer old-token');
+    expect(getAuthToken()).toBe('new-token');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('沒帶 token 送出、回來之前登入了：401 也不算登入失效', async () => {
+    const handler = vi.fn();
+    onUnauthorized(handler);
+    fetchMock.mockImplementation(async () => {
+      setAuthToken('fresh-token');
+      return mockResp(401);
+    });
+
+    await authFetch('http://x/api/y');
+
+    expect(getAuthToken()).toBe('fresh-token');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it('handleUnauthorized（WebSocket 的 4401 也用）→ 清 token + 觸發 handler', () => {
     setAuthToken('expired');
     const handler = vi.fn();

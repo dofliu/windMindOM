@@ -48,6 +48,7 @@ Open in browser: `http://localhost:8100/docs` (Swagger UI)
 | CORS | Open (`*`) |
 | Authentication | None in development; with `WMOM_AUTH_ENFORCE=true` every endpoint needs a login token (`Authorization: Bearer <JWT>` from `POST /api/auth/login`), the WebSocket included — see below. External systems use `/api/ext/v1` with an API key |
 | WebSocket | `ws://<server-ip>:8100/ws/realtime` |
+| Modbus TCP | `<server-ip>:5020` (`MODBUS_PORT`), live simulation only; addresses counted from 0 — see [Modbus TCP](#modbus-tcp-live-simulation) |
 
 ---
 
@@ -137,6 +138,21 @@ WCNV_FreqWattDerate # Frequency-watt derate factor
 
 > **給外部系統用的唯讀 API 不在本檔**：`/api/ext/v1`（API 金鑰、只給可觀測資料與警報）見 [`docs/integration/external_api_v1.md`](integration/external_api_v1.md)。本檔以下的端點是操作端（登入的人員）用的，其中有些會回傳故障注入資訊，不要開給外部系統。
 
+### Login and accounts
+
+| Endpoint | Who | What |
+|----------|-----|------|
+| `GET /api/auth/mode` | anyone, no login | `{"login_required": true}` when the server runs with `WMOM_AUTH_ENFORCE=true`. The web front end asks this first and, when login is required, shows only the login page until someone signs in (no other request before login). |
+| `POST /api/auth/login` | anyone | `{"username", "password"}` → `{"access_token", "token_type": "bearer", "actor": {"id", "name", "role"}}`; 401 on a wrong password or an inactive account. |
+| `GET /api/auth/me` | logged in | The account behind the token (`id`, `name`, `role`). |
+| `GET /api/auth/assignees` | employee, leader, supervisor, admin (the same as creating a work order); open without `WMOM_AUTH_ENFORCE` | The people a work order can be assigned to: active employee and leader accounts, `[{"id", "name", "role"}]`, employees first, by name. No login names. |
+| `GET` / `POST /api/auth/users`, `/api/auth/api-keys` | admin | Accounts and external API keys (also `tools/manage_users.py`, `tools/external_api_keys.py`). |
+
+When login is required, the work-order writes use the token's account as the actor (`actor_id` in a request body is
+ignored), and the web front end shows the logged-in account as the current user; the mock identities of the
+development switcher are only used when nobody is logged in on a server that does not require login. The same person
+cannot sign two consecutive levels of one approval chain (409, "同一個人不能連簽兩階（職責分離）…").
+
 ### Realtime Data
 
 #### GET `/api/turbines`
@@ -183,7 +199,10 @@ All turbines in a single response (same data as `/api/turbines` but in `{count, 
 
 #### GET `/api/turbines/{turbine_id}/history`
 
-Query stored history from SQLite.
+Query stored history from SQLite. Only the live farm's readings and events: scenario sessions are left out
+(WMOM-20261210-08) — read a scenario through `GET /api/scenarios/{id}/turbines/{turbine_id}/history`.
+A turbine the farm does not have → 404 (WMOM-20261210-06): one that is neither in the running source nor in the
+stored readings. A turbine removed by lowering the turbine count keeps its history.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -226,7 +245,7 @@ Farm-level downsampled trend: total power (MW) and average wind speed per time b
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `range` | string | `5m` | `5m`, `1h`, `6h`, `12h`, `1d`, `7d`（不認得的當成 `5m`） |
+| `range` | string | `5m` | `5m`, `1h`, `6h`, `12h`, `1d`, `7d`（其他值回 422，WMOM-20261210-06；以前當成 `5m`） |
 | `points` | int | 150 | Downsample target (10-500) |
 
 - `5m` / `1h`：即時模擬在跑時取記憶體裡的緩衝。
@@ -242,7 +261,8 @@ Farm-level downsampled trend: total power (MW) and average wind speed per time b
 
 #### GET `/api/export/history`
 
-Server-side export with format selection.
+Server-side export with format selection. Like `/api/turbines/{turbine_id}/history`, only the live farm's readings
+(no scenario sessions, WMOM-20261210-08), and a turbine the farm does not have → 404 (WMOM-20261210-06).
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -293,6 +313,13 @@ closes with code 4401; a connection whose token expires is closed the same way. 
 server writes WebSocket URLs, query string included, to its log, so `?token=` is ignored. `activeFaults` (the
 injected fault scenario — the answer) is only filled in for supervisors and admins; other roles get `null`. Without
 `WMOM_AUTH_ENFORCE` no token is needed and everything is sent, as before.
+
+**Accounts (WMOM-20261210-04).** A token is only good while its account is: deactivating the account, resetting its
+password (`tools/manage_users.py deactivate` / `set-password`) or changing its role ends every login made before —
+REST answers 401 at the next request, and an open `/ws/realtime` connection is re-checked every 15 seconds and closed
+with 4401. Reactivating an account does not bring old tokens back. If the server cannot read the account database
+it answers 503 (REST) or closes with 1011 at connect (reconnect later; this is not a login problem); a check that fails
+on an open connection leaves it open until the next one.
 
 ```python
 import websocket
@@ -376,6 +403,39 @@ for the Z72, 690 V for the other presets. `GET /api/config/grid` reports them as
 `nominal_voltage_v`. Profiles and farm events are relative to the nominal values; a manual override
 (`frequencyHz` / `voltageV`) is absolute, so give it in that farm's units.
 
+> **Input checks (WMOM-20261210-06).** The settings endpoints check their input, and nothing changes when a check
+> fails (the live simulation keeps running, no batch starts, wind / grid / time scale / turbine spec stay as they were).
+> - Pydantic bodies → 422: `POST /api/config/simulation` (`turbineCount` 1–100, `baseWindSpeed` 0–50 m/s,
+>   `turbulenceIntensity` 0–0.5, `timeStep` (0, 60]); `POST /api/config/wind` (`windSpeed` 0–50, `windDirection`
+>   0–360, `ambientTemp` −50–60, `turbulence` 0–0.5, `profile` one of the names above); `POST /api/config/grid`
+>   (`profile` one of the names above; a manual `frequencyHz` within ±20 % of the nominal frequency and `voltageV`
+>   from 0 to twice the nominal voltage — the nominal values follow the turbine type); `POST /api/faults/inject`
+>   (`severityRate` and `initialSeverity` 0–1). Numbers must be finite: Python's JSON parser accepts `NaN` /
+>   `Infinity`, and the 422 reports them in `detail[].input` as the strings `"NaN"` / `"Infinity"` / `"-Infinity"`
+>   (FastAPI's default 422 could not be encoded and became a 500).
+> - dict bodies → 400: `POST /api/config/simulation/generate-bulk` (`duration_hours` > 0 and ≤ 8760, `time_step`
+>   1–3600 s, at most 3,153,600 steps — a year at 10 s); `POST /api/config/simulation/time-scale` (`time_scale`
+>   required, 1–86400; `{}` used to reset it to 1); `POST /api/config/turbine-spec` (field names and types follow
+>   `TurbineSpec`, physical bounds where a field has them — e.g. `rated_power_kw` > 0, `cp_max` below the Betz
+>   limit, `generator_poles` an integer ≥ 2 — and after merging cut-in < rated < cut-out; `null` leaves a field
+>   unchanged; `true` / `false` are not numbers); `POST /api/farms` (`turbine_count` an integer 1–100,
+>   `turbine_spec` the same checks — the spec is stored whole, so `null` only for optional fields such as
+>   `curtailment_kw`) and `PATCH /api/farms/{farm_id}` (`turbine_spec`). Every numeric `TurbineSpec` field
+>   has bounds: time constants and averaging windows > 0 and ≤ 86400 s, delays 0–86400 s, rates and currents
+>   > 0, the rotor-speed / wind-speed thresholds of the PLC checks ≥ 0, any other field within ±1e6 — every
+>   value these checks accept runs in the simulator. `POST /api/faults/test-plans/{plan_id}/run`: an unknown
+>   plan → 404 and a bad `time_step` → 400, both before the batch slot is taken. An integer too large for a
+>   float (e.g. `10**400`) is not a number: 400 on dict bodies, 422 on validated ones (it used to be a 500).
+> - New farm IDs (`farm_id` of `POST /api/farms`, `new_farm_id` of `POST /api/farms/{farm_id}/clone`; when
+>   omitted, derived from the name): 1–64 word characters (letters in any script, digits, `_`, `-`); a Windows
+>   device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`…, `LPT1`…, any case) → 400; an ID that differs from an
+>   existing farm's only in case (`Alpha` vs `alpha`) → 409, since Windows and macOS file systems would put
+>   both farms in the same folder.
+> - Unknown turbine → 404: `/api/turbines/{id}/history`, `/api/export/history`, `/api/faults/inject`,
+>   `/api/faults/clear` (which also returns 404 for an unknown `scenarioId`).
+> - `GET /api/turbines/farm-trend` with a `range` other than `5m` / `1h` / `6h` / `12h` / `1d` / `7d` → 422.
+> - The 100-turbine limit applies to requests only: a farm created earlier with more turbines still starts.
+
 > **Timestamps are UTC (WMOM-20261021-03-c).** Stored and returned timestamp strings are
 > `YYYY-MM-DDTHH:MM:SS.ffffff+00:00`; Pydantic `datetime` fields (e.g. `TurbineReading.timestamp`)
 > serialize as `...Z`. Query parameters such as `start` / `end` accept any ISO 8601 string — `Z` or
@@ -389,7 +449,10 @@ for the Z72, 690 V for the other presets. `GET /api/config/grid` reports them as
 > starts. `POST /api/farms/{farm_id}/clone` keeps the source farm's zone. Live and scenario sessions
 > record the zone they ran with in `config.site_timezone`. (`POST /api/farms/{farm_id}/datasets/generate`
 > was removed in WMOM-20261021-05: it never produced data. Use a named scenario — `generate-bulk` with
-> `name` — and export it as a scenario pack.)
+> `name` — and export it as a scenario pack.) `POST /api/farms/{farm_id}/export` was removed in
+> WMOM-20261210-07: it returned 500 on every call and the frontend never used it. To back up a whole
+> farm use `tools/backup_data.py`; for one turbine's readings over a time range use
+> `GET /api/export/history`; external systems page through `/api/ext/v1`.
 
 #### POST `/api/faults/inject`
 
@@ -444,7 +507,8 @@ requests.post("http://localhost:8100/api/faults/clear", json={
 > `/summary` isolate events by session (`events_by_time_window` / `eventsByTimeWindow` = `false`);
 > scenarios generated earlier fall back to the simulated time window (`true`). Live event queries
 > (`/api/turbines/{id}/history`, `/api/export/events`, maintenance comparisons) exclude scenario
-> sessions. A scenario summary's per-turbine `faultEvents` counts PLC alarms raised and trips only.
+> sessions, and so do the live reading queries (`/api/turbines/{id}/history`, `/api/export/history`;
+> WMOM-20261210-08). A scenario summary's per-turbine `faultEvents` counts PLC alarms raised and trips only.
 > `.../history?observable_only=true` returns only observable events (PLC events and operating-state
 > changes) in the data pack's event format (no process values, set points or internal stop causes;
 > WMOM-20261022-01). Named scenarios always start with the runtime faults cleared and with turbines that
@@ -512,6 +576,41 @@ requests.post("http://localhost:8100/api/control/command", json={
     "turbineId": "WT001",
     "command": "stop",         # stop, emergency_stop, start, reset, service_on, service_off
 })
+```
+
+---
+
+### Modbus TCP (live simulation)
+
+While the live simulation runs, the server also serves the readings over **Modbus TCP** on
+`MODBUS_PORT` (default `5020`, all interfaces). Each turbine is one unit ID (`WT001` → 1, `WT002` → 2, …),
+all values are **holding registers** (function code 3), signed INT16 scaled by the factor in the register map
+(negative values in two's complement).
+
+- **Addresses are protocol addresses, counted from 0** (WMOM-20261210-09): reading address `224` returns
+  `WTUR_TurSt`, `228` returns `WROT_RotSpd × 100`, `267` returns `WTUR_TotPwrAt`. Tools that count from 1
+  (Modicon `4xxxx` notation) use `40225`, `40229`, `40268`. Before this fix every value sat one address lower.
+- The server follows the source: it starts with the live simulation and stops whenever the source changes
+  (view past scenarios, generate scenarios, live OPC, another farm, a new turbine count); returning to the
+  live simulation starts it again on the same port. Batch generation does not write to it — while a scenario
+  is generated the registers keep the last live values.
+- `running` is true only while the port is bound. If the port is taken the simulation still runs and
+  `/api/modbus/status` returns `running: false` with the reason in `error`.
+
+| Method | Path | Who | Notes |
+|--------|------|-----|-------|
+| GET | `/api/modbus/registers` | any login | Register map: `address`, `scada_tag` (or `internal_name`), `scale`, `description` |
+| GET | `/api/modbus/status` | any login | `{running, host, port, turbine_count, register_count, error}` |
+| POST | `/api/modbus/start` | admin | Body `{"port": 1–65535}` (default 5020). Only in the live simulation (409 otherwise); 409 with the reason when the port cannot be bound |
+| POST | `/api/modbus/stop` | admin | Stops it and waits until the port is released; it starts again the next time the live simulation starts |
+
+```python
+from pymodbus.client import ModbusTcpClient
+
+client = ModbusTcpClient("localhost", port=5020)
+client.connect()
+state = client.read_holding_registers(224, 1, slave=1).registers[0]      # WTUR_TurSt of WT001
+rpm = client.read_holding_registers(228, 1, slave=1).registers[0] / 100  # WROT_RotSpd
 ```
 
 ---

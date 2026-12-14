@@ -26,11 +26,12 @@ import { ThemeProvider } from '../../theme/ThemeProvider';
 import type { MockUser } from '../../services/mockUsers';
 
 // ─── mock useCurrentUser ────────────────────────────────────────────────────
-// 本元件唯一資料來源是 useCurrentUser context。mock 之以注入 currentUser /
+// 本元件唯一資料來源是 useCurrentUser context。mock 之以注入選的模擬身分（mockUser）/
 // availableUsers（含停用者驗 filter）並 spy setCurrentUser，避免依賴 localStorage。
+// 切換器顯示的是模擬身分 `mockUser`，不是 `currentUser`（有人登入時那是登入的帳號，WMOM-20261210-05）。
 
 interface MockCtx {
-  currentUser: MockUser;
+  mockUser: MockUser;
   setCurrentUser: (u: MockUser) => void;
   availableUsers: ReadonlyArray<MockUser>;
 }
@@ -90,7 +91,7 @@ const INACTIVE = makeUser({
 function setCtx(opts: { currentUser?: MockUser; availableUsers?: ReadonlyArray<MockUser> } = {}) {
   const setCurrentUser = vi.fn();
   mockCtx = {
-    currentUser: opts.currentUser ?? ALICE,
+    mockUser: opts.currentUser ?? ALICE,
     setCurrentUser,
     availableUsers: opts.availableUsers ?? [ALICE, BOB, OWNER],
   };

@@ -7,18 +7,27 @@ Sheet: "Modbus標籤對應(from Bachmann)"
 Each turbine gets its own Modbus slave ID (1-based).
 External SCADA software (WinCC, InTouch, Bachmann M-OPC) can connect directly.
 
+暫存器位址＝通訊協定上的位址（PDU address，0 起算，WMOM-20261210-09）：function code 3 讀 224 拿到
+``WTUR_TurSt``，和 ``REGISTER_MAP`` / ``/api/modbus/registers`` 公布的一樣；用 1 起算的工具（Modicon 的 4xxxx）
+是 40225。寫入走 slave context 的 ``setValues``，和讀取走同一套位址換算——不要改回直接寫資料區塊
+（pymodbus 預設會把請求的位址加 1，直接寫區塊的話讀到的會差一格）。
+
+每個 server 自己開一個事件迴圈（不用 pymodbus 的 ``StartTcpServer`` / ``ServerStop``：那兩個共用一個全域的
+「目前的 server」，停的時候只等 0.1 秒）。``start()`` 等到真的開始監聽才回來、綁不到埠回 False；``stop()``
+等埠放開才回來，馬上在同一個埠起新的 server 不會撞到。
+
 Usage:
     server = ModbusSimServer(port=5020)
-    server.start()
+    server.start()          # True＝開始監聽；False＝綁不到埠，原因在 server.error
     server.update_turbine("WT001", scada_dict)  # called by engine each step
     server.stop()
 """
 
+import asyncio
 import threading
 import logging
 from typing import Dict, Optional, List
 
-from pymodbus.server import StartTcpServer
 from pymodbus.datastore import ModbusServerContext, ModbusSequentialDataBlock
 
 # Compatible with pymodbus 3.5+ (ModbusSlaveContext) and 3.12+ (ModbusDeviceContext)
@@ -129,6 +138,9 @@ for addr, tag, scale, _ in REGISTER_MAP:
 # Max register address needed
 _MAX_REG = max(addr for addr, _, _, _ in REGISTER_MAP) + 10
 
+# 讀保持暫存器（function code 3）：寫入也用這個碼，走和讀取同一套位址換算
+_FC_HOLDING_REGISTERS = 3
+
 
 class ModbusSimServer:
     """
@@ -138,11 +150,23 @@ class ModbusSimServer:
     All data in Holding Registers (function code 3).
     """
 
-    def __init__(self, port: int = 5020, turbine_count: int = 14):
+    # 等 server 開始監聽、等它停好的上限（秒）；綁埠與關閉都是幾毫秒的事
+    START_TIMEOUT_S = 5.0
+    STOP_TIMEOUT_S = 5.0
+
+    def __init__(self, port: int = 5020, turbine_count: int = 14, host: str = "0.0.0.0"):
+        self.host = host
         self.port = port
         self.turbine_count = turbine_count
         self._running = False
+        self._error: Optional[str] = None
+        # start / stop 互斥：start 等到開始監聽（或失敗）才放開，stop 不會插在中間
+        self._lifecycle_lock = threading.Lock()
+        # 背景執行緒公布「在監聽了」與 start() 逾時放棄，兩件事互斥：不是 start() 看得到它、關得掉，
+        # 就是它看到已經放棄、自己關掉（不會留下一個沒人管、佔著埠的 server）
+        self._publish_lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._server: Optional[object] = None
         self._server_context: Optional[ModbusServerContext] = None
 
@@ -162,39 +186,146 @@ class ModbusSimServer:
         except TypeError:
             self._server_context = ModbusServerContext(slaves=slaves, single=False)
 
-    def start(self):
-        """Start the Modbus TCP server in a background thread."""
-        if self._running:
-            return
-        self._running = True
+    def start(self) -> bool:
+        """在背景執行緒起 Modbus TCP server，等到真的開始監聽（或失敗）才回來。
 
-        self._thread = threading.Thread(
-            target=self._run_server, daemon=True
-        )
-        self._thread.start()
-        logger.info(f"[Modbus] TCP server starting on port {self.port} ({self.turbine_count} slaves)")
-
-    def _run_server(self):
-        try:
-            StartTcpServer(
-                context=self._server_context,
-                address=("0.0.0.0", self.port),
+        Returns:
+            有沒有開始監聽。綁不到埠（被占用、沒有權限）回 False，原因在 ``error``；``is_running`` 只在
+            真的在監聽時是 True（WMOM-20261210-09：以前一呼叫就設成 True，綁埠失敗也照樣回報在跑）。
+        """
+        with self._lifecycle_lock:
+            if self._running:
+                return True
+            self._join_finished_thread()
+            self._error = None
+            ready = threading.Event()
+            cancelled = threading.Event()
+            self._thread = threading.Thread(
+                target=self._run_server, args=(ready, cancelled), daemon=True,
+                name=f"modbus-tcp-{self.port}",
             )
-        except Exception as e:
-            logger.error(f"[Modbus] Server error: {e}")
-        finally:
-            self._running = False
+            self._thread.start()
+            if not ready.wait(self.START_TIMEOUT_S):
+                with self._publish_lock:
+                    # 還沒公布的話，背景執行緒之後看到這個就自己關掉；已經公布的話下面關得到它
+                    cancelled.set()
+                self._error = f"Modbus server 沒有在 {self.START_TIMEOUT_S:g} 秒內開始監聽"
+                self._shutdown_locked()
+                return False
+            if self._running:
+                logger.info(f"[Modbus] TCP server listening on {self.host}:{self.port} "
+                            f"({self.turbine_count} slaves)")
+            else:
+                logger.warning(f"[Modbus] TCP server not started: {self._error}")
+            return self._running
 
-    def stop(self):
-        """Stop the Modbus TCP server."""
-        if self._running:
-            self._running = False
-            from pymodbus.server import ServerStop
-            try:
-                ServerStop()
-            except Exception:
-                pass
+    def _run_server(self, ready: threading.Event, cancelled: threading.Event) -> None:
+        """背景執行緒：這個 server 自己的事件迴圈，``stop()`` 之後才結束。"""
+        try:
+            asyncio.run(self._serve(ready, cancelled))
+        except Exception as exc:  # noqa: BLE001  背景執行緒裡的錯誤記下來，由 status 回報
+            if not cancelled.is_set():
+                self._error = f"{type(exc).__name__}: {exc}"
+            logger.error(f"[Modbus] Server error: {exc}")
+        finally:
+            # 已經放棄的那一次不動共用的狀態：之後可能有新的一次 start() 在用（放棄時由 start() 收拾）
+            if not cancelled.is_set():
+                self._running = False
+                self._loop = None
+                self._server = None
+            ready.set()
+
+    async def _serve(self, ready: threading.Event, cancelled: threading.Event) -> None:
+        """建 server、監聽，一直服務到 ``shutdown()``。
+
+        監聽成功之後才把迴圈與 server 公布給 ``stop()``（關閉只會碰到已經在監聽的 server，不會插在綁埠的
+        中間）；``start()`` 先逾時放棄了的話不公布、自己把剛綁好的埠關掉。
+        """
+        from pymodbus.server import ModbusTcpServer
+
+        if cancelled.is_set():
+            return
+        # pymodbus 的 server 要在跑著的事件迴圈裡建
+        server = ModbusTcpServer(self._server_context, address=(self.host, self.port))
+        # 3.6 起叫 listen()，3.5 叫 transport_listen()；兩個都是綁不到埠時回 False（不丟例外）
+        listen = getattr(server, "listen", None) or getattr(server, "transport_listen")
+        if not await listen():
+            if not cancelled.is_set():
+                self._error = f"無法在 {self.host}:{self.port} 監聽（埠被占用或沒有權限）"
+            await server.shutdown()
+            return
+        listener = server.transport   # asyncio 的 Server：關閉時 pymodbus 會把這個欄位清掉，先留著
+        with self._publish_lock:
+            published = not cancelled.is_set()
+            if published:
+                self._loop = asyncio.get_running_loop()
+                self._server = server
+                self._running = True
+        if not published:
+            await server.shutdown()
+            await self._close_late_connections(listener)
+            return
+        ready.set()
+        await server.serving
+        await self._close_late_connections(listener)
+
+    @staticmethod
+    async def _shutdown(server: object) -> None:
+        """在 server 自己的迴圈上關閉：先讓已經接受、還在建立中的連線建好，再關。
+
+        asyncio 接受連線分兩步（接受、下一輪才建 transport 並掛到 server 上）；兩步之間關掉 server 的話，
+        那條連線的 transport 建不起來，回收時 asyncio 丟例外（Python 3.13：``Server._wakeup`` 的 TypeError）、
+        socket 晚關。
+        """
+        for _ in range(3):
+            await asyncio.sleep(0)
+        await server.shutdown()
+
+    @staticmethod
+    async def _close_late_connections(listener: object) -> None:
+        """關閉之後收尾：pymodbus 沒關到的連線也關掉，transport 在迴圈結束前關好。
+
+        pymodbus 關連線時，還沒拿到 transport 的那幾條（關閉當下才建立好）會一直開著。先讓還沒跑的 callback
+        跑完，再關掉還掛在 server 上的連線（``close_clients``，Python 3.13 起才有）。
+        """
+        for _ in range(3):
+            await asyncio.sleep(0)
+        close_clients = getattr(listener, "close_clients", None)
+        if close_clients is not None:
+            close_clients()
+            for _ in range(3):
+                await asyncio.sleep(0)
+
+    def stop(self) -> None:
+        """停掉 server，等埠放開、背景執行緒結束才回來（之後馬上在同一個埠起新的不會撞到）。"""
+        with self._lifecycle_lock:
+            was_running = self._running
+            self._shutdown_locked()
+        if was_running:
             logger.info("[Modbus] Server stopped")
+
+    def _shutdown_locked(self) -> None:
+        """關掉 server 並等執行緒結束；呼叫端要拿著 ``_lifecycle_lock``。"""
+        thread, loop, server = self._thread, self._loop, self._server
+        if thread is not None and thread.is_alive() and loop is not None and server is not None:
+            try:
+                future = asyncio.run_coroutine_threadsafe(self._shutdown(server), loop)
+                future.result(timeout=self.STOP_TIMEOUT_S)
+            except Exception as exc:  # noqa: BLE001  迴圈已經在收尾（自己結束了）：下面照樣等執行緒
+                logger.warning(f"[Modbus] Shutdown did not complete cleanly: {exc}")
+        self._join_finished_thread()
+        self._running = False
+        self._loop = None
+        self._server = None
+
+    def _join_finished_thread(self) -> None:
+        """等上一個背景執行緒結束（它結束時監聽的 socket 已經關了）。"""
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=self.STOP_TIMEOUT_S)
+            if thread.is_alive():
+                logger.warning("[Modbus] Server thread did not finish in time")
+            self._thread = None
 
     def update_turbine(self, turbine_id: str, scada: Dict[str, float]):
         """
@@ -217,8 +348,7 @@ class ModbusSimServer:
         except Exception:
             return
 
-        hr = ctx.store['h']  # holding registers
-
+        # 寫進 slave context（不是直接寫資料區塊）：和讀取同一套位址換算，公布的位址＝讀得到的位址
         for addr, (tag, scale) in _REG_LOOKUP.items():
             val = scada.get(tag)
             if val is not None:
@@ -229,7 +359,7 @@ class ModbusSimServer:
                 if scaled < 0:
                     scaled = scaled + 65536
                 try:
-                    hr.setValues(addr, [scaled])
+                    ctx.setValues(_FC_HOLDING_REGISTERS, addr, [scaled])
                 except Exception:
                     pass
 
@@ -239,22 +369,32 @@ class ModbusSimServer:
         vy = scada.get("WNAC_VibMsNacYDir", 0)
         vib_abs = (vx**2 + vy**2) ** 0.5
         try:
-            hr.setValues(249, [int(round(vib_abs * 100))])
+            ctx.setValues(_FC_HOLDING_REGISTERS, 249, [min(32767, int(round(vib_abs * 100)))])
         except Exception:
             pass
 
     def get_status(self) -> dict:
-        """Return Modbus TCP server status including port, turbine count, and register count."""
+        """Return Modbus TCP server status including port, turbine count, and register count.
+
+        ``running`` 只在真的在監聽時是 True；``error``＝最近一次起不來的原因（綁不到埠之類），起來了是 None。
+        """
         return {
             "running": self._running,
+            "host": self.host,
             "port": self.port,
             "turbine_count": self.turbine_count,
             "register_count": len(REGISTER_MAP),
+            "error": self._error,
         }
 
     @property
+    def error(self) -> Optional[str]:
+        """最近一次起不來的原因；在監聽或還沒起過時是 None。"""
+        return self._error
+
+    @property
     def is_running(self) -> bool:
-        """Whether the Modbus TCP server thread is currently active."""
+        """Whether the server is listening (set only after the port was bound)."""
         return self._running
 
     @staticmethod

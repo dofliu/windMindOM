@@ -6,9 +6,12 @@ A global metadata DB (data/farms.db) tracks all farms and the active farm.
 """
 
 import json
+import logging
 import os
+import re
 import shutil
 import sqlite3
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
@@ -29,6 +32,91 @@ FARMS_DB = DATA_DIR / "farms.db"
 FARMS_DIR = DATA_DIR / "farms"
 
 LEGACY_DB_NAME = "wind_farm_data.db"
+
+logger = logging.getLogger(__name__)
+
+# 新風場的 ID（WMOM-20261210-03）：和 farms router 的 ``_sanitize_id`` 產生的同一組字元——文字（含中文）、數字、
+# 底線、連字號。``farm_id`` 會直接當成 ``farms/`` 底下的資料夾名稱，不能有路徑分隔或 ``..``。
+FARM_ID_PATTERN = re.compile(r"[\w-]{1,64}")
+
+# Windows 的裝置名稱（不分大小寫）：當成資料夾名稱時指到的是裝置，不是資料夾。部署文件第一個範本就是 Windows。
+_WINDOWS_DEVICE_NAMES = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"{port}{digit}" for port in ("com", "lpt") for digit in "0123456789¹²³"}
+)
+
+
+class FarmIdConflict(ValueError):
+    """新風場的 ID 和已有的風場只差大小寫（或完全相同）。
+
+    Windows 與 macOS 預設的檔案系統不分大小寫：``Alpha`` 和 ``alpha`` 是同一個資料夾，兩座風場會共用一個 DB。
+
+    Attributes:
+        existing_farm_id: 已有的那座風場的 ID。
+    """
+
+    def __init__(self, farm_id: str, existing_farm_id: str) -> None:
+        super().__init__(f"Farm already exists: {existing_farm_id}"
+                         + ("" if existing_farm_id == farm_id else f"（和 {farm_id} 只差大小寫）"))
+        self.existing_farm_id = existing_farm_id
+
+
+def farm_id_key(farm_id: str) -> str:
+    """比對風場 ID 用的鍵：不分大小寫（NFC 正規化後 casefold），和不分大小寫的檔案系統一樣看待。
+
+    Args:
+        farm_id: 風場 ID。
+
+    Returns:
+        比對用的鍵。
+    """
+    return unicodedata.normalize("NFC", farm_id).casefold()
+
+
+def farm_id_problem(farm_id: object) -> Optional[str]:
+    """新風場的 ID 哪裡不能用（建立、複製時檢查）；可以用回 None。
+
+    Args:
+        farm_id: 要檢查的值。
+
+    Returns:
+        不能用的原因，或 None。
+    """
+    if not isinstance(farm_id, str) or FARM_ID_PATTERN.fullmatch(farm_id) is None:
+        return f"farm_id must be 1–64 letters, digits, '_' or '-', got {farm_id!r}"
+    if farm_id_key(farm_id) in _WINDOWS_DEVICE_NAMES:
+        return f"farm_id {farm_id!r} is a reserved device name on Windows"
+    return None
+
+
+def is_valid_farm_id(farm_id: object) -> bool:
+    """新風場可以用的 ID（建立、複製時檢查）。
+
+    Args:
+        farm_id: 要檢查的值。
+
+    Returns:
+        是 1–64 個文字、數字、底線或連字號組成的字串，而且不是 Windows 的裝置名稱（``CON``、``COM1``…）。
+    """
+    return farm_id_problem(farm_id) is None
+
+
+def is_safe_farm_dir_name(farm_id: object) -> bool:
+    """``farm_id`` 能不能直接當成 ``farms/`` 底下的一層資料夾名稱。
+
+    比 :func:`is_valid_farm_id` 寬：這個檢查之前建的風場 ID 可能有句點或空白，照樣找得到；擋的是會跑到
+    ``farms/`` 外面或下一層的寫法——空字串、``.`` / ``..``、``/``、``\\``（Windows 的分隔）、``:``（Windows
+    的磁碟代號，``farms / "C:x"`` 會變成 ``C:x``）與 NUL。
+
+    Args:
+        farm_id: 要檢查的值。
+
+    Returns:
+        可以當成一層資料夾名稱。
+    """
+    if not isinstance(farm_id, str) or farm_id in ("", ".", ".."):
+        return False
+    return not any(ch in farm_id for ch in ("/", "\\", ":", "\x00"))
 
 
 
@@ -220,9 +308,18 @@ class FarmRegistry:
         """Create a new wind farm project with its own database directory.
 
         ``timezone``：風場 IANA 時區（None / 空字串＝預設 Asia/Taipei）；無效名稱 raise ``ValueError``。
+        ``farm_id`` 要符合 :data:`FARM_ID_PATTERN`、不是 Windows 的裝置名稱，否則 raise ``ValueError``
+        （WMOM-20261210-03：它是 ``farms/`` 底下的資料夾名稱）；和已有的風場只差大小寫（或相同）raise
+        :class:`FarmIdConflict`——不分大小寫的檔案系統上兩座風場會是同一個資料夾。
         """
+        problem = farm_id_problem(farm_id)
+        if problem is not None:
+            raise ValueError(problem)
+        existing = self.find_farm_id(farm_id)
+        if existing is not None:
+            raise FarmIdConflict(farm_id, existing)
         timezone = _validate_timezone(DEFAULT_FARM_TIMEZONE if timezone in (None, "") else timezone)
-        farm_dir = self._farms_dir / farm_id
+        farm_dir = self.get_farm_dir(farm_id)
         farm_dir.mkdir(parents=True, exist_ok=True)
 
         now = _utc_now_text()
@@ -254,6 +351,24 @@ class FarmRegistry:
         )
         config_path.write_text(json.dumps(cfg.to_dict(), indent=2, ensure_ascii=False))
         return cfg
+
+    def find_farm_id(self, farm_id: str) -> Optional[str]:
+        """已有的風場裡，ID 和 ``farm_id`` 只差大小寫（或相同）的那一座的 ID。
+
+        Args:
+            farm_id: 要找的 ID。
+
+        Returns:
+            找到的風場 ID（照登錄裡的寫法），沒有回 None。
+        """
+        key = farm_id_key(farm_id)
+        conn = self._get_conn()
+        rows = conn.execute("SELECT farm_id FROM farms").fetchall()
+        conn.close()
+        for (existing,) in rows:
+            if farm_id_key(existing) == key:
+                return str(existing)
+        return None
 
     def get_farm(self, farm_id: str) -> Optional[FarmConfig]:
         conn = self._get_conn()
@@ -322,7 +437,11 @@ class FarmRegistry:
         conn.commit()
         conn.close()
 
-        farm_dir = self._farms_dir / farm_id
+        if not is_safe_farm_dir_name(farm_id):
+            # 檢查之前登錄的怪 ID：登錄拿掉，資料夾不碰——它指到的不是 farms/ 底下的一層
+            logger.warning("Farm %r removed from the registry; its folder was left alone", farm_id)
+            return True
+        farm_dir = self.get_farm_dir(farm_id)
         if farm_dir.exists():
             shutil.rmtree(farm_dir)
         return True
@@ -353,10 +472,22 @@ class FarmRegistry:
     # ── Paths ───────────────────────────────────────────────────────────
 
     def get_farm_db_path(self, farm_id: str) -> Path:
-        """Return the SQLite database path for a specific farm."""
-        return self._farms_dir / farm_id / "wind_farm.db"
+        """Return the SQLite database path for a specific farm.
+
+        只組路徑、不查登錄（風場在不在要另外 ``get_farm``；給外面的請求用的是
+        ``shared.farm_registry_provider.resolve_farm_db_path``，它先查登錄）。``farm_id`` 不能當成一層資料夾
+        名稱時 raise ``ValueError``（:func:`is_safe_farm_dir_name`）。
+        """
+        return self.get_farm_dir(farm_id) / "wind_farm.db"
 
     def get_farm_dir(self, farm_id: str) -> Path:
+        """風場的資料夾（``farms/<farm_id>``）。
+
+        Raises:
+            ValueError: ``farm_id`` 會指到 ``farms/`` 外面或下一層（WMOM-20261210-03）。
+        """
+        if not is_safe_farm_dir_name(farm_id):
+            raise ValueError(f"Not a farm folder name: {farm_id!r}")
         return self._farms_dir / farm_id
 
     # ── Clone ───────────────────────────────────────────────────────────
@@ -431,7 +562,7 @@ class FarmRegistry:
         farm = self.get_farm(farm_id)
         if not farm:
             return
-        config_path = self._farms_dir / farm_id / "config.json"
+        config_path = self.get_farm_dir(farm_id) / "config.json"
         config_path.parent.mkdir(parents=True, exist_ok=True)
         config_path.write_text(json.dumps(farm.to_dict(), indent=2, ensure_ascii=False))
 

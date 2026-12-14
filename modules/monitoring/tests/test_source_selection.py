@@ -284,68 +284,38 @@ def test_select_live_allows_supervisor(client, monkeypatch):
     assert r.status_code == 200
 
 
-# ─── Modbus 選配起不來時的降級（WMOM-20260720-01）───────────────────────────
-
-class _FakeSim:
-    """activate_simulation 用到的最小 simulator 表面：modbus_server 槽 + turbines dict。"""
-
-    def __init__(self):
-        self.modbus_server = None
-        self.turbines = {"WT001": object()}
+# ─── Modbus：broker 跟著即時模擬起停（WMOM-20260720-01、WMOM-20261210-09）──────────────
+# 建不起來時降級、綁埠失敗、切換來源之後照常更新的情況用真的 Modbus client 驗，在 test_modbus_server.py。
 
 
-def test_start_modbus_degrades_when_construction_fails(monkeypatch):
-    """pymodbus 版本不相容 / 未裝 → ModbusSimServer 建構丟例外時，_start_modbus_for 應吞掉、
-    把 modbus_server 設回 None（降級為無 Modbus 模擬），而**不**讓 activate 500。"""
-    from server import app as app_module
+class _FakeModbus:
+    """``modbus_factory`` 回傳的 server：記下有沒有起、停。"""
 
-    class _BoomModbus:
-        def __init__(self, *a, **k):
-            raise RuntimeError("pymodbus 3.14 incompatible: 0 <= address < 65535")
+    host = "127.0.0.1"
+    port = 0
+    error = None
 
-    monkeypatch.setattr("simulator.modbus_server.ModbusSimServer", _BoomModbus)
-    sim = _FakeSim()
-    app_module._start_modbus_for(sim)  # 不應拋
-    assert sim.modbus_server is None
+    def __init__(self, turbine_count: int) -> None:
+        self.turbine_count = turbine_count
+        self.is_running = False
 
+    def start(self) -> bool:
+        self.is_running = True
+        return True
 
-def test_start_modbus_sets_server_on_success(monkeypatch):
-    """成功路徑：ModbusSimServer 建得起來 → 綁到 simulator 並呼叫 start()。
-    與降級 test 成對，守住「降級分支不會誤吞正常啟動」。"""
-    from server import app as app_module
-
-    started = {"v": False}
-
-    class _OKModbus:
-        def __init__(self, *a, **k):
-            pass
-
-        def start(self):
-            started["v"] = True
-
-    monkeypatch.setattr("simulator.modbus_server.ModbusSimServer", _OKModbus)
-    sim = _FakeSim()
-    app_module._start_modbus_for(sim)
-    assert sim.modbus_server is not None and started["v"] is True
+    def stop(self) -> None:
+        self.is_running = False
 
 
-def test_start_modbus_noop_when_already_started(monkeypatch):
-    """已有 modbus_server（重入切換來源）→ 不重複建構。"""
-    from server import app as app_module
+class _FakeFactory:
+    def __init__(self) -> None:
+        self.built: list = []
 
-    sim = _FakeSim()
-    sentinel = object()
-    sim.modbus_server = sentinel
+    def __call__(self, turbine_count: int) -> _FakeModbus:
+        server = _FakeModbus(turbine_count)
+        self.built.append(server)
+        return server
 
-    def _should_not_construct(*a, **k):
-        raise AssertionError("已存在 modbus_server 時不應再建構")
-
-    monkeypatch.setattr("simulator.modbus_server.ModbusSimServer", _should_not_construct)
-    app_module._start_modbus_for(sim)
-    assert sim.modbus_server is sentinel
-
-
-# ─── activate_simulation：scenario 不起 Modbus 的整合覆蓋（PR #147 review）──────────
 
 @pytest.fixture
 def app_broker(tmp_path, monkeypatch):
@@ -363,33 +333,138 @@ def app_broker(tmp_path, monkeypatch):
         b.stop()
 
 
-def test_activate_simulation_scenario_skips_modbus(app_broker, monkeypatch):
-    """產生情境（run_loop=False）：activate_simulation 走真正函式體，`if run_loop:` guard 應
-    **不呼叫 _start_modbus_for**（情境無連續即時值可供外部 Modbus client 讀），且 source_kind=scenario、
-    simulator 不自由跑。守住「拿掉 guard 讓 Modbus 永遠嘗試啟動」的 mutation 會被抓。"""
+def test_activate_simulation_scenario_skips_modbus(app_broker):
+    """產生情境（run_loop=False）：不起 Modbus（情境沒有連續的即時值可供外部 Modbus client 讀），且
+    source_kind=scenario、simulator 不自由跑。守住「拿掉 guard 讓 Modbus 永遠嘗試啟動」的 mutation。"""
     app_module, b = app_broker
-    calls = []
-    monkeypatch.setattr(app_module, "_start_modbus_for", lambda sim: calls.append(sim))
+    factory = _FakeFactory()
+    b.modbus_factory = factory
 
     app_module.activate_simulation(run_loop=False)
 
-    assert calls == [], "產生情境不該起 Modbus"
+    assert factory.built == [], "產生情境不該起 Modbus"
     assert b.source_kind == "scenario"
     assert b.simulator is not None and b.simulator.is_running is False
+    assert b.simulator.modbus_server is None
 
 
-def test_activate_simulation_freerun_starts_modbus(app_broker, monkeypatch):
-    """即時模擬（run_loop=True）：對照組——應呼叫 _start_modbus_for 一次、source_kind=simulation、
+def test_activate_simulation_freerun_starts_modbus(app_broker):
+    """即時模擬（run_loop=True）：對照組——起 Modbus 一次（機組數＝風場的）、source_kind=simulation、
     simulator 自由跑。與 scenario test 成對，守住「guard 不會誤吞正常的 Modbus 啟動」。"""
     app_module, b = app_broker
-    calls = []
-    monkeypatch.setattr(app_module, "_start_modbus_for", lambda sim: calls.append(sim))
+    factory = _FakeFactory()
+    b.modbus_factory = factory
 
     app_module.activate_simulation(run_loop=True)
 
-    assert len(calls) == 1, "即時模擬應起 Modbus 一次"
+    assert len(factory.built) == 1, "即時模擬應起 Modbus 一次"
+    server = factory.built[0]
+    assert server.is_running and b.simulator.modbus_server is server
+    assert server.turbine_count == len(b.simulator.turbines)
     assert b.source_kind == "simulation"
     assert b.simulator is not None and b.simulator.is_running is True
+
+
+@pytest.mark.parametrize("switch", ["view", "scenario", "live_again", "turbine_count", "farm"])
+def test_every_source_switch_stops_the_old_modbus(app_broker, switch):
+    """會換掉或拿掉模擬器的路都停掉舊的 server（WMOM-20261210-09：以前切到調閱過去情境不停，舊的一直佔著埠）；
+    又是即時模擬的話起新的。"""
+    from server.models import DataSourceConfig, DataSourceMode, SimulationConfig
+
+    app_module, b = app_broker
+    factory = _FakeFactory()
+    b.modbus_factory = factory
+    app_module.activate_simulation(run_loop=True)
+    old = factory.built[0]
+
+    if switch == "view":
+        b.select_view_only()
+    elif switch == "scenario":
+        app_module.activate_simulation(run_loop=False)
+    elif switch == "live_again":
+        app_module.activate_simulation(run_loop=True)
+    elif switch == "turbine_count":
+        b.switch_mode(DataSourceConfig(mode=DataSourceMode.SIMULATION), SimulationConfig(turbineCount=2))
+    else:
+        b.farm_registry.create_farm(farm_id="other_farm", name="Other", turbine_count=2)
+        assert b.switch_farm("other_farm")
+
+    assert old.is_running is False, "舊的 Modbus server 沒有停"
+    restarted = switch in ("live_again", "turbine_count", "farm")
+    assert len(factory.built) == (2 if restarted else 1)
+    if restarted:
+        assert factory.built[1].is_running and b.simulator.modbus_server is factory.built[1]
+        assert factory.built[1].turbine_count == len(b.simulator.turbines)
+
+
+def test_starting_again_without_stop_replaces_the_server(broker):
+    """沒經過 ``stop`` 直接再 ``start``：建新模擬器之前照樣停掉舊的 server（不然新的綁不到埠）。"""
+    from server.models import DataSourceConfig, DataSourceMode
+
+    factory = _FakeFactory()
+    broker.modbus_factory = factory
+    try:
+        broker.start(DataSourceConfig(mode=DataSourceMode.SIMULATION), run_loop=True)
+        broker.start(DataSourceConfig(mode=DataSourceMode.SIMULATION), run_loop=True)
+        assert [server.is_running for server in factory.built] == [False, True]
+        assert broker.simulator.modbus_server is factory.built[1]
+    finally:
+        broker.stop()
+    assert factory.built[1].is_running is False
+
+
+def test_make_modbus_server_uses_the_modbus_port(monkeypatch):
+    """伺服器的 factory：埠＝``MODBUS_PORT``、聽所有介面（docker-compose 把容器的 5020 對到主機），還沒起。"""
+    from server import app as app_module
+
+    monkeypatch.setenv("MODBUS_PORT", "5099")
+    server = app_module._make_modbus_server(3)
+    assert (server.port, server.host, server.turbine_count, server.is_running) == (5099, "0.0.0.0", 3, False)
+
+
+def test_server_lifespan_registers_the_modbus_factory_before_autostart(monkeypatch):
+    """伺服器啟動時登記 Modbus 的 factory——在自動啟動即時模擬之前，開機就起的即時模擬才有 Modbus；關閉時拿掉。"""
+    import asyncio
+
+    import anyio
+
+    from server import app as app_module
+
+    class _Registry:
+        def migrate_legacy_db(self, _path):
+            return None
+
+        def ensure_default_farm(self) -> str:
+            return "ft_farm"
+
+    class _Broker:
+        _om_loop = None
+        simulator = None
+        modbus_factory = None
+
+        def stop(self) -> None:
+            return None
+
+    seen_at_autostart = []
+
+    async def _idle() -> None:
+        await asyncio.sleep(3600)
+
+    broker = _Broker()
+    monkeypatch.setattr(app_module, "farm_registry", _Registry())
+    monkeypatch.setattr(app_module, "broker", broker)
+    monkeypatch.setattr(app_module, "_apply_continuous_run_settings",
+                        lambda _farm_id: seen_at_autostart.append(broker.modbus_factory))
+    monkeypatch.setattr(app_module, "_ws_broadcast_loop", _idle)
+    monkeypatch.delenv("WMOM_OPCUA_ENABLE", raising=False)
+
+    async def run() -> None:
+        async with app_module.lifespan(app_module.app):
+            assert broker.modbus_factory is app_module._make_modbus_server
+        assert broker.modbus_factory is None
+
+    anyio.run(run)
+    assert seen_at_autostart == [app_module._make_modbus_server]
 
 
 # ─── 持續運轉的設定：環境變數（WMOM-20261125-03-b）──────────────────────────────
@@ -418,7 +493,6 @@ def test_autostart_starts_the_live_simulation(app_broker, monkeypatch):
     app_module, b = app_broker
     monkeypatch.setenv("WMOM_LIVE_RESUME", "true")
     monkeypatch.setenv("WMOM_AUTOSTART_SOURCE", "Simulation")
-    monkeypatch.setattr(app_module, "_start_modbus_for", lambda sim: None)
     app_module._apply_continuous_run_settings("farm")
     assert b.checkpoint_enabled is True
     assert b.source_kind == "simulation" and b.simulator is not None and b.simulator.is_running

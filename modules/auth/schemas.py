@@ -22,6 +22,12 @@ class ActorInfo(BaseModel):
     role: Role
 
 
+class AuthMode(BaseModel):
+    """``GET /api/auth/mode``：這台伺服器要不要登入（WMOM-20261210-05）。"""
+
+    login_required: bool
+
+
 class TokenResponse(BaseModel):
     """登入成功回傳：JWT + 主體資訊。"""
 

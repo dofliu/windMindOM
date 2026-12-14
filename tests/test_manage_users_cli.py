@@ -86,3 +86,69 @@ def test_the_admin_from_the_settings_is_created_first(auth_db: Path, monkeypatch
     assert admin is not None and admin.role is Role.ADMIN
     assert server.authenticate("wang", "wang-pass-123") is not None
     assert cli.main(["list"]) == 0 and "建立管理員" not in capsys.readouterr().out, "只在資料庫是空的時候"
+
+
+def test_deactivate_and_password_reset_end_the_sessions_on_the_running_server(auth_db: Path, monkeypatch) -> None:
+    """WMOM-20261210-04：伺服器開著、這支在另一個程序停用 / 重設密碼——停用前 / 重設前發的 token 下一個請求就失效，
+    恢復帳號也不會讓它們又能用。伺服器那邊開的是另一個 store 物件（同一個資料庫），沒有快取。"""
+    import secrets
+
+    from modules.auth import accounts
+    from modules.auth.tokens import create_access_token, decode_access_token
+
+    monkeypatch.setenv("WMOM_JWT_SECRET", secrets.token_hex(16))
+    _stdin(monkeypatch, "first-pass\n")
+    assert cli.main(["create", "chen", "--name", "陳", "--role", "leader", "--password-stdin"]) == 0
+    server = SqlUserStore(f"sqlite:///{auth_db}")
+    monkeypatch.setattr(accounts, "_lookup", server.get_by_id)
+
+    def login(password: str) -> dict:
+        user = server.authenticate("chen", password)
+        assert user is not None
+        token = create_access_token(subject=user.id, role=user.role.value, name=user.name,
+                                    version=user.token_version)  # 同 /api/auth/login
+        return decode_access_token(token)
+
+    before = login("first-pass")
+    accounts.check_token_payload(before)
+    assert cli.main(["deactivate", "chen"]) == 0
+    with pytest.raises(accounts.AccountError, match="停用"):
+        accounts.check_token_payload(before)
+    assert cli.main(["activate", "chen"]) == 0
+    with pytest.raises(accounts.AccountError):
+        accounts.check_token_payload(before)
+    second = login("first-pass")
+    accounts.check_token_payload(second)
+
+    _stdin(monkeypatch, "second-pass\n")
+    assert cli.main(["set-password", "chen", "--password-stdin"]) == 0
+    with pytest.raises(accounts.AccountError):
+        accounts.check_token_payload(second)
+    third = login("second-pass")
+    accounts.check_token_payload(third)
+    # 停用、恢復、重設密碼各加一（WMOM-20261210-04；恢復也加，2026-12-13 程式審查）
+    assert [before["ver"], second["ver"], third["ver"]] == [0, 2, 3]
+
+
+def test_two_processes_changing_one_account_each_add_a_version(auth_db: Path, monkeypatch) -> None:
+    """兩個程序拿著同一份舊的帳號各改一次：版本在資料庫裡加，兩次都算；沒給的欄位不寫，不把對方剛改的蓋回去。
+
+    以前是拿讀出來的版本加一再寫回（取較大的）：兩邊都讀到 0、都寫 1，少加一次；而且整列覆寫，重設密碼那一邊
+    會把另一邊剛停用的帳號寫回有效。
+    """
+    from modules.auth.passwords import hash_password
+
+    _stdin(monkeypatch, "first-pass\n")
+    assert cli.main(["create", "kao", "--name", "高", "--role", "employee", "--password-stdin"]) == 0
+    server = SqlUserStore(f"sqlite:///{auth_db}")
+    tool = SqlUserStore(f"sqlite:///{auth_db}")
+    stale = server.get_by_username("kao")
+    assert stale is not None and stale.token_version == 0
+    tool.update_account("kao", is_active=False, end_sessions=True)  # 另一個程序停用
+    server.update_account(stale.username, password_hash=hash_password("second-pass"), end_sessions=True)
+    after = tool.get_by_username("kao")
+    assert after is not None
+    assert after.token_version == 2, "兩次都加"
+    assert after.is_active is False, "重設密碼不會把停用蓋回去"
+    assert tool.authenticate("kao", "second-pass") is None
+    assert tool.update_account("nobody", is_active=True, end_sessions=True) is None

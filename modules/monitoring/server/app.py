@@ -10,8 +10,8 @@ if TYPE_CHECKING:
 
     from modules.cost.services.failure_rates import FailureObservations
     from modules.workflow.domain.work_order import WorkOrder, WorkOrderStatus
+    from simulator.modbus_server import ModbusSimServer
     from simulator.wind_series import MeasuredWindPlayback
-    from simulator.engine import WindFarmSimulator
 
 from server.models import DataSourceConfig, DataSourceMode, SimulationConfig
 from server.farm_registry import FarmRegistry
@@ -59,6 +59,11 @@ async def lifespan(app: FastAPI):
     # 「一進系統就自動以預設風場產生資料」。
     farm_id = farm_registry.ensure_default_farm()
 
+    # 即時模擬的 Modbus TCP server（WMOM-20261210-09）：broker 在即時模擬起跑時建、每次停止來源時停（換來源、
+    # 換風場、改機組數量都經過那兩個地方）。只在伺服器裡登記——自己建 broker 的測試與工具不開埠；
+    # 要在自動啟動之前登記，開機就起的即時模擬才有 Modbus
+    broker.modbus_factory = _make_modbus_server
+
     _apply_continuous_run_settings(farm_id)
 
     # 運維閉環的接線（WMOM-20261125-04）：工單的狀態改變通知到閉環；報表的可用率由運轉狀態紀錄提供
@@ -73,6 +78,11 @@ async def lifespan(app: FastAPI):
     # 工單的時間用風場時鐘（WMOM-20261129-01）
     from modules.workflow import clock as _workflow_clock
     _workflow_clock.set_farm_clock(_farm_clock_for_workflow)
+    # 驗 token 時查帳號還能不能用：停用、重設密碼、改角色之後舊的 token 失效（WMOM-20261210-04）。
+    # 和登入用同一個帳號資料庫；只在伺服器裡登記，自己建 app 的測試與工具照舊只驗簽章與到期時間
+    from modules.auth import accounts as _accounts
+    from modules.auth.routers.auth_router import find_user as _find_user
+    _accounts.set_account_lookup(_find_user)
 
     # Start WebSocket broadcast task（未選來源前 broker.get_all_turbines() 回空、不廣播）
     task = asyncio.create_task(_ws_broadcast_loop())
@@ -101,6 +111,8 @@ async def lifespan(app: FastAPI):
         _failure_rates.set_observation_provider(None)
     if _workflow_clock.get_farm_clock() is _farm_clock_for_workflow:
         _workflow_clock.set_farm_clock(None)
+    if _accounts.get_account_lookup() is _find_user:
+        _accounts.set_account_lookup(None)
     if broker._om_loop is not None:
         broker._om_loop.enabled = False
     task.cancel()
@@ -108,9 +120,9 @@ async def lifespan(app: FastAPI):
         if opcua is not None:
             await opcua.stop()
     finally:
-        if broker.simulator and broker.simulator.modbus_server:
-            broker.simulator.modbus_server.stop()
-        broker.stop()
+        broker.stop()   # 連 Modbus 一起停（等埠放開）
+        if broker.modbus_factory is _make_modbus_server:
+            broker.modbus_factory = None
         print("[Server] Shutdown complete")
 
 
@@ -298,49 +310,28 @@ def _env_flag(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in ("true", "1", "yes", "on")
 
 
-def _stop_modbus() -> None:
-    """停掉目前 simulator 綁的 Modbus server（換來源前避免 port 佔用）。"""
-    if broker.simulator and broker.simulator.modbus_server:
-        try:
-            broker.simulator.modbus_server.stop()
-        except Exception as e:  # noqa: BLE001 — 停 server 失敗不該擋住切換
-            print(f"[Server] Warning: could not stop Modbus server: {e}")
+def _make_modbus_server(turbine_count: int) -> "ModbusSimServer":
+    """建即時模擬的 Modbus TCP server（還沒起）；broker 在即時模擬起跑時呼叫（WMOM-20261210-09）。
 
-
-def _start_modbus_for(simulator: 'Optional[WindFarmSimulator]') -> None:
-    """為 simulator 起選配的 Modbus TCP server；失敗則降級為「無 Modbus 模擬」。
-
-    Modbus TCP 是選配（給外部 Modbus client 讀）。建構失敗（pymodbus 未安裝 / 版本不相容導致
-    ``ModbusSimServer`` 建構或 import 失敗，如本專案 requirements 釘 <3.8 而環境裝了 3.14）
-    不該擋住整個模擬來源的啟動——降級為 ``modbus_server=None`` 而非讓 activate 500。
-    註：port 佔用不會走到這裡——實際綁 port 的 ``StartTcpServer`` 在 ``start()`` 起的背景
-    thread 內跑且自帶 try/except，例外不會往上冒到這條路徑。抽成獨立函式以便單元測試降級行為。
+    埠＝``MODBUS_PORT``（預設 5020），聽所有網路介面（docker-compose 把容器的 5020 對到主機）。建不起來
+    （pymodbus 沒裝、版本不相容、``MODBUS_PORT`` 不是數字）由 broker 降級為沒有 Modbus，不擋即時模擬。
     """
-    if simulator is None or simulator.modbus_server:
-        return
-    try:
-        from simulator.modbus_server import ModbusSimServer
-        modbus_port = int(os.environ.get("MODBUS_PORT", "5020"))
-        simulator.modbus_server = ModbusSimServer(
-            port=modbus_port, turbine_count=len(simulator.turbines)
-        )
-        simulator.modbus_server.start()
-    except Exception as e:  # noqa: BLE001
-        simulator.modbus_server = None
-        print(f"[Server] Warning: Modbus TCP server not started: {e}")
+    from simulator.modbus_server import ModbusSimServer
+    return ModbusSimServer(port=int(os.environ.get("MODBUS_PORT", "5020")), turbine_count=turbine_count)
 
 
 def activate_simulation(run_loop: bool = True, fresh: bool = False, backfill_days: float = 0.0,
                         measured_wind: Optional["MeasuredWindPlayback"] = None) -> None:
-    """啟動模擬來源：起 simulator + 套風場 spec（+ Modbus）。由 ``/api/source/select`` 呼叫、可重入。
+    """啟動模擬來源：起 simulator + 套風場 spec。由 ``/api/source/select`` 呼叫、可重入。
 
     ``fresh=True``：即使開了重啟續跑（``WMOM_LIVE_RESUME``）也不還原存檔，風場從頭開始（WMOM-20261125-03-b）。
     ``backfill_days``＞0：風場從頭開始時先補出這麼多天的歷史，再接著即時運轉（WMOM-20261126-02）；
     ``measured_wind``＝Live 起跑前就套用的實測風況序列。
 
-    ``run_loop=True``（「即時模擬」）＝自由跑連續產資料 + 起 Modbus TCP（給外部 client 讀即時值）。
+    ``run_loop=True``（「即時模擬」）＝自由跑連續產資料；broker 同時起 Modbus TCP（給外部 client 讀即時值）。
     ``run_loop=False``（「產生情境」，DEC-20260720-01 PR B）＝只建 simulator 供批次生成、**不自由跑**、
     **不起 Modbus**（沒有連續即時值可讀）。source_kind 由 broker 依 run_loop 設為 simulation / scenario。
+    Modbus 的起停都在 broker（``_start_modbus`` / ``_stop_modbus``，WMOM-20261210-09），這裡不碰。
     """
     farm_id = farm_registry.ensure_default_farm()
     farm = farm_registry.get_farm(farm_id)
@@ -354,7 +345,6 @@ def activate_simulation(run_loop: bool = True, fresh: bool = False, backfill_day
         except Exception as e:  # noqa: BLE001
             print(f"[Server] Warning: could not apply farm spec: {e}")
 
-    _stop_modbus()  # 舊 simulator 若有 Modbus，先停（switch_mode 會換掉 simulator 物件）
     # 機組規格在 Live 迴圈起跑前套上（broker 在建好模擬器、還原存檔之後才起跑）：起跑後才套的話，前面那幾步用的是
     # 預設規格，而且 update_spec 會和 Live 執行緒同時動同一台機組——回填一起跑就是全速，那段會有好幾分鐘
     broker.switch_mode(
@@ -367,15 +357,12 @@ def activate_simulation(run_loop: bool = True, fresh: bool = False, backfill_day
         turbine_spec=spec,
     )
 
-    if run_loop:
-        _start_modbus_for(broker.simulator)
     kind = "simulation (live free-run)" if run_loop else "scenario (batch, no free-run)"
     print(f"[Server] Simulation source active — {kind}, {turbine_count} turbines")
 
 
 def activate_live(mode: DataSourceMode = DataSourceMode.OPC_DA) -> None:
-    """啟動實際資料對接來源（OPC DA）。"""
-    _stop_modbus()
+    """啟動實際資料對接來源（OPC DA）。模擬器的 Modbus 由 broker 停掉。"""
     broker.switch_mode(DataSourceConfig(mode=mode))
     print(f"[Server] Live source active ({mode.value})")
 
@@ -421,6 +408,13 @@ app.add_middleware(
     allow_methods=CORS_ALLOW_METHODS,
     allow_headers=CORS_ALLOW_HEADERS,
 )
+
+# 422 的回應：請求裡有 NaN / Infinity 時，FastAPI 預設的 422 編不成 JSON、變成 500（WMOM-20261210-06）
+from fastapi.exceptions import RequestValidationError  # noqa: E402
+
+from server.input_checks import validation_error_response  # noqa: E402
+
+app.add_exception_handler(RequestValidationError, validation_error_response)
 
 # Register routers (after app creation to avoid circular imports)
 from server.routers.turbines import router as turbines_router  # noqa: E402
@@ -519,6 +513,9 @@ async def websocket_realtime(ws: WebSocket):
         viewer = await realtime_access.authenticate(ws)
     except realtime_access.RealtimeAuthError as exc:
         await realtime_access.reject(ws, str(exc))
+        return
+    except realtime_access.RealtimeUnavailable as exc:  # 帳號資料庫讀不到（WMOM-20261210-04）
+        await realtime_access.close_unavailable(ws, str(exc))
         return
     except WebSocketDisconnect:
         return
