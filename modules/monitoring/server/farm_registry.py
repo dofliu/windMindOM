@@ -15,7 +15,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:
@@ -46,18 +46,14 @@ _WINDOWS_DEVICE_NAMES = frozenset(
 )
 
 
-# 一座風場運轉之後才會有資料的表：舊資料庫裡這些表都是空的（或沒有），就不是要升級的舊資料
-# （WMOM-20261210-11）。``technicians`` 等一建立就有種子資料的表不列。
-_LEGACY_DATA_TABLES = (
-    "turbine_data",
-    "turbine_data_1m",
-    "turbine_data_10m",
-    "history_events",
-    "work_orders",          # 舊的 /api/maintenance 工單
-    "wmom_work_orders",     # workflow 的工單、料件、成本帳本：人輸入的東西
-    "inventory_items",
-    "cost_ledger_entries",
-)
+# 舊資料庫裡「有列也不算風場資料」的表（WMOM-20261210-11）：``technicians`` 一建立就有種子資料；``sessions``
+# 是一次啟動的紀錄，沒有讀值、事件、工單跟著的話沒有東西可升級。**其他任何表只要有一列就算有資料**——
+# 寧可把說不準的當成有資料（照舊遷移），也不要把人的資料留在原地、開一座空的風場：遷移只在登錄裡還沒有
+# 風場時做，這一次跳過就不會再有下一次。
+_LEGACY_NOT_FARM_DATA = frozenset({"technicians", "sessions"})
+
+# 舊資料庫的狀態：有資料 / 空的 / 被別的程式鎖住看不出來 / 讀不出來（不是 SQLite 檔、壞掉）
+LegacyDbState = Literal["data", "empty", "busy", "unreadable"]
 
 
 class FarmIdConflict(ValueError):
@@ -536,32 +532,50 @@ class FarmRegistry:
 
     # ── Migration ───────────────────────────────────────────────────────
 
-    @staticmethod
-    def legacy_db_has_data(legacy_db_path: Path) -> bool:
-        """舊資料庫裡有沒有一座風場累積下來的資料（讀值、彙整、事件、工單、料件、成本）。
+    # 舊資料庫被鎖住時等多久（秒）。交易中的鎖只有一瞬間；等這麼久還鎖著，是別的程式一直佔著它
+    LEGACY_BUSY_TIMEOUT_S = 5.0
 
-        一建立就有的種子資料（技師名單）不算。只讀、不改那個檔。讀不出來（不是 SQLite 檔、壞掉）回
-        False：搬過去也開不起來，留在原地讓人處理。
+    @classmethod
+    def legacy_db_state(cls, legacy_db_path: Path) -> LegacyDbState:
+        """舊資料庫是哪一種：有風場累積的資料、空的、被鎖住看不出來、讀不出來。
+
+        「空的」＝除了一建立就有的種子資料（``_LEGACY_NOT_FARM_DATA``）以外，沒有任何一張表有列。只讀、不改
+        那個檔（還在 ``-wal`` 裡的資料也看得到）。被別的程式鎖住和「空的」要分開：審查指出原本兩種都回
+        「沒有資料」，鎖住的舊資料庫會被悄悄跳過、從此不再遷移。
+
+        Args:
+            legacy_db_path: 舊資料庫的路徑。
+
+        Returns:
+            ``"data"`` / ``"empty"`` / ``"busy"`` / ``"unreadable"``。
         """
         try:
-            conn = sqlite3.connect(f"{legacy_db_path.resolve().as_uri()}?mode=ro", uri=True)
+            conn = sqlite3.connect(f"{legacy_db_path.resolve().as_uri()}?mode=ro", uri=True,
+                                   timeout=cls.LEGACY_BUSY_TIMEOUT_S)
         except sqlite3.Error:
-            return False
+            return "unreadable"
         try:
-            tables = {
-                row[0]
-                for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-            }
-            for table in _LEGACY_DATA_TABLES:
-                if table in tables and conn.execute(
-                    f'SELECT 1 FROM "{table}" LIMIT 1'  # 表名來自上面的常數，不是外部輸入
-                ).fetchone():
-                    return True
-            return False
+            tables = [row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+            for table in tables:
+                if table in _LEGACY_NOT_FARM_DATA:
+                    continue
+                quoted = table.replace('"', '""')   # 表名來自那個檔自己的 sqlite_master
+                if conn.execute(f'SELECT 1 FROM "{quoted}" LIMIT 1').fetchone():
+                    return "data"
+            return "empty"
+        except sqlite3.OperationalError as exc:
+            busy = getattr(exc, "sqlite_errorcode", None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+            return "busy" if busy or "locked" in str(exc).lower() else "unreadable"
         except sqlite3.Error:
-            return False
+            return "unreadable"
         finally:
             conn.close()
+
+    @classmethod
+    def legacy_db_has_data(cls, legacy_db_path: Path) -> bool:
+        """舊資料庫裡確定有一座風場累積下來的資料（讀值、事件、工單、設定……種子資料不算）。"""
+        return cls.legacy_db_state(legacy_db_path) == "data"
 
     def migrate_legacy_db(self, legacy_db_path: Path) -> Optional[str]:
         """Wrap an existing wind_farm_data.db as the 'legacy' farm.
@@ -575,16 +589,25 @@ class FarmRegistry:
         也只在那個檔裡真的有資料時做（WMOM-20261210-11）：沒設 ``DB_PATH`` 的測試或工具建的是一個空的 DB
         （有表格、沒有讀值）。以前在全新的資料夾第一次開機時照樣把它搬成 ``legacy`` 風場並啟用——新部署的
         電腦只要先跑過一次測試，第一次開機看到的就不是預設的 Z72 風場，而是一座機組規格是空的風場。
+        讀不出來的檔（不是 SQLite、壞掉）留在原地。被別的程式鎖住、看不出有沒有資料的，和以前一樣當成要
+        升級的舊資料遷移——這次跳過的話登錄裡就有風場了，以後不會再遷移。
+
+        ``-wal`` / ``-shm`` 跟著主檔一起搬：沒有正常關閉的舊伺服器留下的最後一段資料在 ``-wal`` 裡，只搬主檔
+        那一段就丟了。
 
         Returns the farm_id if migration occurred, None if already done, farms already exist, the legacy DB
-        holds no data, or there is no legacy DB.
+        holds no data or cannot be read, or there is no legacy DB.
         """
         if not legacy_db_path.exists():
             return None
         if self.list_farms():
             return None
-        if not self.legacy_db_has_data(legacy_db_path):
+        state = self.legacy_db_state(legacy_db_path)
+        if state in ("empty", "unreadable"):
             return None
+        if state == "busy":
+            print(f"[FarmRegistry] Warning: {legacy_db_path} 被別的程式鎖住，看不出裡面有沒有資料；"
+                  "照舊當成要升級的舊資料遷移")
 
         farm_id = "legacy"
 
@@ -593,6 +616,10 @@ class FarmRegistry:
 
         dst = farm_dir / "wind_farm.db"
         shutil.move(str(legacy_db_path), str(dst))
+        for suffix in ("-wal", "-shm"):
+            sidecar = legacy_db_path.with_name(legacy_db_path.name + suffix)
+            if sidecar.exists():
+                shutil.move(str(sidecar), str(dst.with_name(dst.name + suffix)))
 
         self.create_farm(
             farm_id=farm_id,
