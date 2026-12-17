@@ -4,9 +4,10 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from modules.auth.dependencies import require_authenticated, resolve_actor_when_enforced
 from fastapi.responses import StreamingResponse
-from typing import Optional
+from typing import List, Optional
 
-from server.realtime_access import hide_active_faults, sees_active_faults
+from server.answer_access import (
+    hide_answers, sees_answers, visible_events, visible_history_rows, visible_tags)
 
 router = APIRouter(prefix="/api/export", tags=["export"])
 
@@ -64,11 +65,12 @@ EVENT_SEVERITY = {
 async def export_snapshot(request: Request):
     """Export current state of all turbines (JSON with full SCADA tags).
 
-    ``activeFaults`` 的規則同 ``GET /api/turbines``：強制登入時只給主管與管理員（WMOM-20261210-02）。
+    答案的規則同 ``GET /api/turbines``：強制登入時 ``activeFaults`` 與模擬器內部量只給主管與管理員
+    （WMOM-20261210-02 / -16）。
     """
     turbines = get_broker().get_all_turbines()
-    if not sees_active_faults(resolve_actor_when_enforced(request)):
-        turbines = hide_active_faults(turbines)
+    if not sees_answers(resolve_actor_when_enforced(request)):
+        turbines = hide_answers(turbines)
     return {
         "count": len(turbines),
         "data": [t.model_dump() for t in turbines],
@@ -81,6 +83,7 @@ async def export_snapshot(request: Request):
     dependencies=[Depends(require_authenticated())],
 )
 async def export_history(
+    request: Request,
     turbine_id: str = Query(..., description="Turbine ID (e.g. WT001)"),
     start: Optional[str] = Query(None, description="ISO datetime start"),
     end: Optional[str] = Query(None, description="ISO datetime end"),
@@ -93,14 +96,20 @@ async def export_history(
     ready for analysis in Excel, Python pandas, or R.
 
     只有即時風場的讀值（不含情境，WMOM-20261210-08）；這座風場沒有的機組 404（WMOM-20261210-06）。
+
+    強制登入時模擬器內部量只給主管與管理員（WMOM-20261210-16）：其他角色的 JSON 與 CSV 都沒有那些欄位。
     """
     broker = get_broker()
     if not broker.knows_turbine(turbine_id):
         raise HTTPException(404, f"Turbine {turbine_id} not found")
     rows = broker.get_history(turbine_id, start, end, limit)
+    columns = SCADA_CSV_COLUMNS
+    if not sees_answers(resolve_actor_when_enforced(request)):
+        rows = visible_history_rows(rows)
+        columns = visible_tags(SCADA_CSV_COLUMNS)
 
     if format == "csv":
-        return _export_csv(turbine_id, rows)
+        return _export_csv(turbine_id, rows, columns)
 
     # JSON: include expanded scada dict
     return {"turbineId": turbine_id, "count": len(rows), "data": rows}
@@ -112,6 +121,7 @@ async def export_history(
     dependencies=[Depends(require_authenticated())],
 )
 async def export_events(
+    request: Request,
     turbine_id: Optional[str] = Query(None, description="Turbine ID filter"),
     start: Optional[str] = Query(None, description="ISO datetime start"),
     end: Optional[str] = Query(None, description="ISO datetime end"),
@@ -123,9 +133,14 @@ async def export_events(
 
     Supports filtering by turbine_id, time range, and event_type.
     Each event includes a severity level derived from event_type.
+
+    強制登入時答案只給主管與管理員（WMOM-20261210-16）：其他角色只拿到可觀測事件（PLC 事件與運轉狀態轉換）。
     """
     broker = get_broker()
-    events = broker.get_history_events(turbine_id, start, end, limit)
+    if sees_answers(resolve_actor_when_enforced(request)):
+        events = broker.get_history_events(turbine_id, start, end, limit)
+    else:
+        events = visible_events(broker.get_history_events(turbine_id, start, end, limit, observable_only=True))
 
     # Apply event_type filter if specified
     if event_type:
@@ -198,8 +213,15 @@ def _export_events_csv(events: list) -> StreamingResponse:
     )
 
 
-def _export_csv(turbine_id: str, rows: list) -> StreamingResponse:
-    """Generate flattened CSV with SCADA tags as individual columns."""
+def _export_csv(turbine_id: str, rows: list, columns: Optional[List[str]] = None) -> StreamingResponse:
+    """Generate flattened CSV with SCADA tags as individual columns.
+
+    Args:
+        turbine_id: 機組 ID（檔名用）。
+        rows: 歷史讀值的列。
+        columns: 要輸出的 tag 欄位；None＝``SCADA_CSV_COLUMNS`` 全部。
+    """
+    tag_columns = SCADA_CSV_COLUMNS if columns is None else columns
     if not rows:
         return StreamingResponse(
             io.StringIO("No data\n"),
@@ -209,7 +231,7 @@ def _export_csv(turbine_id: str, rows: list) -> StreamingResponse:
 
     # Core columns + all SCADA tags as separate columns
     core_cols = ["timestamp", "turbine_id", "status", "tur_state"]
-    all_cols = core_cols + SCADA_CSV_COLUMNS
+    all_cols = core_cols + tag_columns
 
     output = io.StringIO()
     writer = csv.writer(output)
@@ -230,7 +252,7 @@ def _export_csv(turbine_id: str, rows: list) -> StreamingResponse:
             row.get("status", ""),
             row.get("tur_state", ""),
         ]
-        for tag in SCADA_CSV_COLUMNS:
+        for tag in tag_columns:
             val = scada.get(tag, "")
             csv_row.append(val)
 

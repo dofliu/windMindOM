@@ -761,8 +761,9 @@ def _generate_bulk_in_slot(body: dict, duration: float, step: float) -> dict:
 
 @router.get(
     "/grid",
-    # WMOM-20260716-05h-2：檢視＝任何登入者
-    dependencies=[Depends(require_authenticated())],
+    # 電網的 profile / 覆寫 / 風場事件的覆寫＝誰排了什麼干擾（答案）：只給主管與管理員（WMOM-20261210-16）。
+    # 電網電壓與頻率的讀值在機組的 tag 裡，每個登入者都看得到。不強制登入時放行。
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def get_grid_status():
     """Return current grid model status including mode, profile, and overrides."""
@@ -853,8 +854,8 @@ async def get_storage_stats():
 
 @router.get(
     "/sessions",
-    # WMOM-20260716-05h-2：檢視＝任何登入者
-    dependencies=[Depends(require_authenticated())],
+    # session 的設定裡有情境的故障排程（答案）：只給主管與管理員（WMOM-20261210-16）。不強制登入時放行。
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def list_sessions():
     """List recent sessions."""

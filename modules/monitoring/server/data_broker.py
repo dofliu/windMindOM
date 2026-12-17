@@ -1543,17 +1543,19 @@ class DataBroker:
                            end: Optional[str] = None, limit: int = 500,
                            session_id: Optional[int] = None,
                            source: Optional[str] = None,
-                           event_type: Optional[str] = None) -> List[dict]:
+                           event_type: Optional[str] = None,
+                           observable_only: bool = False) -> List[dict]:
         """Query stored history events (faults, grid, operator actions) with optional filters.
 
         ``session_id`` / ``source``：只回該 session / 該來源的事件（情境調閱用，WMOM-20261021-04）。
         不指定 session 的查詢（Live 歷史頁、事件匯出）排除情境 session 的事件：情境以模擬時間寫入，
-        不排除的話會混進 Live 的時間軸。
+        不排除的話會混進 Live 的時間軸。``observable_only``：只取可能可觀測的事件（給看不到答案的角色，
+        WMOM-20261210-16；呼叫端再經 ``answer_access.visible_events``）。
         """
         return self.storage.query_events(turbine_id, start, end, limit,
                                          session_id=session_id, source=source,
                                          exclude_scenario_sessions=session_id is None,
-                                         event_type=event_type)
+                                         event_type=event_type, observable_only=observable_only)
 
     def record_event(self, event_type: str, source: str, title: str,
                      turbine_id: Optional[str] = None, detail: Optional[str] = None,

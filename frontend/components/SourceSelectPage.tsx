@@ -67,13 +67,21 @@ export interface SelectOutcome {
   status?: number;
 }
 
+/** 情境庫的兩張卡（產生新情境、調閱過去情境）：情境庫只給主管與管理員（WMOM-20261210-16）。 */
+const SCENARIO_CARDS: ReadonlySet<SourceCardId> = new Set<SourceCardId>(['scenario', 'observe']);
+
 interface Props {
   lang?: 'en' | 'zh';
   onSelect: (id: SourceCardId) => void | SelectOutcome | Promise<void | SelectOutcome>;
   onToggleLang?: () => void;
+  /**
+   * 顯不顯示情境庫的兩張卡。登入的角色看不到情境庫（員工、組長、總務）時 App 傳 false——後端也不讓他們
+   * 選這兩種來源。預設顯示。
+   */
+  showScenarioCards?: boolean;
 }
 
-const SourceSelectPage: React.FC<Props> = ({ lang = 'zh', onSelect, onToggleLang }) => {
+const SourceSelectPage: React.FC<Props> = ({ lang = 'zh', onSelect, onToggleLang, showScenarioCards = true }) => {
   const { C } = useTheme();
   const u = (en: string, zh: string) => (lang === 'zh' ? zh : en);
   const [busy, setBusy] = useState<SourceCardId | null>(null);
@@ -154,7 +162,7 @@ const SourceSelectPage: React.FC<Props> = ({ lang = 'zh', onSelect, onToggleLang
             gap: 16,
           }}
         >
-          {CARDS.map(card => (
+          {CARDS.filter(card => showScenarioCards || !SCENARIO_CARDS.has(card.id)).map(card => (
             <Card key={card.id} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontSize: 28, lineHeight: 1 }} aria-hidden>
                 {card.icon}

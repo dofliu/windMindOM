@@ -2277,12 +2277,6 @@ DEC-20261202-03：手冊 QA 答案檔給了學生，「找到的頁」可以照�
 - **不是任何時刻都保證 WAL 小於上限**：有長時間的查詢佔著舊的快照時，checkpoint 搬不過那一點、WAL 不能從頭重用，要等那個查詢結束。這是 WAL 本身的性質，上限與分批都不改變它。
 - 新增會大量刪 `turbine_data` 的路徑時走 `_delete_live_readings`，不要再寫一個交易刪整段。
 
----
-
-## 範本（複製此塊新增 decision）
-
-```markdown
-
 ## DEC-20261206-01 — 直驅的 Z72 輸出齒輪箱的 tag：欄位留著、註明不帶資訊，下一個主版本拿掉；前端在直驅機型不顯示
 
 - **日期**：2026-12-06（WMOM-20261202-02；劉老師：「照你建議，解決掉」）
@@ -2392,6 +2386,35 @@ DEC-20261202-03：手冊 QA 答案檔給了學生，「找到的頁」可以照�
   - 每個 server 有自己的事件迴圈：`start()` 等埠綁好才回來，綁不到回 False 並記下原因（status 的 `running` / `error`）；`stop()` 等埠放開，同一個埠馬上起得來。
   - 批次產生情境時不寫暫存器：Modbus 給的是即時風場（和 OPC UA 一樣）。
 - **審查之後**（同一天）：`start()` 等 5 秒逾時放棄之後，背景執行緒才綁好的埠沒有人關，留下一個在監聽、沒人管的 server（下一次 `start()` 綁不到）。改成監聽成功之後才在 `_publish_lock` 裡公布迴圈、server 與 `running`；每次 `start()` 一個 `cancelled`，放棄的那一次由背景執行緒自己關掉剛綁好的埠，也不動共用的狀態（之後可能有新的一次 `start()` 在用）。Live 執行緒每一步只讀一次 `modbus_server`。測試把 listen 放慢、逾時縮短：舊的程式留下監聽的埠，新的不會。
+
+## DEC-20261217-01 — 強制登入時，「答案」只給主管與管理員；其他角色看到的和真實 SCADA、對外 API 同一條線
+
+- **日期**：2026-12-17（WMOM-20261210-16）
+- **決定的人**：Claude 照 ISSUES.md 裡的建議先做（比照 DEC-20261210-01）；**劉老師還沒確認**。要放寬（例如組長也看得到）改兩個地方：`answer_access.FAULT_VIEW_ROLES`（回應裡給不給）與那幾個端點的 `require_role(Role.SUPERVISOR)`。
+- **問題**：-02 之後 `activeFaults` 只給主管與管理員，但同一個答案還有別的路給任何登入的帳號。這次把監控模組每一個任何登入者可讀的 `GET` 都看過一遍，找到：
+  - 歷史事件（`/api/turbines/{id}/history` 的 `events`、`/api/export/events`、`/api/maintenance/events/compare`）給全部事件：`Fault injected: <情境>`、修好了哪個故障、誰設了風況 / 電網、操作員的命令；狀態轉換事件的停機原因帶模擬器內部的字（`maintenance_lock`、故障情境的代號）。
+  - 讀值的 `scadaTags` 是完整的 dict，帶 `scenario_pack.MODEL_INTERNAL_TAGS`（疲勞損傷、剩餘壽命、不平衡力、齒面磨耗、電驛狀態、單齒缺陷）；`damageTowerFa` 等四個欄位是同樣的內部量。走 `/ws/realtime`、`/api/turbines`、`/api/export/snapshot`，也走歷史（`scada_json`）、CSV 匯出、趨勢。
+  - `/api/turbines/{id}/control/status` 的 `shutdown_cause`、`/api/turbines/{id}/fatigue-alarms`。
+  - 出題用的清單與設定：`/api/faults/scenarios`（每個情境會送出哪些碼——拿警報碼反查就是答案）、`/api/faults/test-plans`、`/api/config/grid`（出題的人設的電網干擾）、`/api/config/sessions`、整個情境庫（`/api/scenarios…`：情境名稱、故障排程的設定、情境的讀值與事件），以及 `/api/source/select` 的 `scenario` / `view`（把情境掛到畫面上）。
+- **決定**：
+  - **一條線**：強制登入（`WMOM_AUTH_ENFORCE=true`）時，「模擬器知道、真實的 SCADA 不知道」的東西只給主管與管理員（會出題與核對答案的人）；員工、組長、財務看到的是真實 SCADA 看得到的——和對外 API、盲測版資料包同一套規則，不另外發明。不強制登入時照舊什麼都看得到（開發與教學）。
+  - **誰算、怎麼遮都在一個檔**：`modules/monitoring/server/answer_access.py`。讀值 `hide_answers`（`activeFaults`＝null、`scadaTags` 拿掉內部量、四個損傷欄位＝null）；存下來的讀值 `visible_history_rows`；tag 清單 `visible_tags`；事件 `visible_events`（逐筆過 `storage.is_observable_event`，PLC 事件的內容只留白名單的欄位，狀態轉換重新組一次、停機原因只留 PLC 看得到的——`scenario_pack.stop_reason` 認得的）。`realtime_access` 改成從這裡取（`/ws/realtime` 每條連線依角色收的做法不變）。
+  - **事件在 SQL 裡先濾**（`Storage.query_events(observable_only=True)`）：`limit` 算的是給出去的筆數，不會因為前面有一串看不到的事件而回空的。SQL 的條件和 `is_observable_event` 一樣嚴，寫壞的 `payload_json` 不會讓查詢出錯。
+  - **整個端點只給主管**（`require_role(Role.SUPERVISOR)`，管理員照例通過）：疲勞警報時間軸、故障情境清單、測試計畫清單、`GET /api/config/grid`、`GET /api/config/sessions`、情境庫全部的 `GET`、`/api/source/select` 的 `scenario` / `view`。盲測版資料包（`/api/scenarios/{id}/pack`）也在裡面：它本來就以檔案交付、受測端不開帳號（資料包守則），拿資料包的是出題的人。
+  - **前端跟著同一條線**（只是畫面，權限由後端擋）：情境庫加進 `SUPERVISOR_ONLY_VIEWS`、來源頁的兩張情境卡不顯示、機組詳情的疲勞分頁不畫累積損傷 / 剩餘壽命 / 警報時間軸（`canSeeAnswers`）。
+  - **守門**：`test_answer_access.py` 的 `REVIEWED_ANY_LOGIN_GETS` 是「看過、確定可以給任何登入者」的 `GET` 清單，和程式裡實際的清單要一樣——新增任何登入者可讀的 `GET` 會讓測試失敗，要看過它回什麼才加進去。
+- **考慮過、沒有採用**：
+  - 組長也看得到：組長派工，但派工要看的是工單與出發前準備卡（本來就只放可觀測資料）。組長看得到答案，員工的卡片評分就沒有意義。
+  - 疲勞分頁整個藏起來：載荷與 DEL 的 tag 在盲測版資料包裡也有，留著；只拿掉內部量。
+  - 讓前端自己濾：同一個帳號用 API 就讀得到，沒有用。
+- **看過、不動的**：風場狀態、風場趨勢、風況設定（操作端要知道現在吹什麼風）、時間倍率、儲存統計、機組規格、風場清單、tag 字典、Modbus 狀態與暫存器表（對過了，沒有內部量）、可用率（只有時數、沒有原因）、準備卡（白名單）、舊的工單表；知識庫的查詢（手冊內容，不是哪一台出了什麼事）；工單（只寫看得到的東西）。
+- **不在這裡做**：`POST /api/source/select` 的 `simulation`＋`fresh=true`（任何登入者可以把風場從頭來過）是操作權限的問題、不是答案外洩，另開 WMOM-20261217-01（同一輪修了：`fresh=true` 要主管）。
+
+---
+
+## 範本（複製此塊新增 decision）
+
+```markdown
 
 ## DEC-{YYYYMMDD}-{NN} — 一句話描述
 

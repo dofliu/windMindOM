@@ -1,10 +1,12 @@
 import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from modules.auth.dependencies import require_authenticated, resolve_actor_when_enforced
+from modules.auth.dependencies import require_authenticated, require_role, resolve_actor_when_enforced
+from modules.auth.roles import Role
 from typing import Dict, Literal, Optional, List
 from datetime import timedelta
 from server.models import TurbineReading, FarmStatus
-from server.realtime_access import hide_active_faults, sees_active_faults
+from server.answer_access import (
+    hide_answers, sees_answers, visible_events, visible_history_rows, visible_tags)
 from simulator.time_utils import iso_utc, utc_now
 
 router = APIRouter(prefix="/api/turbines", tags=["turbines"])
@@ -25,12 +27,13 @@ def get_broker():
 async def list_turbines(request: Request):
     """List all turbines with latest data.
 
-    強制登入時 ``activeFaults``（故障情境＝答案）只給主管與管理員，其他角色是 null（WMOM-20261210-02）。
+    強制登入時答案只給主管與管理員（WMOM-20261210-02 / -16）：其他角色的 ``activeFaults`` 是 null、
+    ``scadaTags`` 沒有模擬器內部量、疲勞損傷的欄位是 null（``answer_access.hide_answers``）。
     """
     turbines = get_broker().get_all_turbines()
-    if sees_active_faults(resolve_actor_when_enforced(request)):
+    if sees_answers(resolve_actor_when_enforced(request)):
         return turbines
-    return hide_active_faults(turbines)
+    return hide_answers(turbines)
 
 
 @router.get(
@@ -157,13 +160,13 @@ async def farm_trend(
     dependencies=[Depends(require_authenticated())],
 )
 async def get_turbine(turbine_id: str, request: Request):
-    """Get single turbine current data（``activeFaults`` 的規則同 ``list_turbines``）."""
+    """Get single turbine current data（答案的規則同 ``list_turbines``）."""
     reading = get_broker().get_turbine(turbine_id)
     if not reading:
         raise HTTPException(status_code=404, detail=f"Turbine {turbine_id} not found")
-    if sees_active_faults(resolve_actor_when_enforced(request)):
+    if sees_answers(resolve_actor_when_enforced(request)):
         return reading
-    return hide_active_faults([reading])[0]
+    return hide_answers([reading])[0]
 
 
 @router.get(
@@ -173,6 +176,7 @@ async def get_turbine(turbine_id: str, request: Request):
 )
 async def get_turbine_history(
     turbine_id: str,
+    request: Request,
     start: Optional[str] = Query(None, description="ISO datetime start"),
     end: Optional[str] = Query(None, description="ISO datetime end"),
     limit: int = Query(500, ge=1, le=10000),
@@ -180,12 +184,20 @@ async def get_turbine_history(
     """Get turbine historical data (from SQLite).
 
     只有即時風場的讀值與事件（不含情境，WMOM-20261210-08）；這座風場沒有的機組 404（WMOM-20261210-06）。
+
+    強制登入時答案只給主管與管理員（WMOM-20261210-16）：其他角色的讀值沒有模擬器內部量，事件只有可觀測的
+    （PLC 事件與運轉狀態轉換；「Fault injected」、故障生命週期、修了哪些故障都不在裡面）。
     """
     broker = get_broker()
     if not broker.knows_turbine(turbine_id):
         raise HTTPException(404, f"Turbine {turbine_id} not found")
     rows = broker.get_history(turbine_id, start, end, limit)
-    events = broker.get_history_events(turbine_id, start, end, min(limit, 1000))
+    if sees_answers(resolve_actor_when_enforced(request)):
+        events = broker.get_history_events(turbine_id, start, end, min(limit, 1000))
+    else:
+        rows = visible_history_rows(rows)
+        events = visible_events(broker.get_history_events(
+            turbine_id, start, end, min(limit, 1000), observable_only=True))
     return {"turbineId": turbine_id, "count": len(rows), "data": rows, "events": events}
 
 
@@ -226,8 +238,9 @@ def fatigue_alarm_history(events: List[dict], turbine_id: str) -> List[Dict[str,
 
 @router.get(
     "/{turbine_id}/fatigue-alarms",
-    # 和歷史頁同一個門檻：任何登入者。疲勞警報是模擬器內部量，只給管理端的畫面，不進對外 API。
-    dependencies=[Depends(require_authenticated())],
+    # 疲勞警報是模擬器內部量（真實 Z72 沒有、會透露劣化程度）：只給主管與管理員（WMOM-20261210-16），
+    # 不進對外 API。不強制登入時放行。
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def get_fatigue_alarm_history(
     turbine_id: str,
@@ -252,6 +265,7 @@ async def get_fatigue_alarm_history(
 )
 async def get_turbine_trend(
     turbine_id: str,
+    request: Request,
     tags: str = Query("WTUR_TotPwrAt,WMET_WSpeedNac", description="Comma-separated SCADA tag IDs"),
     limit: int = Query(120, ge=1, le=3600, description="Max data points"),
 ):
@@ -262,12 +276,17 @@ async def get_turbine_trend(
     Ideal for real-time trend charts.
 
     Example: /api/turbines/WT001/trend?tags=WTUR_TotPwrAt,WGEN_GnBrgTmp1,WNAC_VibMsNacXDir&limit=120
+
+    強制登入時模擬器內部量只給主管與管理員（WMOM-20261210-16）：其他角色要的 tag 裡有內部量就略過
+    （回傳的 ``tags`` 是實際給的那些）。
     """
     b = get_broker()
     if not b.simulator:
         raise HTTPException(400, "Simulator not running")
 
     tag_list = [t.strip() for t in tags.split(",") if t.strip()]
+    if not sees_answers(resolve_actor_when_enforced(request)):
+        tag_list = visible_tags(tag_list)
     history = b.simulator.get_history(turbine_id, limit=limit)
 
     if not history:

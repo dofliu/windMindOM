@@ -627,17 +627,46 @@ def test_switch_away_from_live_allows_supervisor(client, broker, monkeypatch):
 
 
 def test_switch_between_non_live_sources_does_not_require_supervisor(client, broker, monkeypatch):
-    """對照組：目前不是 live（如 simulation）時切到 view，一般登入者即可——不該被新檢查誤擋。"""
+    """對照組：目前不是 live 時選即時模擬，一般登入者即可——不該被「切走 live」的檢查誤擋。
+
+    （原本切到 view；WMOM-20261210-16 起 view / scenario 是情境庫的入口、只給主管，見下面的測試。）
+    """
     monkeypatch.setenv("WMOM_JWT_SECRET", secrets.token_hex(16))
     monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    called = {}
+    monkeypatch.setattr(
+        "server.app.activate_simulation",
+        lambda run_loop=True, fresh=False: called.update(run_loop=run_loop, fresh=fresh),
+    )
     broker._source_active = True
-    broker._source_kind = "simulation"
+    broker._source_kind = "view"
     from modules.auth.tokens import create_access_token
 
     tok = create_access_token(subject="u6", role="employee", name="E")
     r = client.post(
         "/api/source/select",
-        json={"mode": "view"},
+        json={"mode": "simulation"},
         headers={"Authorization": f"Bearer {tok}"},
     )
     assert r.status_code == 200
+    assert called == {"run_loop": True, "fresh": False}
+
+
+# ─── 情境庫的入口要主管（WMOM-20261210-16）──────────────
+
+
+@pytest.mark.parametrize("role", ["employee", "leader", "treasury"])
+@pytest.mark.parametrize("body", [{"mode": "view"}, {"mode": "scenario"}], ids=["view", "scenario"])
+def test_scenario_sources_need_a_supervisor(client, broker, monkeypatch, role, body):
+    """調閱 / 產生情境（題庫）：其他角色 403，而且什麼都沒做。"""
+    monkeypatch.setenv("WMOM_JWT_SECRET", secrets.token_hex(16))
+    monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    called = []
+    monkeypatch.setattr("server.app.activate_simulation", lambda run_loop=True, fresh=False: called.append(fresh))
+    from modules.auth.tokens import create_access_token
+
+    tok = create_access_token(subject="u7", role=role, name="X")
+    r = client.post("/api/source/select", json=body, headers={"Authorization": f"Bearer {tok}"})
+
+    assert r.status_code == 403
+    assert called == [] and broker.source_kind is None
