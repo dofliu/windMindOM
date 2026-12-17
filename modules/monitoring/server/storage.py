@@ -58,6 +58,22 @@ OBSERVABLE_CANDIDATE_SOURCES = OBSERVABLE_EVENT_SOURCES | {"simulator"}
 _GROUND_TRUTH_PAYLOAD_KEYS = frozenset({"scenarioId", "faults"})
 
 
+# ``is_observable_event`` 的 SQL 預篩（``query_events(observable_only=True)``）：白名單來源，或模擬器記的、
+# payload 有 fromState 與 toState 的事件；payload 帶故障 ID 的鍵（``_GROUND_TRUTH_PAYLOAD_KEYS``）不要。
+# 參數＝``sorted(OBSERVABLE_EVENT_SOURCES)``。對合法的 payload 和 ``is_observable_event`` 一樣；payload 不是
+# 合法 JSON 的列不去解析（json_type 遇到會讓整個查詢出錯，所以包在 CASE 裡）——白名單來源的照給、由
+# ``is_observable_event`` 判定。只會多給、不會少給
+_NO_GROUND_TRUTH_KEY_SQL = " AND ".join(
+    f"json_type(payload_json, '$.{key}') IS NULL" for key in sorted(_GROUND_TRUTH_PAYLOAD_KEYS))
+_OBSERVABLE_SQL = (
+    "(CASE WHEN payload_json IS NULL THEN 1 WHEN NOT json_valid(payload_json) THEN 1 "
+    f"ELSE {_NO_GROUND_TRUTH_KEY_SQL} END) AND "
+    f"(source IN ({', '.join('?' * len(OBSERVABLE_EVENT_SOURCES))}) OR (source = 'simulator' AND "
+    "CASE WHEN json_valid(payload_json) THEN json_type(payload_json, '$.fromState') IS NOT NULL "
+    "AND json_type(payload_json, '$.toState') IS NOT NULL ELSE 0 END))"
+)
+
+
 def is_observable_event(event: dict) -> bool:
     """事件是否為「真實 SCADA 也看得到」的可觀測事件（不含任何故障根因）。
 
@@ -1819,10 +1835,16 @@ class Storage:
         source: Optional[str] = None,
         exclude_scenario_sessions: bool = False,
         event_type: Optional[str] = None,
+        observable_only: bool = False,
     ) -> List[dict]:
         """Query history_events with optional turbine, time range, session, source, and limit filters.
 
         ``event_type``：只回這一種事件（篩選在 SQL 裡，``limit`` 算的是篩過的筆數）。
+
+        ``observable_only``（WMOM-20261210-16）：只取可能可觀測的事件——PLC 事件與帶 ``fromState`` /
+        ``toState`` 的運轉狀態轉換，條件在 SQL 裡，``limit`` 算的是篩過的筆數（不然答案類的事件會把名額佔掉）。
+        它只縮小範圍：是不是可觀測仍由呼叫端逐筆過 ``is_observable_event``（``_OBSERVABLE_SQL`` 只會多給、
+        不會少給，``test_answer_access.py`` 會擋）。
 
         給 ``turbine_id`` 時一併回傳風場層事件（``turbine_id IS NULL``）。給 ``session_id`` / ``source``
         時只回該 session / 該來源的事件（情境調閱用，WMOM-20261021-04）。``exclude_scenario_sessions``：
@@ -1848,6 +1870,9 @@ class Storage:
         if event_type is not None:
             query += " AND event_type = ?"
             params.append(event_type)
+        if observable_only:
+            query += " AND " + _OBSERVABLE_SQL
+            params.extend(sorted(OBSERVABLE_EVENT_SOURCES))
         if exclude_scenario_sessions:
             query += (" AND (session_id IS NULL OR session_id NOT IN "
                       "(SELECT id FROM sessions WHERE json_extract(config_json, '$.kind') = ?))")

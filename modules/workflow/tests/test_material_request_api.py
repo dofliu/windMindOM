@@ -261,7 +261,8 @@ def test_submit_for_approval_404_unknown(client):
 
 def test_submit_twice_rejects_409(client, item_id):
     """重覆 submit — 第二次因 state 已 AWAITING_APPROVAL 被擋。
-    （注意：第二次 submit 之前 chain 已建好，所以 chain layer 不擋；MR transition 擋）。
+    （WMOM-20261210-10 起在建 chain 之前就擋下，不留第二條鏈——見
+    ``test_material_request_submit_and_items.py``。）
     """
     mr = _create_mr(client, item_id)
     actor = str(uuid4())

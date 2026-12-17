@@ -10,12 +10,16 @@
 
 import type { AuthRole } from '../services/authClient';
 
-/** 只有主管與管理員看得到的頁面：成本模型、報表、營運、故障模擬——它們的 API 只給主管。 */
+/**
+ * 只有主管與管理員看得到的頁面：成本模型、報表、營運、故障模擬、情境庫——它們的 API 只給主管。
+ * 情境庫（題庫：故障排程就是答案）是 WMOM-20261210-16 加的。
+ */
 export const SUPERVISOR_ONLY_VIEWS: ReadonlySet<string> = new Set([
   'cost',
   'reports',
   'operations',
   'faults',
+  'scenario',
 ]);
 
 /** 看得到全部頁面的角色（管理員全權，和後端一樣）。 */
@@ -31,6 +35,17 @@ const ALL_VIEW_ROLES: ReadonlySet<AuthRole> = new Set<AuthRole>(['supervisor', '
 export function canSeeView(viewId: string, role: AuthRole | null): boolean {
   if (role === null || ALL_VIEW_ROLES.has(role)) return true;
   return !SUPERVISOR_ONLY_VIEWS.has(viewId);
+}
+
+/**
+ * 這個角色看不看得到答案（故障情境、模擬器的內部量：疲勞損傷、剩餘壽命、疲勞警報紀錄；WMOM-20261210-16）。
+ * 和後端的 `answer_access.sees_answers` 同一條線：主管、管理員，或沒有登入（不要求登入的伺服器照舊全部顯示）。
+ * 只是畫面——看不到的角色，後端本來就不給這些資料。
+ *
+ * @param role 登入的角色；`null`＝沒有登入
+ */
+export function canSeeAnswers(role: AuthRole | null): boolean {
+  return role === null || ALL_VIEW_ROLES.has(role);
 }
 
 const ROLE_LABELS: Record<AuthRole, [string, string]> = {

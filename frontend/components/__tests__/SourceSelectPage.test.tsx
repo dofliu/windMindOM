@@ -33,6 +33,18 @@ describe('SourceSelectPage', () => {
     expect(screen.getByText('調閱過去情境')).toBeInTheDocument();
   });
 
+  it('看不到情境庫的角色（showScenarioCards=false）→ 只有實接與即時模擬兩張卡', () => {
+    render(
+      <ThemeProvider>
+        <SourceSelectPage onSelect={vi.fn()} showScenarioCards={false} />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText('實際資料對接')).toBeInTheDocument();
+    expect(screen.getByText('即時模擬')).toBeInTheDocument();
+    expect(screen.queryByText('產生新情境')).not.toBeInTheDocument();
+    expect(screen.queryByText('調閱過去情境')).not.toBeInTheDocument();
+  });
+
   it('點「調閱過去情境」→ onSelect("observe")', async () => {
     const onSelect = vi.fn();
     renderPage(onSelect);

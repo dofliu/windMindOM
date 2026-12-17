@@ -567,7 +567,7 @@ def test_server_lifespan_registers_the_account_lookup(monkeypatch) -> None:
 
 def test_hide_active_faults_does_not_touch_the_original() -> None:
     readings = _readings()
-    hidden = ra.hide_active_faults(readings)
+    hidden = ra.hide_answers(readings)
     assert [r.activeFaults for r in hidden] == [None, None]
     assert readings[0].activeFaults == [FAULT]
     assert hidden[0].model_dump(exclude={"activeFaults"}) == readings[0].model_dump(exclude={"activeFaults"})

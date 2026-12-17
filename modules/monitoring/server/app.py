@@ -50,8 +50,12 @@ async def lifespan(app: FastAPI):
     if migrated:
         print(f"[Server] Migrated legacy database to farm '{migrated}'")
     elif legacy_path.exists():
-        # 已經有風場：不遷移、不換啟用中的風場（見 migrate_legacy_db）
-        print(f"[Server] 已經有風場，不遷移 {legacy_path}（沒設 DB_PATH 的測試或工具建的；可以刪掉）")
+        # 已經有風場、那個檔裡沒有資料、或讀不出來：不遷移、不換啟用中的風場（見 migrate_legacy_db）
+        if FarmRegistry.legacy_db_state(legacy_path) == "unreadable":
+            print(f"[Server] 不遷移 {legacy_path}：讀不出來（不是 SQLite 資料庫，或已經損壞）")
+        else:
+            print(f"[Server] 不遷移 {legacy_path}：已經有風場，或它裡面沒有資料"
+                  "（沒設 DB_PATH 的測試或工具建的；可以刪掉）")
 
     # Determine active farm (used when a source is later selected). WMOM-20260719-04：
     # 開機**不再自動啟動任何資料來源**——使用者登入後於「選擇資料來源」頁挑（實接/即時模擬/

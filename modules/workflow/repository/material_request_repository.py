@@ -80,6 +80,20 @@ class MaterialRequestRuleViolation(Exception):
     """違反 business 規則（如 dispatch state mismatch、business_key 重覆）。"""
 
 
+class UnknownInventoryItem(MaterialRequestRuleViolation):
+    """領料單的明細指到這座風場沒有的料件（WMOM-20261210-10）。
+
+    以前照樣建單：明細的 sku / 名稱 / 單位都是空的，之後發料才失敗。
+
+    Attributes:
+        item_ids: 找不到的料件 ID（排序過）。
+    """
+
+    def __init__(self, item_ids: list[str]) -> None:
+        self.item_ids = item_ids
+        super().__init__("inventory item not found: " + ", ".join(item_ids))
+
+
 @dataclass(frozen=True)
 class ItemMetadata:
     """`MaterialRequestItem.item_id` 對應 InventoryItem 的 view-projection metadata。
@@ -169,6 +183,17 @@ class MaterialRequestRepository:
         work_order_id: UUID | None,
     ) -> MaterialRequest:
         with self._sessionmaker() as sess:
+            # 明細的料件要在這座風場的料件主檔裡（WMOM-20261210-10）；在寫任何東西之前檢查。
+            wanted = {str(item_id) for (item_id, _qty, _kind) in items}
+            known = set(
+                sess.execute(
+                    select(InventoryItemORM.id).where(InventoryItemORM.id.in_(wanted))
+                ).scalars()
+            )
+            missing = sorted(wanted - known)
+            if missing:
+                raise UnknownInventoryItem(missing)
+
             mr_id = uuid4()
             business_key = self._next_business_key(sess, farm_id)
             now = _utc_now()

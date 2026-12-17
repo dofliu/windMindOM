@@ -1,11 +1,12 @@
 /**
  * roleAccess：登入角色看得到哪些頁面（WMOM-20261210-05）。
  *
- * 只給主管的頁面（成本模型、報表、營運、故障模擬）其他角色不列；沒有登入時照舊全部顯示。
+ * 只給主管的頁面（成本模型、報表、營運、故障模擬、情境庫）其他角色不列；沒有登入時照舊全部顯示。
+ * 情境庫與「看不看得到答案」是 WMOM-20261210-16 加的。
  */
 
 import { describe, expect, it } from 'vitest';
-import { authRoleLabel, canSeeView, SUPERVISOR_ONLY_VIEWS } from '../roleAccess';
+import { authRoleLabel, canSeeAnswers, canSeeView, SUPERVISOR_ONLY_VIEWS } from '../roleAccess';
 import type { AuthRole } from '../../services/authClient';
 
 const ALL_VIEWS = [
@@ -25,8 +26,8 @@ const ALL_VIEWS = [
 ];
 
 describe('canSeeView', () => {
-  it('只給主管的頁面是成本模型、報表、營運、故障模擬', () => {
-    expect([...SUPERVISOR_ONLY_VIEWS].sort()).toEqual(['cost', 'faults', 'operations', 'reports']);
+  it('只給主管的頁面是成本模型、報表、營運、故障模擬、情境庫', () => {
+    expect([...SUPERVISOR_ONLY_VIEWS].sort()).toEqual(['cost', 'faults', 'operations', 'reports', 'scenario']);
   });
 
   it.each<AuthRole>(['supervisor', 'admin'])('%s 看得到全部頁面', role => {
@@ -39,11 +40,26 @@ describe('canSeeView', () => {
       'faults',
       'operations',
       'reports',
+      'scenario',
     ]);
   });
 
   it('沒有登入（不要求登入的伺服器）→ 照舊全部顯示', () => {
     expect(ALL_VIEWS.every(view => canSeeView(view, null))).toBe(true);
+  });
+});
+
+describe('canSeeAnswers', () => {
+  it.each<AuthRole>(['supervisor', 'admin'])('%s 看得到答案（故障情境、模擬器內部量）', role => {
+    expect(canSeeAnswers(role)).toBe(true);
+  });
+
+  it.each<AuthRole>(['employee', 'leader', 'treasury'])('%s 看不到', role => {
+    expect(canSeeAnswers(role)).toBe(false);
+  });
+
+  it('沒有登入（不要求登入的伺服器）→ 照舊看得到', () => {
+    expect(canSeeAnswers(null)).toBe(true);
   });
 });
 

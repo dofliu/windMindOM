@@ -182,6 +182,8 @@ async function renderDetail(
      * `initialMounted` docstring，`FarmOverview.test.tsx` 同款先例）。
      */
     mountedScenario?: { id: number; name: string };
+    /** 顯不顯示模擬器的內部量（WMOM-20261210-16）；不給＝元件的預設（顯示）。 */
+    showInternals?: boolean;
   } = {},
 ) {
   const onBack = opts.onBack ?? vi.fn();
@@ -199,6 +201,7 @@ async function renderDetail(
             activeWorkOrder={opts.activeWorkOrder}
             lang={opts.lang ?? 'zh'}
             onNavigateInspection={onNavigateInspection}
+            showInternals={opts.showInternals}
           />
         </ScenarioMountProvider>
       </ThemeProvider>,
@@ -653,6 +656,29 @@ describe('TurbineDetail — Load/Fatigue tab 疲勞警報時間軸', () => {
     const rows = screen.getAllByText(/^2026-03-0\d \d\d:\d\d$/).map(n => n.textContent);
     expect(rows).toEqual(['2026-03-02 05:30', '2026-03-01 22:10']);
     expect(spy.mock.calls.some(c => String(c[0]).includes('/api/turbines/WT003/fatigue-alarms'))).toBe(true);
+  });
+
+  it('看不到答案的角色（showInternals=false）→ 沒有累積損傷 / 剩餘壽命 / 警報時間軸，也不讀警報紀錄', async () => {
+    const spy = stubFetch();
+    await renderDetail({ turbine: makeTurbine({ id: 3 }), showInternals: false });
+    await openFatigue();
+    // 量得到的載荷與 DEL 照舊
+    expect(screen.getByText('WLOD Load & Fatigue')).toBeInTheDocument();
+    expect(screen.getByText('DEL 塔架 FA')).toBeInTheDocument();
+    // 模擬器的內部量整塊不畫（後端也不給這些資料）
+    expect(screen.queryByText('累積損傷與剩餘壽命')).not.toBeInTheDocument();
+    expect(screen.queryByText('預估剩餘壽命')).not.toBeInTheDocument();
+    expect(screen.queryByText('塔架警報')).not.toBeInTheDocument();
+    expect(screen.queryByText('還沒有疲勞警報的紀錄。')).not.toBeInTheDocument();
+    expect(spy.mock.calls.some(c => String(c[0]).includes('/fatigue-alarms'))).toBe(false);
+  });
+
+  it('預設（主管、管理員、沒有登入）→ 累積損傷與剩餘壽命照舊顯示', async () => {
+    stubFetch();
+    await renderDetail({ turbine: makeTurbine({ id: 3 }) });
+    await openFatigue();
+    expect(screen.getByText('累積損傷與剩餘壽命')).toBeInTheDocument();
+    expect(screen.getByText('預估剩餘壽命')).toBeInTheDocument();
   });
 
   it('沒有紀錄 → 顯示說明，不多出警報 badge', async () => {

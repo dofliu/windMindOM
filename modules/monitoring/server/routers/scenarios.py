@@ -16,6 +16,10 @@
 - ``GET  /api/scenarios/{id}/pack/full``                      情境資料包 zip（評分端版，含 ground_truth.json，主管）
 - ``DELETE /api/scenarios/{id}``                              刪除情境（含資料列、事件、標準答案）
 
+誰看得到（WMOM-20261210-16）：情境庫是出題與分析的工具——情境的設定裡有故障排程，摘要、讀值、事件都帶答案，
+所以強制登入時整個情境庫只給主管與管理員（``require_role(Role.SUPERVISOR)``；答案卷與評分端版資料包照舊是
+永遠強制的 ``require_roles``）。不強制登入時放行。
+
 事件隔離（WMOM-20261021-04）：情境 config 帶 ``events_session_isolated: True`` 者，事件以
 ``history_events.session_id`` 隔離；更早的情境沒有此標記，退回模擬時間窗比對（``eventsByTimeWindow``）。
 """
@@ -35,7 +39,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
-from modules.auth.dependencies import require_authenticated, require_role, require_roles
+from modules.auth.dependencies import require_role, require_roles
 from modules.auth.roles import Role
 from server.batch_state import reject_during_batch
 from server.data_broker import _map_state
@@ -270,8 +274,8 @@ def _build_farm_summary(turbines: List[ScenarioTurbineSummary],
 
 @router.get(
     "",
-    # 檢視＝任何登入者
-    dependencies=[Depends(require_authenticated())],
+    # 情境庫＝主管與管理員（見檔頭「誰看得到」）
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def list_scenarios(limit: Annotated[int, Query(ge=1, le=1000)] = 50):
     """列出已保存情境（config_json.kind == "scenario"），最新在前。"""
@@ -323,8 +327,8 @@ def _parse_compare_ids(ids: str) -> List[int]:
 
 @router.get(
     "/compare",
-    # 檢視＝任何登入者（比照單情境摘要）
-    dependencies=[Depends(require_authenticated())],
+    # 情境庫＝主管與管理員
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def compare_scenarios(ids: str) -> ScenarioCompareResponse:
     """跨情境比較摘要並排（A2 Part 1，DEC-20260720-02）：依請求 ``ids`` 的順序並排回傳多個情境的
@@ -351,8 +355,8 @@ async def compare_scenarios(ids: str) -> ScenarioCompareResponse:
 
 @router.get(
     "/{scenario_id}",
-    # 檢視＝任何登入者
-    dependencies=[Depends(require_authenticated())],
+    # 情境庫＝主管與管理員（詮釋資料裡有故障排程）
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def get_scenario(scenario_id: ScenarioId):
     """回傳單一情境的詮釋資料（名稱/風況/時長/故障排程/統計/時間窗）。"""
@@ -430,8 +434,8 @@ async def _load_scenario_summary(scenario_id: int) -> ScenarioSummary:
 
 @router.get(
     "/{scenario_id}/summary",
-    # 檢視＝任何登入者（比照 list/get scenario）
-    dependencies=[Depends(require_authenticated())],
+    # 情境庫＝主管與管理員（摘要裡有每台機組的故障數、累積損傷、剩餘壽命）
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def get_scenario_summary(scenario_id: ScenarioId) -> ScenarioSummary:
     """情境物理摘要（單一情境）。實作見 ``_load_scenario_summary``（與 ``compare_scenarios`` 共用）。"""
@@ -668,8 +672,8 @@ def _aggregate_scenario_farm_status(turbines: List[TurbineReading]) -> FarmStatu
 @router.get(
     "/{scenario_id}/turbines",
     response_model=List[TurbineReading],
-    # 檢視＝任何登入者（比照 /api/turbines 與其餘情境檢視端點）
-    dependencies=[Depends(require_authenticated())],
+    # 情境庫＝主管與管理員（讀值帶 activeFaults 與模擬器內部量）
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def get_scenario_turbines(scenario_id: ScenarioId) -> List[TurbineReading]:
     """該情境每台機組的最後一筆讀數（PR C Phase 1 情境掛載：FarmOverview/TurbineDetail 唯讀顯示用）。
@@ -687,8 +691,8 @@ async def get_scenario_turbines(scenario_id: ScenarioId) -> List[TurbineReading]
 @router.get(
     "/{scenario_id}/farm-status",
     response_model=FarmStatus,
-    # 檢視＝任何登入者（比照 /api/turbines/farm-status 與其餘情境檢視端點）
-    dependencies=[Depends(require_authenticated())],
+    # 情境庫＝主管與管理員
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def get_scenario_farm_status(scenario_id: ScenarioId) -> FarmStatus:
     """該情境的風場層 KPI（PR C Phase 1 情境掛載：FarmOverview 唯讀顯示用）。格式對齊即時
@@ -703,8 +707,8 @@ async def get_scenario_farm_status(scenario_id: ScenarioId) -> FarmStatus:
 
 @router.get(
     "/{scenario_id}/turbines/{turbine_id}/history",
-    # 檢視＝任何登入者
-    dependencies=[Depends(require_authenticated())],
+    # 情境庫＝主管與管理員（讀值帶模擬器內部量、事件帶故障注入的標記）
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def get_scenario_turbine_history(scenario_id: ScenarioId, turbine_id: str,
                                        limit: Annotated[int, Query(ge=1, le=100_000)] = 2000,
@@ -885,8 +889,8 @@ async def _pack_response(scenario_id: int, include_ground_truth: bool) -> FileRe
 
 @router.get(
     "/{scenario_id}/pack",
-    # 盲測版（不含答案）＝任何登入者，比照情境調閱
-    dependencies=[Depends(require_authenticated())],
+    # 盲測版（不含答案）也只給主管與管理員：資料包由出題的人下載、以檔案交給受測端（受測端不開帳號）
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def download_scenario_pack(scenario_id: ScenarioId) -> FileResponse:
     """情境資料包 zip（設計文件 §5.1，盲測版：不含 ``ground_truth.json``）。

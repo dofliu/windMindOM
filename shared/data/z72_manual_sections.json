@@ -1,5 +1,5 @@
 {
- "source": "docs/__Z72UserManual.pdf（HEL0378LR03, Harakosan Europe BV）",
+ "source": "docs/__Z72UserManual.pdf（HE-0378-R03, Harakosan Europe BV）",
  "pages": 135,
  "sections": [
   {
@@ -928,7 +928,7 @@
   },
   {
    "id": "11.7",
-   "title": "Selecting the active PLn curve",
+   "title": "Selecting the active P-n curve",
    "level": 2,
    "start_page": 96,
    "end_page": 100
