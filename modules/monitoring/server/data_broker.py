@@ -20,6 +20,7 @@ from server.storage import Storage, reading_timestamp
 from server.farm_registry import FarmRegistry
 from server.live_archive import ArchiveIndexError, LiveArchive, day_start
 from server.live_history import LiveHistory
+from server.memory_release import release_free_memory
 from simulator import checkpoint as live_checkpoint
 from simulator.bulk_events import BulkEvent
 from simulator.engine import WindFarmSimulator
@@ -1436,7 +1437,11 @@ class DataBroker:
             "cleanup": {...}, "error": str（歸檔出錯時才有）}``。
         """
         with self._retention_lock:
-            return self._run_retention()
+            result = self._run_retention()
+        # 歸檔一天的讀值是配置的峰值；過了之後把 glibc 留著沒用的空閒記憶體還給系統，RSS 才不會一階一階往上
+        # （WMOM-20261210-15，見 server/memory_release.py）
+        release_free_memory()
+        return result
 
     def _run_retention(self) -> Dict[str, object]:
         storage = self.storage
