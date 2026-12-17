@@ -48,13 +48,16 @@ def manual_pages() -> List[str]:
 
 
 def _squash(text: str) -> str:
-    """比對摘錄用：去掉所有空白與連字號、統一引號（PDF 抽出來的字常被斷開，例 ``accessibl e``）。
+    """比對摘錄用：去掉所有空白、統一引號與各種橫線（PDF 抽出來的字常被斷開，例 ``accessibl e``）。
 
-    連字號全部不比（WMOM-20261210-12）：行尾的連字號分不出是斷字（``accelerat-`` / ``ions``）還是字本身有
-    （``off-`` / ``line``），摘錄寫成一行時兩種都對得上。
+    兩個字母之間的連字號不比（WMOM-20261210-12）：行尾的連字號分不出是斷字（``accelerat-`` / ``ions``）還是字
+    本身有（``off-`` / ``line``），摘錄寫成一行時兩種都對得上。數字旁邊的照比——負號與範圍（``-5``、``5-95``）
+    是內容，不能因為拿掉橫線就對上 ``5``、``595``（審查指出原本全部拿掉太寬）；各種橫線（en dash、減號…）
+    先統一成 ``-``。
     """
     text = text.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
-    text = re.sub(r"[-‐‑‒–—]", "", text)
+    text = re.sub(r"[‐‑‒–—−]", "-", text)
+    text = re.sub(r"(?<=[A-Za-z])-\s*(?=[A-Za-z])", "", text)
     return re.sub(r"\s+", "", text)
 
 
@@ -62,7 +65,7 @@ def quote_on_page(quote: str, page: int) -> bool:
     """摘錄是否出現在手冊的那一頁（忽略空白差異）。"""
     pages = manual_pages()
     wanted = _squash(quote)
-    if not 1 <= page <= len(pages) or not wanted:   # 只有空白或連字號的摘錄不算
+    if not 1 <= page <= len(pages) or not re.search(r"[A-Za-z0-9]", wanted):   # 只有空白或橫線的摘錄不算
         return False
     return wanted in _squash(pages[page - 1])
 

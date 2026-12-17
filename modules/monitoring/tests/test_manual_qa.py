@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -150,6 +151,33 @@ def test_hyphens_do_not_decide_whether_an_excerpt_is_on_a_page(qa: ModuleType) -
     assert not qa.quote_on_page("yaw timeLouts at locations", page)   # 6.x 的擷取結果
     assert not qa.quote_on_page("yaw time-outs at sea", page)
     assert not qa.quote_on_page("---", page) and not qa.quote_on_page(" - ", page), "只剩連字號的摘錄不算"
+
+
+def test_a_hyphen_next_to_a_number_is_part_of_the_excerpt(qa: ModuleType) -> None:
+    """負號與數字範圍是內容：拿掉橫線就對上別的數字的話，核對抓不到抄錯的設定值（審查的發現）。"""
+    assert qa._squash("-5 °C") != qa._squash("5 °C")
+    assert qa._squash("5-95°") != qa._squash("595°")
+    assert qa._squash("400-700 V") != qa._squash("400700 V")
+    # 各種橫線算同一個：手冊印的是減號或 en dash、摘錄打的是鍵盤上的連字號，照樣對得上
+    assert qa._squash("−5 °C") == qa._squash("-5 °C") == qa._squash("–5 °C")
+    assert qa._squash("5 – 95°") == qa._squash("5-95°")
+    # 兩個字母之間的不比：斷字與字本身的連字號都對得上
+    assert qa._squash("accelerat-\nions") == qa._squash("accelerations")
+    assert qa._squash("off-\nline") == qa._squash("off-line") == qa._squash("offline")
+    assert qa._squash("phase R-S") == qa._squash("phase RS")
+
+
+def test_a_wrong_number_range_is_not_on_the_page(qa: ModuleType) -> None:
+    """用手冊真的印的一段範圍核對：改掉橫線旁的數字、或拿掉橫線，都對不上那一頁。"""
+    pages = qa.manual_pages()
+    found = next(((i + 1, m.group(0)) for i, text in enumerate(pages)
+                  for m in [re.search(r"\b\d{2,4}-\d{2,4}\b", text)] if m), None)
+    assert found is not None, "（手冊裡找不到數字範圍：這個測試就沒有東西可核對）"
+    page, printed = found
+    low, high = printed.split("-")
+    assert qa.quote_on_page(printed, page)
+    assert not qa.quote_on_page(f"{low}{high}", page) or f"{low}{high}" in qa._squash(pages[page - 1])
+    assert not qa.quote_on_page(f"{low}-{high}9", page) or f"{low}-{high}9" in qa._squash(pages[page - 1])
 
 
 def test_an_old_pypdf_is_refused_with_the_reason(monkeypatch: pytest.MonkeyPatch) -> None:
