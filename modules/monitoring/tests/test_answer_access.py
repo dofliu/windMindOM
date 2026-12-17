@@ -20,7 +20,7 @@ import secrets
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Iterator, List, Optional
 
 import pytest
 from fastapi import FastAPI
@@ -41,13 +41,10 @@ from server.models import TurbineReading  # noqa: E402
 from server.routers import config as config_ep  # noqa: E402
 from server.routers import control as control_ep  # noqa: E402
 from server.routers import export as export_ep  # noqa: E402
-from server.routers import farms as farms_ep  # noqa: E402
 from server.routers import faults as faults_ep  # noqa: E402
 from server.routers import i18n as i18n_ep  # noqa: E402
 from server.routers import maintenance as maintenance_ep  # noqa: E402
-from server.routers import modbus as modbus_ep  # noqa: E402
 from server.routers import operations as operations_ep  # noqa: E402
-from server.routers import replay as replay_ep  # noqa: E402
 from server.routers import scenarios as scenarios_ep  # noqa: E402
 from server.routers import source as source_ep  # noqa: E402
 from server.routers import turbines as turbines_ep  # noqa: E402
@@ -316,6 +313,19 @@ class _GridModel:
         return {"mode": "manual", "profile": "voltage_dip", "event_voltage_v": 2800.0}
 
 
+class _WindModel:
+    def get_status(self) -> Dict[str, object]:
+        return {"mode": "manual", "profile": "gust", "override_wind_speed": 18.0, "weather_in_front": True,
+                "measured": {"name": "出題用的那份實測風況"}}
+
+
+class _OmLoop:
+    enabled = True
+
+    def availability(self, start: datetime, end: datetime) -> Dict[str, object]:
+        return {"turbines": [{"turbine_id": "WT001", "unplanned_downtime_hours": 3.0}], "farm": {}}
+
+
 class _FaultEngine:
     def get_fault_status(self) -> List[Dict[str, object]]:
         return [dict(FAULT)]
@@ -330,6 +340,7 @@ class _Simulator:
     def __init__(self) -> None:
         self.turbines = {"WT001": _Model()}
         self.grid_model = _GridModel()
+        self.wind_model = _WindModel()
         self.fault_engine = _FaultEngine()
 
     def get_history(self, turbine_id: str, limit: int = 120) -> List[dict]:
@@ -342,7 +353,11 @@ class _Broker:
     def __init__(self, store: Storage) -> None:
         self.storage = store
         self.simulator = _Simulator()
+        self.om_loop = _OmLoop()
         self.source_active, self.source_kind = True, "simulation"
+
+    def live_clock(self) -> Optional[datetime]:
+        return datetime(2026, 12, 10, 1, tzinfo=timezone.utc)
 
     def get_all_turbines(self) -> List[TurbineReading]:
         return [_reading("WT001"), _reading("WT002")]
@@ -365,7 +380,8 @@ class _Broker:
         self.source_kind = "view"
 
 
-ROUTERS = (turbines_ep, export_ep, faults_ep, maintenance_ep, control_ep, config_ep, scenarios_ep, source_ep)
+ROUTERS = (turbines_ep, export_ep, faults_ep, maintenance_ep, control_ep, config_ep, scenarios_ep, source_ep,
+           i18n_ep, operations_ep)
 
 
 @pytest.fixture
@@ -378,7 +394,7 @@ def client(storage: Storage, monkeypatch) -> TestClient:
     broker = _Broker(storage)
     app = FastAPI()
     for module in ROUTERS:
-        monkeypatch.setattr(module, "get_broker", lambda: broker)
+        monkeypatch.setattr(module, "get_broker", lambda: broker, raising=False)   # i18n 不用 broker
         app.include_router(module.router)
     return TestClient(app)
 
@@ -403,6 +419,10 @@ FILTERED = [
     "/api/maintenance/events/compare?turbine_ids=WT001",
     "/api/turbines/WT001/trend?tags=WTUR_TotPwrAt,WLOD_RulHours,WLOD_DmgTwrFa,WGDC_Rly27St",
     "/api/control/WT001/status",
+    "/api/i18n/tags",
+    "/api/i18n/tags?lang=zh",
+    "/api/i18n/tags/all",
+    "/api/i18n/tags/registry",
 ]
 
 
@@ -494,7 +514,10 @@ def test_staff_control_status_hides_the_internal_stop_cause(client: TestClient, 
 SUPERVISOR_ONLY = [
     "/api/turbines/WT001/fatigue-alarms",
     "/api/config/grid",
+    "/api/config/wind",
+    "/api/config/wind/series",
     "/api/config/sessions",
+    "/api/operations/availability",
     "/api/faults/scenarios",
     "/api/faults/test-plans",
     "/api/faults/active",
@@ -520,8 +543,9 @@ def test_answer_pages_are_for_supervisors(client: TestClient, monkeypatch, path:
         assert client.get(path, headers=_auth(role)).status_code in (200, 404), role
 
 
-@pytest.mark.parametrize("path", ["/api/config/grid", "/api/config/sessions", "/api/faults/scenarios",
-                                  "/api/faults/test-plans", "/api/scenarios"])
+@pytest.mark.parametrize("path", ["/api/config/grid", "/api/config/wind", "/api/config/wind/series",
+                                  "/api/config/sessions", "/api/operations/availability",
+                                  "/api/faults/scenarios", "/api/faults/test-plans", "/api/scenarios"])
 def test_answer_pages_stay_open_when_login_is_not_enforced(client: TestClient, path: str) -> None:
     assert client.get(path).status_code == 200
 
@@ -560,8 +584,6 @@ REVIEWED_ANY_LOGIN_GETS: Dict[str, str] = {
     "/api/maintenance/technicians": "技師名單",
     "/api/control/{turbine_id}/status": "visible_shutdown_cause",
     "/api/config": "資料來源與機組數",
-    "/api/config/wind": "風況設定（風是量得到的環境量）",
-    "/api/config/wind/series": "實測風況序列的清單",
     "/api/config/simulation/time-scale": "時間倍率",
     "/api/config/storage/stats": "資料庫的列數與大小",
     "/api/config/turbine-spec": "機組規格",
@@ -569,18 +591,39 @@ REVIEWED_ANY_LOGIN_GETS: Dict[str, str] = {
     "/api/farms": "風場清單",
     "/api/farms/active": "啟用中的風場",
     "/api/farms/{farm_id}": "風場設定",
-    "/api/i18n/tags": "tag 的名稱（靜態）",
-    "/api/i18n/tags/all": "tag 的名稱（靜態）",
-    "/api/i18n/tags/registry": "tag 註冊表（靜態）",
+    "/api/i18n/tags": "tag 的名稱（靜態）：hide_internal_tags",
+    "/api/i18n/tags/all": "tag 的名稱（靜態）：hide_internal_tags",
+    "/api/i18n/tags/registry": "tag 註冊表（靜態）：visible_tags",
     "/api/modbus/status": "Modbus server 的狀態",
     "/api/modbus/registers": "暫存器對照表（靜態，沒有內部量）",
-    "/api/operations/availability": "可用率與停機時數（沒有原因）",
     "/api/operations/work-orders/{work_order_id}/briefing": "準備卡（白名單欄位，和對外 API 同一張）",
     "/api/source/status": "有沒有選資料來源",
+    # 其他模組（工單、料件、簽核、工作表、定檢排程都是人填的或系統依看得到的東西開的；運維閉環自動開的工單
+    # 只寫事件碼、PLC 文字、訊號值——test_om_loop.py 守著，修了哪些故障不寫在工單上）
+    "/api/workflow/work-orders": "工單（自動開的只寫看得到的東西）",
+    "/api/workflow/work-orders/{work_order_id}": "工單",
+    "/api/workflow/approvals/pending": "待簽清單",
+    "/api/workflow/material-requests": "領料單",
+    "/api/workflow/material-requests/{material_request_id}": "領料單",
+    "/api/workflow/inventory": "料件",
+    "/api/workflow/inventory/{item_id}": "料件",
+    "/api/workflow/inventory/{item_id}/adjustments": "料件異動",
+    "/api/workflow/warehouses": "倉庫",
+    "/api/workflow/inspection-schedules": "定檢排程（只有週期）",
+    "/api/workflow/inspection-schedules/{schedule_id}": "定檢排程",
+    "/api/workflow/day-work-forms": "當日工作表",
+    "/api/workflow/day-work-forms/by-date": "當日工作表",
+    "/api/workflow/day-work-forms/{form_id}": "當日工作表",
+    "/api/knowledge/info": "手冊語料的統計",
 }
 
-_ROUTER_MODULES = (config_ep, control_ep, export_ep, farms_ep, faults_ep, i18n_ep, maintenance_ep, modbus_ep,
-                   operations_ep, replay_ep, scenarios_ep, source_ep, turbines_ep)
+# 路由層沒有掛登入 / 角色 dependency 的 GET：不用登入的（健康檢查、登入模式、API 文件），或在函式參數裡自己驗的
+#（帳號相關）。新增這種 GET 之前同樣先想它帶不帶答案。
+REVIEWED_UNGATED_GETS = {
+    "/api/health", "/api/auth/mode",                              # 不用登入
+    "/api/auth/me", "/api/auth/users", "/api/auth/api-keys",      # 函式參數裡驗 token / 管理員
+    "/docs", "/docs/oauth2-redirect", "/openapi.json", "/redoc",  # FastAPI 的 API 文件
+}
 
 
 def _gates(route: object) -> List[str]:
@@ -593,14 +636,36 @@ def _gates(route: object) -> List[str]:
     return names
 
 
+def _app_get_routes() -> Iterator[object]:
+    """伺服器實際掛上去的每一條 GET 路由（全部模組：monitoring、workflow、cost、reporting、knowledge、auth）。"""
+    from server.app import app
+
+    for route in app.routes:
+        # 新版 FastAPI 的 include_router 是延後展開的：app.routes 裡是一包一包的 router，要取展開後的路由
+        expand = getattr(route, "effective_route_contexts", None)
+        routes = [route] if expand is None else list(expand() if callable(expand) else expand)
+        for each in routes:
+            if "GET" in (getattr(each, "methods", None) or ()):
+                yield each
+
+
 def test_every_any_login_get_has_been_reviewed() -> None:
-    any_login = set()
-    for module in _ROUTER_MODULES:
-        for route in module.router.routes:
-            if "GET" in getattr(route, "methods", ()) and _gates(route) == ["require_authenticated"]:
-                any_login.add(route.path)
+    """整個伺服器裡任何登入者都能打的 GET＝審過的清單（原本只看 monitoring 的 router，審查指出其他模組沒守）。"""
+    any_login = {route.path for route in _app_get_routes() if _gates(route) == ["require_authenticated"]}
+    assert len(any_login) > 30, "（沒有列到路由：這個測試就守不住東西）"
     assert any_login == set(REVIEWED_ANY_LOGIN_GETS), (
         "任何登入者都能打的 GET 和審過的清單不一樣：新增的端點先確認不帶答案（見清單上面的說明）")
+
+
+def test_every_get_without_a_route_level_gate_is_known() -> None:
+    ungated = {route.path for route in _app_get_routes() if _gates(route) == []}
+    assert ungated == REVIEWED_UNGATED_GETS, "新增沒有掛登入檢查的 GET 之前先確認它不帶答案"
+
+
+def test_every_other_get_has_a_role_or_key_gate() -> None:
+    """剩下的 GET 都掛了角色（``require_role`` / ``require_roles``）或 API 金鑰——沒有第四種。"""
+    kinds = {tuple(_gates(route)) for route in _app_get_routes()}
+    assert kinds <= {(), ("require_authenticated",), ("require_role",), ("require_roles",), ("require_api_key",)}, kinds
 
 
 def test_no_internal_quantity_in_the_modbus_registers() -> None:

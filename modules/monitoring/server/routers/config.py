@@ -250,8 +250,9 @@ async def set_simulation(config: SimulationConfigRequest):
 
 @router.get(
     "/wind",
-    # WMOM-20260716-05h-2：檢視＝任何登入者
-    dependencies=[Depends(require_authenticated())],
+    # 風況設定是模擬器的旋鈕（誰設了哪個風況、播哪份實測序列、天氣模型的內部狀態），和電網設定一樣只給
+    # 主管與管理員（WMOM-20261210-16；風本身量得到——在讀值裡）。enforce 關時放行。
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def get_wind_status():
     """Get current wind model status (auto/manual, override values)."""
@@ -385,7 +386,8 @@ async def import_wind_series(req: WindSeriesImportRequest):
 
 @router.get(
     "/wind/series",
-    dependencies=[Depends(require_authenticated())],
+    # 序列名稱是自訂文字（不進資料包 / 對外 API），清單和風況設定一樣只給主管（WMOM-20261210-16）
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def list_wind_series():
     """目前風場匯入過的實測風況序列（不含資料）。"""

@@ -3,7 +3,7 @@
  *
  * 端點（都在後端，這裡只包裝）：
  *   - `GET /api/operations/finance`（主管）：收入、停機少收、帳本的支出、淨額、每台機組（DEC-20261127-02）
- *   - `GET /api/operations/availability`（登入）：可用率、停機時數、發電量（DEC-20261126-04）
+ *   - `GET /api/operations/availability`（主管，WMOM-20261210-16）：可用率、停機時數、發電量（DEC-20261126-04）
  *   - `GET/PUT /api/operations/fault-generator`、`/crew`（主管）：自動運轉的設定（DEC-20261126-08）
  *   - `GET/PUT /api/operations/inspection-plan`（主管）：自動定檢計畫（DEC-20261127-05）
  *   - `/api/config/wind`、`/api/config/wind/series[...]`（主管）：實測風況（DEC-20261127-03）

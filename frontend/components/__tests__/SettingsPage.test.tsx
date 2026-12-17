@@ -595,6 +595,75 @@ describe('SettingsPage 系統設定面板', () => {
     expect(screen.queryByRole('heading', { name: '模擬設定目前不可調整' })).not.toBeInTheDocument();
   });
 
+  // ── 風況 / 電網的設定只給主管與管理員（WMOM-20261210-16）────────────────
+
+  /** 員工 / 組長 / 財務看到的設定頁：`showLiveTuning={false}`。 */
+  async function renderForStaff(): Promise<void> {
+    await act(async () => {
+      render(
+        <ThemeProvider>
+          <SettingsPage
+            settings={makeSettings(DataSourceType.SIMULATION)}
+            onSave={vi.fn()}
+            lang="zh"
+            showLiveTuning={false}
+          />
+        </ThemeProvider>,
+      );
+    });
+  }
+
+  function getCalls(urlPart: string): number {
+    return fetchMock.mock.calls.filter(
+      ([u, init]) =>
+        String(u).includes(urlPart) &&
+        ((init as RequestInit | undefined)?.method ?? 'GET').toUpperCase() === 'GET',
+    ).length;
+  }
+
+  it('showLiveTuning=false → 沒有風況 / 電網控制，也不輪詢它們的狀態（後端對這些角色回 403）', async () => {
+    await renderForStaff();
+    await act(async () => {
+      vi.advanceTimersByTime(11000); // 兩輪 5 秒輪詢
+    });
+    expect(screen.queryByRole('heading', { name: '風況控制' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '電網控制' })).not.toBeInTheDocument();
+    expect(getCalls('/api/config/wind')).toBe(0);
+    expect(getCalls('/api/config/grid')).toBe(0);
+    // 其他區塊照舊，來源狀態照樣輪詢（3 次：mount + 兩輪）
+    expect(screen.getByRole('heading', { name: '模擬參數' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '風機規格' })).toBeInTheDocument();
+    expect(getCalls('/api/source/status')).toBe(3);
+    // 連得上後端：不顯示「無法連線」（以前這個狀態由風況的輪詢回報）
+    expect(screen.queryByText(/無法連線到後端 API/)).not.toBeInTheDocument();
+  });
+
+  it('showLiveTuning=false、後端連不上 → 仍顯示「無法連線到後端 API」', async () => {
+    fetchMock.mockImplementation(() => Promise.reject(new Error('down')));
+    await renderForStaff();
+    expect(screen.getByText(/無法連線到後端 API/)).toBeInTheDocument();
+  });
+
+  it('風況 / 電網狀態被擋下（403）→ 不把錯誤內容當成狀態畫出來', async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'GET' && (url.includes('/api/config/wind') || url.includes('/api/config/grid'))) {
+        return Promise.resolve({
+          ok: false,
+          status: 403,
+          json: async () => ({ detail: 'requires supervisor' }),
+        } as unknown as Response);
+      }
+      return defaultFetch(input, init);
+    });
+    await renderSettings(makeSettings(DataSourceType.SIMULATION));
+    // 兩個區塊都沒有「模式」那一行（以前 {detail} 被當成狀態，畫出一行空的「模式:」）
+    expect(screen.queryByText(/模式/)).not.toBeInTheDocument();
+    // 有回應＝後端連得上
+    expect(screen.queryByText(/無法連線到後端 API/)).not.toBeInTheDocument();
+  });
+
   it('編輯模擬參數後來源在背景被切走（5 秒輪詢翻轉 gate）→ 儲存不夾帶 stale 值', async () => {
     // review Must-fix 回歸 + 覆蓋 5 秒輪詢：先 simulation（模擬參數可編輯）→ 改風機數 99（未存）→
     // 輪詢後來源改回 view（gate 翻真、Section 隱藏）→ 儲存時應把模擬參數還原成 settings，避免

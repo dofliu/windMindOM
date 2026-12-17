@@ -470,7 +470,14 @@ const AppShell: React.FC = () => {
       case 'tour':
         return <GuidedTourPage lang={lang} />;
       case 'settings':
-        return <SettingsPage settings={settings} onSave={saveSettings} lang={lang} />;
+        return (
+          <SettingsPage
+            settings={settings}
+            onSave={saveSettings}
+            lang={lang}
+            showLiveTuning={canSeeAnswers(role)}
+          />
+        );
       default:
         return null;
     }
