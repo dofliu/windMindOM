@@ -14,13 +14,13 @@
 | Status | Count |
 |--------|------|
 | open | 4 |
-| in_progress | 3 |
+| in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 211 |
+| done | 212 |
 | **total** | **220** |
 
-最後更新：2026-12-17（**WMOM-20261210-16 done**（DEC-20261217-01，政策照建議先做、劉老師還沒確認）：強制登入時，模擬器知道、真實 SCADA 不知道的東西（故障情境、注入與修復的紀錄、模擬器內部量、風況 / 電網設定、可用率的分類、題庫）只給主管與管理員，其他角色和對外 API 同一條線；規則都在 `server/answer_access.py`，守門測試走整個 app 的每一個 `GET`。**WMOM-20261210-10 / -11 / -12 / -14 done**：領料單送簽被拒不留簽核鏈、明細的料件要存在；空的舊資料庫不搬成 legacy 風場；手冊的核對改用 pypdf 7（15 句摘錄與文件編號改回手冊印的連字號）；回填中重啟後說明「接著回填」。新開並完成 **WMOM-20261217-01**（即時模擬從頭開始要主管）。**WMOM-20261210-15** 長跑中（15 個資料日不重啟，比較預設 malloc 與 `MALLOC_ARENA_MAX=2`）。open 4 / in_progress 3 / deferred 2 / done 211 = 220。詳見 `work-logs/2026-12/2026-12-17-answer-visibility-and-low-issues.md`）。
+最後更新：2026-12-17（**WMOM-20261210-16 done**（DEC-20261217-01，政策照建議先做、劉老師還沒確認）：強制登入時，模擬器知道、真實 SCADA 不知道的東西（故障情境、注入與修復的紀錄、模擬器內部量、風況 / 電網設定、可用率的分類、題庫）只給主管與管理員，其他角色和對外 API 同一條線；規則都在 `server/answer_access.py`，守門測試走整個 app 的每一個 `GET`。**WMOM-20261210-10 / -11 / -12 / -14 done**：領料單送簽被拒不留簽核鏈、明細的料件要存在；空的舊資料庫不搬成 legacy 風場；手冊的核對改用 pypdf 7（15 句摘錄與文件編號改回手冊印的連字號）；回填中重啟後說明「接著回填」。新開並完成 **WMOM-20261217-01**（即時模擬從頭開始要主管）。**WMOM-20261210-15 done**：記憶體隨資料日上升不是洩漏，是 glibc 留著沒還的空閒記憶體——保留期之後 `malloc_trim`，新舊對照（各 3 台、回填 7 天）熱資料滿了之後舊版每天的中位數 394 → 438 MB、新版 335–361 MB 不往上；`MALLOC_ARENA_MAX=2` 沒有幫助。open 4 / in_progress 2 / deferred 2 / done 212 = 220。詳見 `work-logs/2026-12/2026-12-17-answer-visibility-and-low-issues.md`）。
 
 前次最後更新：2026-12-13（**WMOM-20261210-03 ～ -09 done**（DEC-20261213-01 ～ -03）：`farm_id` 只收登錄過的風場、新風場的 ID 不分大小寫不能重複；停用、恢復、重設密碼之後舊的 token 馬上失效（每次驗 token 查帳號、token 帶登入版本、版本在資料庫裡加）；正式模式的前端以登入的帳號為準、登入前只顯示登入頁、派工改成選人、選單依角色、跟著別的分頁換人；設定類端點檢查輸入（機組規格每個數字欄位都有上下限）；拿掉每次都 500 的風場匯出；即時的歷史不含情境；Modbus 位址對齊、歸 broker 管。2026-12-10 的兩組 API 測試程式全部重跑（第一組只剩跟著產品改的預期、第二組 94 / 2——剩下的兩個是 -10），正式模式的瀏覽器實測 23 項通過。open 10 / in_progress 2 / deferred 2 / done 205 = 219。詳見 `work-logs/2026-12/2026-12-13-fix-medium-issues.md`）。
 
@@ -2327,7 +2327,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261210-15 — 伺服器記憶體在同一段運轉裡隨資料日緩慢上升，要確認會不會停在某個值
 
-- **Status**: in_progress（2026-12-17 起：兩台不重啟的伺服器從 origin/main 回填 15 天——A 用預設的 malloc、B 設 `MALLOC_ARENA_MAX=2`——每 30 秒記 RSS（RssAnon / RssFile）、DB 與日檔大小、模擬時鐘，另外記 Python 的配置與 glibc malloc 的統計；回填約 36 倍，預計 2026-12-18 03:00 UTC 前後跑完。結果與決定寫在這裡與 work-log）
+- **Status**: done（2026-12-17。**不是洩漏，是 glibc 留著沒還的空閒記憶體。**兩台不重啟的伺服器（3 台機組、回填 16 個資料日；A 預設的 malloc、B 設 `MALLOC_ARENA_MAX=2`）：熱資料滿之前（前 3–5 天）RSS 跟著 DB 從 263 升到 400 MB 上下，之後 A 423 → 466、B 398 → 468 MB，第 4 天起的斜率 A +5.2、B +6.9 MB / 天，後半段變慢（+1.9 / +3.3）。伺服器裡記的：Python 配置的區塊數（約 210 萬）與 glibc 用中的（91–93 MB）都持平；往上的是 glibc 留著的空閒（80–108 MB）、pyarrow 的 mimalloc 預留區（48–73 MB 起伏）與其他匿名映射；階梯出現在每天的保留期（歸檔一天的讀值是配置的峰值，`live_archive._write_day` 一次讀出 8640 列×每台）。最後手動 `malloc_trim(0)`：A 466 → 389、B 468 → 389 MB。`MALLOC_ARENA_MAX=2` 沒有幫助，不寫進部署範本。**修正**：`DataBroker.run_retention` 跑完保留期之後（在 `_retention_lock` 外）呼叫 `server/memory_release.release_free_memory()`（glibc 的 `malloc_trim(0)`；Windows、macOS、musl 不做），`test_memory_release.py` 6 個。**新舊對照**（各 3 台、回填 7 天、同時跑；A＝origin/main、B＝這個修正）：熱資料滿了之後（12-13 → 12-17）每個資料日的 RSS 中位數 A 394 → 396 → 400 → 438 → 438 MB、B 337 → 335 → 344 → 335 → 361 MB，差 56–105 MB；保留期進行中兩台的峰值一樣（400–420 MB），B 跑完就回到 330–340。**限制**：量的是 3 台機組；14 台、14 個資料日以上的 RSS 要在長期運轉的那台電腦上量（這個雲端容器閒置時會被回收，跑不了 8 小時；做法見 `docs/deploy/long_term_deployment.md` §10），Windows 的 heap 不同、沒量過。詳見 `work-logs/2026-12/2026-12-17-answer-visibility-and-low-issues.md` §7）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 0.5 天

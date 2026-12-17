@@ -1,12 +1,12 @@
-# 2026-12-17 — 答案的可見範圍（-16）與 2026-12-10 測試剩下的低的問題（-10 / -11 / -12 / -14）
+# 2026-12-17 — 答案的可見範圍（-16）與 2026-12-10 測試剩下的低的問題（-10 / -11 / -12 / -14 / -15）
 
 - **Issue**：WMOM-20261210-16（done）、WMOM-20261210-10 / -11 / -12 / -14（done）、WMOM-20261217-01（新開、done）、
-  WMOM-20261210-15（in_progress：記憶體長跑還在跑）
+  WMOM-20261210-15（done：保留期之後 `malloc_trim`，§7）
 - **決定**：DEC-20261217-01（強制登入時，答案只給主管與管理員）——**照 ISSUES.md 裡的建議先做，劉老師還沒確認**
 - **分支**：`claude/awesome-ritchie-zfcb7t`，PR dofliu/windMindOM#285
 - **劉老師**：「繼續完成下一步工作 與測試」（上一輪的報告建議的下一步：先 -16、再低的 -10 / -11 / -12 / -14 / -15）
 - **順序**：-16 → -1217-01 → -10 → -11 → -14 → -12，一個 issue 一個 commit；全部後端測試；實際伺服器的驗證（§8）；
-  兩個審查代理看整份 diff（§9），修正再各一個 commit；-15 的長跑在背景跑（§7）
+  兩個審查代理看整份 diff（§9），修正再各一個 commit；-15 的長跑（§7）跑完之後一個 commit
 
 ## 1. -16：強制登入時，答案只給主管與管理員
 
@@ -73,17 +73,71 @@
 - **沒做**：確認頁（https://claude.ai/artifact/12hdiMdTadnuAGZfa2cBh4）上那 15 句摘錄還是舊的寫法。內容沒變、只是字，
   老師確認對錯時不影響；確認回來改答案檔時用答案檔裡的版本。
 
-## 7. -15：記憶體隨資料日上升（長跑中）
+## 7. -15：記憶體隨資料日上升
 
-兩台不重啟的伺服器，程式是 origin/main 的 `git archive`（不受這個分支的改動影響），全新的資料夾、回填 15 天：
-A 用預設的 malloc，B 設 `MALLOC_ARENA_MAX=2`。每 30 秒記 RSS（`RssAnon` / `RssFile`）、DB 與 WAL、日檔、模擬時鐘；
-伺服器裡另外記 Python 的配置（`sys.getallocatedblocks`）、glibc 的 `mallinfo2`、pyarrow 的配置與物件的數量。
+**結論：不是洩漏，是 glibc 留著沒還的空閒記憶體。修正：保留期之後 `malloc_trim(0)`。**
 
-第一次在 2026-12-17 17:06 UTC 起跑，回填約 36 倍；跑到模擬時鐘 12-04 22:56（2.25 個資料日）時容器被重啟（約 18:43 UTC），
-兩台都沒了。那一段（`run1/`）：前三天 DB 還在長（熱層 3 天），RSS 跟著從 580 MB 升到 710–730 MB，A / B 沒有差別——要看的是
-第 3 天以後 DB 不再長的那一段。18:52 UTC 從頭重跑（約 40 倍，預計 2026-12-18 04:00–04:30 UTC 補完）。容器再重啟就再重跑，
-跑完之前這個 issue 不關。結果與決定（`MALLOC_ARENA_MAX` 寫進部署範本、保留期之後 `malloc_trim`，或確認會停）寫進 -15 與這份
-work-log 的補記。
+### 7.1 第一次、第二次（被容器重啟打斷）
+
+兩台不重啟的伺服器，程式是 origin/main 的 `git archive`，全新的資料夾：A 用預設的 malloc，B 設 `MALLOC_ARENA_MAX=2`。
+每 30 秒記 RSS（`RssAnon` / `RssFile`）、DB 與 WAL、日檔、模擬時鐘；伺服器裡另外記 Python 的配置
+（`sys.getallocatedblocks`）、glibc 的 `mallinfo2`、pyarrow 的配置與物件的數量，另一支程式每 5 分鐘讀 `/proc/<pid>/smaps`
+依映射分類。
+
+14 台機組、回填 15 天（約 36–40 倍）跑了兩次，都被容器重啟打斷（2.25 個資料日、約 1 個資料日）：這個雲端環境在 session
+閒置之後幾分鐘就回收容器，背景的程式跟著沒了。改成每台伺服器 3 台機組（約 150–185 倍），我這邊一直保持 session 在跑。
+
+### 7.2 16 個資料日不重啟（3 台機組）
+
+每個資料日 UTC 12:00 的取樣：
+
+| 資料日 | A RSS | A glibc 用中 / 空閒 | B RSS | B glibc 用中 / 空閒 | DB |
+|---|---|---|---|---|---|
+| 1 | 263 | 76 / 2 | 262 | 75 / 1 | 17 MB |
+| 3 | 328 | 85 / 24 | 326 | 85 / 23 | 195 MB |
+| 6 | 423 | 85 / 104 | 398 | 85 / 78 | 479 MB |
+| 9 | 441 | 93 / 105 | 413 | 91 / 81 | 508 MB |
+| 12 | 455 | 93 / 90 | 448 | 93 / 83 | 532 MB |
+| 16 | 483 | 91 / 108 | 456 | 92 / 81 | 552 MB |
+| 17 | 466 | 91 / 92 | 468 | 156 / 36 | 552 MB |
+
+- 前 3–5 天 RSS 跟著熱資料（SQLite 留 3 天）長；之後第 4 天起的斜率 A +5.2、B +6.9 MB / 天，後半段變慢（+1.9 / +3.3）。
+- **持平的**：Python 配置的區塊數（約 210 萬）、glibc 用中的（91–93 MB）。**往上的**：glibc 留著的空閒（A 80–108 MB）、
+  pyarrow 的 mimalloc 預留區（48–73 MB 起伏）、其他匿名映射（Python 的 arena 等，160–180 MB；保留期進行中暫時 +25 MB）。
+- 階梯出現在每天的保留期：歸檔一天的讀值（`live_archive._write_day` 每台一次讀出 8640 列、解析 JSON）是配置的峰值，
+  之後 glibc 把空出來的留著不還。
+- 最後手動 `malloc_trim(0)`：A 466 → 389、B 468 → 389 MB（匿名 390 → 314）——約 77 MB 是 glibc 留著的空閒。
+- `MALLOC_ARENA_MAX=2` 沒有幫助（B 一樣往上、trim 之後一樣落在 389），不寫進部署範本。
+
+### 7.3 修正
+
+`server/memory_release.py`：`release_free_memory()` 在 Linux 的 glibc 上呼叫 `malloc_trim(0)`（`ctypes`，只查一次；
+Windows、macOS、musl 不做、回 False）。`DataBroker.run_retention` 在保留期跑完、出了 `_retention_lock` 之後呼叫——
+trim 要走過整個 heap，放在鎖裡等鎖的人會跟著等。`test_memory_release.py` 6 個（glibc 上真的呼叫、非 Linux 不載入 libc、
+musl 不做而且只查一次、參數是 0、`run_retention` 在鎖外呼叫）；拿掉呼叫或搬進鎖裡各有一個測試會失敗。
+
+### 7.4 新舊對照（同時跑，各 3 台、回填 7 天）
+
+A＝origin/main（沒有 trim）、B＝這個修正；每個資料日的 RSS（MB）：
+
+| 資料日 | A 最小 / 中位數 / 最大 | B 最小 / 中位數 / 最大 | 中位數差 |
+|---|---|---|---|
+| 12-11 | 266 / 268 / 268 | 266 / 268 / 269 | 0 |
+| 12-12 | 276 / 389 / 399 | 321 / 322 / 322 | +67 |
+| 12-13 | 387 / 394 / 396 | 336 / 337 / 418 | +57 |
+| 12-14 | 394 / 396 / 420 | 327 / 335 / 404 | +61 |
+| 12-15 | 396 / 400 / 420 | 335 / 344 / 412 | +56 |
+| 12-16 | 400 / 438 / 441 | 331 / 335 / 410 | +102 |
+| 12-17 | 438 / 438 / 441 | 335 / 361 / 420 | +77 |
+
+熱資料滿了之後（12-13 起）A 的中位數 394 → 438 MB，B 在 335–361 MB、沒有往上。保留期進行中兩台的峰值一樣（400–420 MB），
+B 跑完就回到 330–340。
+
+### 7.5 還沒量的
+
+量的是 3 台機組。14 台、14 個資料日以上不重啟要約 8 小時，在這個環境做不到（容器閒置會被回收），要在長期運轉的那台電腦上量
+（部署文件 §10 寫了怎麼記）。Windows 的 heap 和 glibc 不同，這個修正在 Windows 上不做事，也沒量過。
+暫存資料在 `/tmp/claude-0/s/495216176644/scratchpad/lr4/`（16 天）與 `lr5/`（對照），不在 repo。
 
 ## 8. 實際伺服器的驗證（強制登入）
 
@@ -158,7 +212,8 @@ work-log 的補記。
 
 - 後端全部（審查修正前，`95d2078`）：**3547 passed / 13 skipped / 1 xfailed**（24 分 32 秒）；CI 的 Backend pytest、
   Frontend、GitGuardian 在 `95d2078` 都綠。審查修正後的全部（`54f04e8`）：**3601 passed / 13 skipped / 1 xfailed**（24 分 27 秒；第一次跑到 59% 時容器被重啟、
-  中斷，§7，重跑）。
+  中斷，§7，重跑）。加 -15 之後（`a4c0dba`）：`test_memory_release.py` 6 個，保留期 / 歸檔 / broker 相關的 7 個測試檔 105 passed；
+  全部的數字由 CI 跑（3601＋6＝3607）。
 - 審查修正之後跑過的：`test_answer_access.py` 158、`test_source_selection.py` 76、碰到改過端點的所有測試檔 534 / 6 skipped、
   workflow / e2e / cost / reporting 827 / 1 xfailed、`test_material_request_submit_and_items.py` 19、
   `test_legacy_db_migration.py` 16、手冊 QA＋starter kit＋事件評分 110；`build_z72_manual_qa.py check` 0 個問題、
@@ -175,14 +230,16 @@ work-log 的補記。
   simulation」說明重選不重建。
 - `CLAUDE.md`：答案的可見範圍守則（風況 / 可用率 / tag 字典、整個 app 的守門、老師還沒確認）、部署守則（-11）、外部 RAG
   驗證守則（-12）、歷史回填守則（-14）、新的領料單送簽守則（-10）、§10 的下次工作與測試數字。
-- `ISSUES.md`、`STATUS.yaml`：-10 / -11 / -12 / -14 / -16 done、-1217-01 新開並 done、-15 in_progress；
-  open 4 / in_progress 3 / deferred 2 / done 211 = 220。
+- `ISSUES.md`、`STATUS.yaml`：-10 / -11 / -12 / -14 / -15 / -16 done、-1217-01 新開並 done；
+  open 4 / in_progress 2 / deferred 2 / done 212 = 220。
+- `CLAUDE.md` 的分層儲存守則加保留期之後 `malloc_trim`；`docs/deploy/long_term_deployment.md` §1 / §10 加記憶體的數字與在部署的電腦上怎麼量。
 - `frontend/services/operationsService.ts` 的說明：可用率改寫成主管。
 
 ## 12. 下次怎麼接手
 
 - **劉老師要確認 DEC-20261217-01**：答案只給主管與管理員（組長也看不到）。要放寬改 `answer_access.FAULT_VIEW_ROLES` 與那幾個
   端點的 `require_role`；`test_answer_access.py` 的 `SUPERVISOR_ONLY` 跟著改。
-- **-15**：長跑的結果在 `/tmp/claude-0/s/495216176644/scratchpad/lr3/`（這台機器的暫存，不在 repo），分析之後寫進 -15。
+- **-15**：在長期運轉的那台電腦上記每天同一時刻的伺服器記憶體（14 台、14 個資料日以上）；熱資料滿了之後每天還多超過 20 MB、
+  連續兩週，再開 issue（先看 `malloc_trim` 有沒有做——Windows 不做）。
 - 其他 open：WMOM-20261207-03（低風速 1 ↔ 2 來回，先查手冊）、WMOM-20261206-01（要有學生的回答）、WMOM-20261202-03（H127，
   等材料）；in_progress 的 WMOM-20261129-02 等老師在確認頁確認、WMOM-20260504-12（前端記憶體，觀察）。
