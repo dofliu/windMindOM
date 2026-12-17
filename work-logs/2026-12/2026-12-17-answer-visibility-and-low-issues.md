@@ -79,8 +79,10 @@
 A 用預設的 malloc，B 設 `MALLOC_ARENA_MAX=2`。每 30 秒記 RSS（`RssAnon` / `RssFile`）、DB 與 WAL、日檔、模擬時鐘；
 伺服器裡另外記 Python 的配置（`sys.getallocatedblocks`）、glibc 的 `mallinfo2`、pyarrow 的配置與物件的數量。
 
-開始於 2026-12-17 17:06 UTC，回填約 36 倍；74 分鐘時 A 700 MB（RssAnon 626 MB）、B 720 MB，DB 約 1 GB。預計 2026-12-18
-03:00 UTC 前後補完。結果與決定（`MALLOC_ARENA_MAX` 寫進部署範本、保留期之後 `malloc_trim`，或確認會停）寫進 -15 與這份
+第一次在 2026-12-17 17:06 UTC 起跑，回填約 36 倍；跑到模擬時鐘 12-04 22:56（2.25 個資料日）時容器被重啟（約 18:43 UTC），
+兩台都沒了。那一段（`run1/`）：前三天 DB 還在長（熱層 3 天），RSS 跟著從 580 MB 升到 710–730 MB，A / B 沒有差別——要看的是
+第 3 天以後 DB 不再長的那一段。18:52 UTC 從頭重跑（約 40 倍，預計 2026-12-18 04:00–04:30 UTC 補完）。容器再重啟就再重跑，
+跑完之前這個 issue 不關。結果與決定（`MALLOC_ARENA_MAX` 寫進部署範本、保留期之後 `malloc_trim`，或確認會停）寫進 -15 與這份
 work-log 的補記。
 
 ## 8. 實際伺服器的驗證（強制登入）
@@ -155,7 +157,8 @@ work-log 的補記。
 ## 10. 測試
 
 - 後端全部（審查修正前，`95d2078`）：**3547 passed / 13 skipped / 1 xfailed**（24 分 32 秒）；CI 的 Backend pytest、
-  Frontend、GitGuardian 在 `95d2078` 都綠。審查修正後的全部在背景跑（兩台長跑伺服器同時在跑，慢），結果補在這一節。
+  Frontend、GitGuardian 在 `95d2078` 都綠。審查修正後的全部（`54f04e8`）：**3601 passed / 13 skipped / 1 xfailed**（24 分 27 秒；第一次跑到 59% 時容器被重啟、
+  中斷，§7，重跑）。
 - 審查修正之後跑過的：`test_answer_access.py` 158、`test_source_selection.py` 76、碰到改過端點的所有測試檔 534 / 6 skipped、
   workflow / e2e / cost / reporting 827 / 1 xfailed、`test_material_request_submit_and_items.py` 19、
   `test_legacy_db_migration.py` 16、手冊 QA＋starter kit＋事件評分 110；`build_z72_manual_qa.py check` 0 個問題、
