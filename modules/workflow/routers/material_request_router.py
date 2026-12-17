@@ -293,12 +293,40 @@ def _discard_unused_chain(
 ) -> None:
     """刪掉剛建好、領料單卻沒能進到等簽核的 chain；刪不掉只記 log，不蓋掉原本要回的錯誤。"""
     try:
-        signoff_repo.delete_chain(chain_id)
+        if not signoff_repo.delete_chain(chain_id):
+            # 鏈不見了，或建好之後那一瞬間已經有人簽了（那是紀錄，不刪）
+            _logger.warning(
+                "material_request %s: unused signoff chain %s was not removed (gone or already signed)",
+                material_request_id, chain_id,
+            )
     except Exception:  # noqa: BLE001 — 原本的錯誤（404 / 409）比這個重要
         _logger.exception(
             "material_request %s: could not remove unused signoff chain %s",
             material_request_id, chain_id,
         )
+
+
+def _discard_chain_unless_submitted(
+    mr_repo: MaterialRequestRepository,
+    signoff_repo: SignoffRepository,
+    chain_id: UUID,
+    material_request_id: UUID,
+) -> None:
+    """狀態轉換出了別的錯（例：資料庫鎖住）：領料單沒有進到等簽核，就把剛建的 chain 刪掉。
+
+    再讀一次領料單來判斷——已經在等簽核（轉換其實寫進去了才出錯）就留著：寧可多一條鏈，也不要讓
+    等簽核的領料單沒有鏈可簽。讀不出來同樣留著、記 log。
+    """
+    try:
+        latest = mr_repo.get(material_request_id)
+    except Exception:  # noqa: BLE001 — 原本的錯誤照樣往外丟，這裡只決定鏈留不留
+        _logger.exception(
+            "material_request %s: could not re-read after a failed submit; keeping chain %s",
+            material_request_id, chain_id,
+        )
+        return
+    if latest is None or latest.status is not MaterialRequestStatus.AWAITING_APPROVAL:
+        _discard_unused_chain(signoff_repo, chain_id, material_request_id)
 
 
 @router.post(
@@ -320,6 +348,7 @@ async def submit_for_approval(
     狀態（chain 建不起來時領料單留在 DRAFT，不會進到 AWAITING_APPROVAL 卻沒有 chain）。狀態轉換
     若還是被拒（兩個請求同時送簽，另一個搶先了），把剛建的 chain 刪掉——以前被拒的送簽（重複送、
     不存在的領料單）都留下一條待簽的鏈，員工層的待簽清單多出沒有主體、沒有人處理得掉的項目。
+    轉換出了別的錯（資料庫鎖住等）也一樣：領料單沒有進到等簽核就不留鏈。
     """
     mr_repo = _get_mr_repo(farm_id)
     signoff_repo = _get_signoff_repo(farm_id)
@@ -364,6 +393,9 @@ async def submit_for_approval(
     except InvalidTransition as e:
         _discard_unused_chain(signoff_repo, chain.id, material_request_id)
         raise _map_state_error("submit_for_approval", e)
+    except Exception:
+        _discard_chain_unless_submitted(mr_repo, signoff_repo, chain.id, material_request_id)
+        raise
 
     # backlink chain id
     try:

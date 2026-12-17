@@ -263,6 +263,47 @@ def test_a_failed_cleanup_does_not_hide_the_rejection(
     assert farm.submit(mr_id).status_code == 409
 
 
+def test_any_other_failure_in_the_transition_also_removes_the_chain(
+    farm: _Farm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """轉換出了別的錯（資料庫鎖住）：領料單還在 DRAFT，剛建的鏈不留；原本的錯誤照樣往外丟。"""
+    mr_id = farm.create().json()["id"]
+
+    def locked(self: MaterialRequestRepository, *args: object, **kwargs: object):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(MaterialRequestRepository, "transition", locked)
+
+    with pytest.raises(RuntimeError, match="database is locked"):
+        farm.submit(mr_id)
+
+    assert farm.rows() == {"chains": 0, "steps": 0, "history": 0}
+    assert farm.pending() == []
+    monkeypatch.undo()
+    assert farm.submit(mr_id).status_code == 200, "之後照常可以送簽"
+    assert len(farm.pending()) == 1
+
+
+def test_a_failure_after_the_transition_was_written_keeps_the_chain(
+    farm: _Farm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """轉換已經寫進資料庫才出錯：領料單在等簽核，鏈要留著（不然這張單沒有鏈可簽）。"""
+    mr_id = farm.create().json()["id"]
+    real = MaterialRequestRepository.transition
+
+    def written_then_fails(self: MaterialRequestRepository, *args: object, **kwargs: object):
+        real(self, *args, **kwargs)
+        raise RuntimeError("connection dropped")
+
+    monkeypatch.setattr(MaterialRequestRepository, "transition", written_then_fails)
+
+    with pytest.raises(RuntimeError, match="connection dropped"):
+        farm.submit(mr_id)
+
+    assert farm.rows()["chains"] == 1
+    assert len(farm.pending()) == 1
+
+
 def test_a_request_removed_before_the_transition_gets_404_and_no_chain(
     farm: _Farm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -334,6 +375,23 @@ def test_delete_chain_removes_its_steps_and_history(farm: _Farm) -> None:
 
 def test_delete_chain_of_an_unknown_id_is_false(farm: _Farm) -> None:
     assert get_signoff_repository(farm.db_path).delete_chain(uuid4()) is False
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+def test_delete_chain_keeps_a_chain_someone_has_signed(farm: _Farm, decision: str) -> None:
+    """已經有人核准或退回過的鏈是紀錄：不刪（審查指出原本只寫在說明裡、程式沒有擋）。"""
+    repo = get_signoff_repository(farm.db_path)
+    chain = repo.create_chain_for_material_request(material_request_id=uuid4(), farm_id=FARM)
+    first = repo.get_steps(chain.id)[0]
+    if decision == "approve":
+        repo.approve_step(first.id, actor_id=uuid4())
+    else:
+        repo.reject_step(first.id, actor_id=uuid4(), reason="數量不對")
+    before = farm.rows()
+
+    assert repo.delete_chain(chain.id) is False
+
+    assert farm.rows() == before and repo.get_chain(chain.id) is not None
 
 
 # ─────────────────────────────────────────────────────────────────────────
