@@ -39,27 +39,32 @@ _AFTER_EVENT_LIST = "D"
 
 @lru_cache(maxsize=1)
 def manual_pages() -> List[str]:
-    """手冊每一頁的文字（第 1 頁在索引 0）。"""
-    try:
-        from pypdf import PdfReader
-    except ImportError:  # pragma: no cover - 舊環境
-        from PyPDF2 import PdfReader  # type: ignore[no-redef]  # pypdf 的前身
-    return [page.extract_text() or "" for page in PdfReader(str(MANUAL)).pages]
+    """手冊每一頁的文字（第 1 頁在索引 0）；要 pypdf 7 以上（``shared/manual_pdf.py``，WMOM-20261210-12）。"""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from shared.manual_pdf import manual_page_texts
+
+    return manual_page_texts(MANUAL)
 
 
 def _squash(text: str) -> str:
-    """比對摘錄用：去掉所有空白與斷行的連字號、統一引號（PDF 抽出來的字常被斷開，例 ``accessibl e``）。"""
-    text = text.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"').replace("–", "-")
-    text = re.sub(r"-\s*\n\s*", "", text)
+    """比對摘錄用：去掉所有空白與連字號、統一引號（PDF 抽出來的字常被斷開，例 ``accessibl e``）。
+
+    連字號全部不比（WMOM-20261210-12）：行尾的連字號分不出是斷字（``accelerat-`` / ``ions``）還是字本身有
+    （``off-`` / ``line``），摘錄寫成一行時兩種都對得上。
+    """
+    text = text.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    text = re.sub(r"[-‐‑‒–—]", "", text)
     return re.sub(r"\s+", "", text)
 
 
 def quote_on_page(quote: str, page: int) -> bool:
     """摘錄是否出現在手冊的那一頁（忽略空白差異）。"""
     pages = manual_pages()
-    if not 1 <= page <= len(pages) or not quote.strip():
+    wanted = _squash(quote)
+    if not 1 <= page <= len(pages) or not wanted:   # 只有空白或連字號的摘錄不算
         return False
-    return _squash(quote) in _squash(pages[page - 1])
+    return wanted in _squash(pages[page - 1])
 
 
 def section_index() -> Dict[str, Mapping[str, object]]:
@@ -190,7 +195,7 @@ def document(raw_entries: Sequence[Mapping[str, object]]) -> Dict[str, object]:
     entries.sort(key=lambda e: int(str(e["code"])))
     return {
         "version": 1,
-        "manual": "docs/__Z72UserManual.pdf（HEL0378LR03）",
+        "manual": "docs/__Z72UserManual.pdf（HE-0378-R03）",
         "sections": "shared/data/z72_manual_sections.json",
         "event_list_pages": event_list_pages(),
         "scope": "模擬器會送出的事件碼（tools/build_z72_manual_qa.py 的 simulated_codes）",

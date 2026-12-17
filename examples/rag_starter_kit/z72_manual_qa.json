@@ -1,6 +1,6 @@
 {
  "version": 1,
- "manual": "docs/__Z72UserManual.pdf（HEL0378LR03）",
+ "manual": "docs/__Z72UserManual.pdf（HE-0378-R03）",
  "sections": "shared/data/z72_manual_sections.json",
  "event_list_pages": [
   104,
@@ -206,7 +206,7 @@
      "point_zh": "這個跳機會和 400–700 範圍內的某個轉換器跳機一起出現；要看同時出現的 400–700 號事件，並依 [ABB] 排除。",
      "section": "C",
      "page": 105,
-     "quote_en": "This trip comes in combination with a trip in the range 400L700. See [ABB] for troubleshooting"
+     "quote_en": "This trip comes in combination with a trip in the range 400-700. See [ABB] for troubleshooting"
     },
     {
      "kind": "related_function",
@@ -374,7 +374,7 @@
      "point_zh": "一小時內同一跳機超過上限（本事件 1 次）時不再自動重啟，機組進入 SHUTDOWN 狀態。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -741,14 +741,14 @@
      "point_zh": "主控 PLC 一般會在跳機後自動重啟；一小時內同一跳機的重啟次數超過設定（此碼 10 次/小時）就不再重啟、進入 SHUTDOWN，只能在現場按 Local Operator Panel 的 TURBINE RESET 復位，用 Main/Logbook 的事件序列查明原因、問題解決後再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "reset_restart",
      "point_zh": "手冊把「風向會在短時間內快速變化的地點發生的偏航逾時」列為無害的 nuisance trip 例子，可在 Zoom/Auto Restart Settings 設定每小時自動重啟次數；手冊提醒問題修好後要把設定改回 0。",
      "section": "11.3",
      "page": 94,
-     "quote_en": "or yaw timeLouts at locations where the wind direction can change tapidly in a short time."
+     "quote_en": "or yaw time-outs at locations where the wind direction can change tapidly in a short time."
     },
     {
      "kind": "safety",
@@ -873,7 +873,7 @@
      "point_zh": "主控 PLC 一般會在跳機後自動重啟；一小時內同一跳機的重啟次數超過設定（此碼 1 次/小時）就不再重啟、進入 SHUTDOWN，只能在現場按 Local Operator Panel 的 TURBINE RESET 復位，用 Main/Logbook 的事件序列查明原因、問題解決後再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -977,7 +977,7 @@
      "point_zh": "主控 PLC 一般會在跳機後自動重啟；一小時內同一跳機的重啟次數超過設定（此碼 1 次/小時）就不再重啟、進入 SHUTDOWN，只能在現場按 Local Operator Panel 的 TURBINE RESET 復位，用 Main/Logbook 的事件序列查明原因、問題解決後再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -1095,7 +1095,7 @@
      "point_zh": "主控 PLC 一般會在跳機後自動重啟；一小時內同一跳機的重啟次數超過設定（此碼 10 次/小時）就不再重啟、進入 SHUTDOWN，只能在現場按 Local Operator Panel 的 TURBINE RESET 復位，用 Main/Logbook 的事件序列查明原因、問題解決後再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -1206,7 +1206,7 @@
      "point_zh": "主控 PLC 一般會在跳機後自動重啟；一小時內同一跳機的重啟次數超過設定（此碼 10 次/小時）就不再重啟、進入 SHUTDOWN，只能在現場按 Local Operator Panel 的 TURBINE RESET 復位，用 Main/Logbook 的事件序列查明原因、問題解決後再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -1317,7 +1317,7 @@
      "point_zh": "主控 PLC 一般會在跳機後自動重啟；一小時內同一跳機的重啟次數超過設定（此碼 10 次/小時）就不再重啟、進入 SHUTDOWN，只能在現場按 Local Operator Panel 的 TURBINE RESET 復位，用 Main/Logbook 的事件序列查明原因、問題解決後再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -1428,7 +1428,7 @@
      "point_zh": "主控 PLC 一般會在跳機後自動重啟；一小時內同一跳機的重啟次數超過設定（此碼 1 次/小時）就不再重啟、進入 SHUTDOWN，只能在現場按 Local Operator Panel 的 TURBINE RESET 復位，用 Main/Logbook 的事件序列查明原因、問題解決後再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -1511,14 +1511,14 @@
      "point_zh": "塔架振動由 PCH 裝置在左右（X）與前後（Y）兩個垂直方向量測，送到機艙的 PLC 遠端 I/O；兩方向加速度的向量和超過設定值 1.75 m/s² 即跳機。",
      "section": "6.8.2.3",
      "page": 48,
-     "quote_en": "A trip is issued if the vector sum of the accelerat ions in these directions exceeds a preL set level (1.75 m/s²)."
+     "quote_en": "A trip is issued if the vector sum of the accelerat ions in these directions exceeds a pre- set level (1.75 m/s²)."
     },
     {
      "kind": "condition",
      "point_zh": "塔架加速度跳機設定值 1.75 m/s² 是程式內定值，不能從 Local Operator Panel 修改。",
      "section": "B",
      "page": 103,
-     "quote_en": "parameters are programmed and not accessible through the Local Operator Panel. Parameter Value Unit Hardware over speed trip setLpoint 28.5 rpm Tower acceleration trip setLpoint 1.75 m/s²"
+     "quote_en": "parameters are programmed and not accessible through the Local Operator Panel. Parameter Value Unit Hardware over speed trip set-point 28.5 rpm Tower acceleration trip set-point 1.75 m/s²"
     },
     {
      "kind": "condition",
@@ -1546,7 +1546,7 @@
      "point_zh": "主控 PLC 一般會在跳機後自動重啟；一小時內同一跳機的重啟次數超過設定（此碼 2 次/小時）就不再重啟、進入 SHUTDOWN，只能在現場按 Local Operator Panel 的 TURBINE RESET 復位，用 Main/Logbook 的事件序列查明原因、問題解決後再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -1652,7 +1652,7 @@
      "point_zh": "主軸承溫度由軸承內兩支溫度感測器監測；保護系統依量測值在超過跳機門檻時跳機、超過警報門檻時發警報。",
      "section": "6.8.2.10",
      "page": 50,
-     "quote_en": "The protection system uses the temperature measurements to initiate a turbine trip or an alarm in case the temperatures exceed tripL or alarm thresholds."
+     "quote_en": "The protection system uses the temperature measurements to initiate a turbine trip or an alarm in case the temperatures exceed trip- or alarm thresholds."
     },
     {
      "kind": "actions",
@@ -1673,7 +1673,7 @@
      "point_zh": "此事件在 Appendix C 的自動重啟上限為每小時 1 次：主 PLC 一般會在跳機後嘗試自動重啟，但一小時內同一跳機超過自動重啟頻率時，機組不再重啟而進入 SHUTDOWN；此時只能在 Local Operator Panel 按 TURBINE RESET 復位（確保有人到場依 Main/Logbook 調查），問題解決後才能再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "reset_restart",
@@ -1687,7 +1687,7 @@
      "point_zh": "上機艙檢查須遵守第 4 章一般安全規定：至少兩人同行並攜帶手機或對講機、風速超過 20 m/s 不作業、作業人員須受過訓練；不得旁路安全裝置。",
      "section": "4.2",
      "page": 10,
-     "quote_en": "Always work at or near the turbine with at least tw o people, carrying mobile phones or walkieLtalkies (buddy principle)."
+     "quote_en": "Always work at or near the turbine with at least tw o people, carrying mobile phones or walkie-talkies (buddy principle)."
     }
    ],
    "uncertain_zh": "Appendix D 的 Relation 欄把 SDGnBrgTmp_H（85 °C，high）標為 Event 240、SDGnBrgTmp_HH（95 °C，very high）標為 Event 241，和 Appendix C（240/241 都是 very high 的 T1、262/263 是 high 的 A）對不上；依描述文字推定 240 的門檻是 95 °C（模擬器也是 95 °C）。手冊沒寫此跳機的延時與遲滯（模擬器的延時 0 s、遲滯 5 °C 不是手冊來源），只寫溫度濾波時間常數 10 s。手冊沒說明「軸承溫度 1」對應軸承內兩支感測器中的哪一支。自動重啟：Appendix C 寫每小時最多 1 次，但 11.3 寫「每個跳機的標準 auto restart 設定為 0」、「操作員需在每次跳機後重啟」，與 8.3「主 PLC 一般會嘗試自動重啟」互相矛盾，實際現場設定手冊無法確定。注脂系統與潤滑脂的細部檢修在 [Vogel] 與維護手冊，本手冊沒寫；8.3 叫人參考「Chapter 11 Troubleshooting」，實際排查章節是第 10 章。"
@@ -1786,7 +1786,7 @@
      "point_zh": "主軸承溫度由軸承內兩支溫度感測器監測；保護系統依量測值在超過跳機門檻時跳機、超過警報門檻時發警報。",
      "section": "6.8.2.10",
      "page": 50,
-     "quote_en": "The protection system uses the temperature measurements to initiate a turbine trip or an alarm in case the temperatures exceed tripL or alarm thresholds."
+     "quote_en": "The protection system uses the temperature measurements to initiate a turbine trip or an alarm in case the temperatures exceed trip- or alarm thresholds."
     },
     {
      "kind": "actions",
@@ -1807,7 +1807,7 @@
      "point_zh": "此事件在 Appendix C 的自動重啟上限為每小時 1 次：主 PLC 一般會在跳機後嘗試自動重啟，但一小時內同一跳機超過自動重啟頻率時，機組不再重啟而進入 SHUTDOWN；此時只能在 Local Operator Panel 按 TURBINE RESET 復位（確保有人到場依 Main/Logbook 調查），問題解決後才能再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "reset_restart",
@@ -1821,7 +1821,7 @@
      "point_zh": "上機艙檢查須遵守第 4 章一般安全規定：至少兩人同行並攜帶手機或對講機、風速超過 20 m/s 不作業、作業人員須受過訓練；不得旁路安全裝置。",
      "section": "4.2",
      "page": 10,
-     "quote_en": "Always work at or near the turbine with at least tw o people, carrying mobile phones or walkieLtalkies (buddy principle)."
+     "quote_en": "Always work at or near the turbine with at least tw o people, carrying mobile phones or walkie-talkies (buddy principle)."
     }
    ],
    "uncertain_zh": "Appendix D 只把 SDGnBrgTmp_HH（95 °C，very high）的 Relation 標為 Event 241，同表 85 °C（high）那行卻標 Event 240，和 Appendix C（240/241 為 very high、262/263 為 high）不一致；依描述文字 241 的門檻為 95 °C（與模擬器相同）。手冊沒寫此跳機的延時與遲滯（模擬器的延時 0 s、遲滯 5 °C 不是手冊來源），只寫溫度濾波時間常數 10 s。手冊沒說明「軸承溫度 2」對應軸承內兩支感測器中的哪一支。自動重啟：Appendix C 寫每小時最多 1 次，但 11.3 寫「每個跳機的標準 auto restart 設定為 0」、「操作員需在每次跳機後重啟」，與 8.3「主 PLC 一般會嘗試自動重啟」互相矛盾，實際現場設定手冊無法確定。注脂系統與潤滑脂的細部檢修在 [Vogel] 與維護手冊，本手冊沒寫；8.3 叫人參考「Chapter 11 Troubleshooting」，實際排查章節是第 10 章。"
@@ -1935,7 +1935,7 @@
      "point_zh": "此事件在 Appendix C 的自動重啟上限為每小時 1 次：主 PLC 一般會在跳機後嘗試自動重啟，但一小時內同一跳機超過自動重啟頻率時，機組不再重啟而進入 SHUTDOWN；此時只能在 Local Operator Panel 按 TURBINE RESET 復位（確保有人到場依 Main/Logbook 調查），問題解決後才能再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "reset_restart",
@@ -2063,7 +2063,7 @@
      "point_zh": "此事件在 Appendix C 的自動重啟上限為每小時 1 次：主 PLC 一般會在跳機後嘗試自動重啟，但一小時內同一跳機超過自動重啟頻率時，機組不再重啟而進入 SHUTDOWN；此時只能在 Local Operator Panel 按 TURBINE RESET 復位（確保有人到場依 Main/Logbook 調查），問題解決後才能再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "reset_restart",
@@ -2183,7 +2183,7 @@
      "point_zh": "發電機定子溫度監測：U/V/W 三相各兩點（U 相 12 點與 6 點鐘、V 相 2 點與 8 點鐘、W 相 4 點與 10 點鐘）；保護系統依這些值在超過跳機門檻時跳機、超過警報門檻時發警報。",
      "section": "6.8.2.9",
      "page": 50,
-     "quote_en": "The protection system uses these values to initiate a turbine trip or an alarm in case the temperatures exceed tripL or alarm thresholds."
+     "quote_en": "The protection system uses these values to initiate a turbine trip or an alarm in case the temperatures exceed trip- or alarm thresholds."
     },
     {
      "kind": "actions",
@@ -2197,7 +2197,7 @@
      "point_zh": "此事件在 Appendix C 的自動重啟上限為每小時 1 次：主 PLC 一般會在跳機後嘗試自動重啟，但一小時內同一跳機超過自動重啟頻率時，機組不再重啟而進入 SHUTDOWN；此時只能在 Local Operator Panel 按 TURBINE RESET 復位（確保有人到場依 Main/Logbook 調查），問題解決後才能再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "reset_restart",
@@ -2317,7 +2317,7 @@
      "point_zh": "發電機定子溫度監測：U/V/W 三相各兩點（U 相 12 點與 6 點鐘、V 相 2 點與 8 點鐘、W 相 4 點與 10 點鐘）；保護系統依這些值在超過跳機門檻時跳機、超過警報門檻時發警報。",
      "section": "6.8.2.9",
      "page": 50,
-     "quote_en": "The protection system uses these values to initiate a turbine trip or an alarm in case the temperatures exceed tripL or alarm thresholds."
+     "quote_en": "The protection system uses these values to initiate a turbine trip or an alarm in case the temperatures exceed trip- or alarm thresholds."
     },
     {
      "kind": "actions",
@@ -2331,7 +2331,7 @@
      "point_zh": "此事件在 Appendix C 的自動重啟上限為每小時 1 次：主 PLC 一般會在跳機後嘗試自動重啟，但一小時內同一跳機超過自動重啟頻率時，機組不再重啟而進入 SHUTDOWN；此時只能在 Local Operator Panel 按 TURBINE RESET 復位（確保有人到場依 Main/Logbook 調查），問題解決後才能再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "reset_restart",
@@ -2460,7 +2460,7 @@
      "point_zh": "此事件在 Appendix C 的自動重啟上限為每小時 1 次：主 PLC 一般會在跳機後嘗試自動重啟，但一小時內同一跳機超過自動重啟頻率時，機組不再重啟而進入 SHUTDOWN；此時只能在 Local Operator Panel 按 TURBINE RESET 復位（確保有人到場依 Main/Logbook 調查），問題解決後才能再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "reset_restart",
@@ -2589,7 +2589,7 @@
      "point_zh": "此事件在 Appendix C 的自動重啟上限為每小時 1 次：主 PLC 一般會在跳機後嘗試自動重啟，但一小時內同一跳機超過自動重啟頻率時，機組不再重啟而進入 SHUTDOWN；此時只能在 Local Operator Panel 按 TURBINE RESET 復位（確保有人到場依 Main/Logbook 調查），問題解決後才能再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "reset_restart",
@@ -2700,7 +2700,7 @@
      "point_zh": "主控 PLC 一般會在跳機後自動重啟；一小時內同一跳機的重啟次數超過設定（此碼 1 次/小時）就不再重啟、進入 SHUTDOWN，只能在現場按 Local Operator Panel 的 TURBINE RESET 復位，用 Main/Logbook 的事件序列查明原因、問題解決後再啟動。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -3042,7 +3042,7 @@
      "point_zh": "主軸承溫度由軸承內兩支溫度感測器監測；保護系統依量測值在超過跳機門檻時跳機、超過警報門檻時發警報。",
      "section": "6.8.2.10",
      "page": 50,
-     "quote_en": "The protection system uses the temperature measurements to initiate a turbine trip or an alarm in case the temperatures exceed tripL or alarm thresholds."
+     "quote_en": "The protection system uses the temperature measurements to initiate a turbine trip or an alarm in case the temperatures exceed trip- or alarm thresholds."
     },
     {
      "kind": "actions",
@@ -3070,7 +3070,7 @@
      "point_zh": "上機艙檢查須遵守第 4 章一般安全規定：至少兩人同行並攜帶手機或對講機、風速超過 20 m/s 不作業、作業人員須受過訓練；不得旁路安全裝置。",
      "section": "4.2",
      "page": 10,
-     "quote_en": "Always work at or near the turbine with at least tw o people, carrying mobile phones or walkieLtalkies (buddy principle)."
+     "quote_en": "Always work at or near the turbine with at least tw o people, carrying mobile phones or walkie-talkies (buddy principle)."
     }
    ],
    "uncertain_zh": "Appendix D 的 Relation 欄把 85 °C（SDGnBrgTmp_H）那行標成 Event 240，不是 262/263，和 Appendix C 不一致；依描述文字「Bearing temperature high」推定 262/263 的門檻為 85 °C（模擬器也是 85 °C）。手冊沒寫延時與遲滯（模擬器遲滯 3 °C 不是手冊來源）；也沒寫溫度降回後警報是自動消失還是要按 TURBINE RESET。手冊沒說明「主軸承溫度 1」是兩支感測器中的哪一支。注脂系統細部檢修在 [Vogel] 與維護手冊。"
@@ -3175,7 +3175,7 @@
      "point_zh": "主軸承溫度由軸承內兩支溫度感測器監測；保護系統依量測值在超過跳機門檻時跳機、超過警報門檻時發警報。",
      "section": "6.8.2.10",
      "page": 50,
-     "quote_en": "The protection system uses the temperature measurements to initiate a turbine trip or an alarm in case the temperatures exceed tripL or alarm thresholds."
+     "quote_en": "The protection system uses the temperature measurements to initiate a turbine trip or an alarm in case the temperatures exceed trip- or alarm thresholds."
     },
     {
      "kind": "actions",
@@ -3203,7 +3203,7 @@
      "point_zh": "上機艙檢查須遵守第 4 章一般安全規定：至少兩人同行並攜帶手機或對講機、風速超過 20 m/s 不作業、作業人員須受過訓練；不得旁路安全裝置。",
      "section": "4.2",
      "page": 10,
-     "quote_en": "Always work at or near the turbine with at least tw o people, carrying mobile phones or walkieLtalkies (buddy principle)."
+     "quote_en": "Always work at or near the turbine with at least tw o people, carrying mobile phones or walkie-talkies (buddy principle)."
     }
    ],
    "uncertain_zh": "Appendix D 的 Relation 欄把 85 °C（SDGnBrgTmp_H）那行標成 Event 240，不是 262/263，和 Appendix C 不一致；依描述文字「Bearing temperature high」推定 262/263 的門檻為 85 °C（模擬器也是 85 °C）。手冊沒寫延時與遲滯（模擬器遲滯 3 °C 不是手冊來源）；也沒寫溫度降回後警報是自動消失還是要按 TURBINE RESET。手冊沒說明「主軸承溫度 2」是兩支感測器中的哪一支。注脂系統細部檢修在 [Vogel] 與維護手冊。"
@@ -3309,7 +3309,7 @@
      "point_zh": "發電機定子溫度監測：U/V/W 三相各兩點（U 相 12 點與 6 點鐘、V 相 2 點與 8 點鐘、W 相 4 點與 10 點鐘）；保護系統依這些值在超過跳機門檻時跳機、超過警報門檻時發警報。",
      "section": "6.8.2.9",
      "page": 50,
-     "quote_en": "The protection system uses these values to initiate a turbine trip or an alarm in case the temperatures exceed tripL or alarm thresholds."
+     "quote_en": "The protection system uses these values to initiate a turbine trip or an alarm in case the temperatures exceed trip- or alarm thresholds."
     },
     {
      "kind": "actions",
@@ -3428,7 +3428,7 @@
      "point_zh": "發電機定子溫度監測：U/V/W 三相各兩點（U 相 12 點與 6 點鐘、V 相 2 點與 8 點鐘、W 相 4 點與 10 點鐘）；保護系統依這些值在超過跳機門檻時跳機、超過警報門檻時發警報。",
      "section": "6.8.2.9",
      "page": 50,
-     "quote_en": "The protection system uses these values to initiate a turbine trip or an alarm in case the temperatures exceed tripL or alarm thresholds."
+     "quote_en": "The protection system uses these values to initiate a turbine trip or an alarm in case the temperatures exceed trip- or alarm thresholds."
     },
     {
      "kind": "actions",
@@ -4625,7 +4625,7 @@
      "point_zh": "若太常發生，可能要微調變槳控制系統的參數；聯絡 Harakosan 調查。",
      "section": "C",
      "page": 119,
-     "quote_en": "If this trip occurs too often, the parameters of the pitch control system may have to be fineLtuned. Contact Harakosan for investigation."
+     "quote_en": "If this trip occurs too often, the parameters of the pitch control system may have to be fine-tuned. Contact Harakosan for investigation."
     },
     {
      "kind": "related_function",
@@ -4653,7 +4653,7 @@
      "point_zh": "一小時內同一跳機超過上限（本事件 5 次）時不再自動重啟，機組進入 SHUTDOWN 狀態。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -4786,7 +4786,7 @@
      "point_zh": "一小時內同一跳機超過上限（本事件 1 次）時不再自動重啟，機組進入 SHUTDOWN 狀態。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -4919,7 +4919,7 @@
      "point_zh": "一小時內同一跳機超過上限（本事件 1 次）時不再自動重啟，機組進入 SHUTDOWN 狀態。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -5053,7 +5053,7 @@
      "point_zh": "一小時內同一跳機超過上限（本事件 1 次）時不再自動重啟，機組進入 SHUTDOWN 狀態。",
      "section": "8.3",
      "page": 63,
-     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed autoLrestart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
+     "quote_en": "Should the number of restarts within the last hours exceed the maximum allowed auto-restart frequency, than the turbine will not restart, but instead will go to a SHUTDOWN state."
     },
     {
      "kind": "safety",
@@ -5168,7 +5168,7 @@
      "point_zh": "[Control Techniques] 是變槳驅動器（Midi / Maxi Maestro）的使用手冊。",
      "section": "12",
      "page": 100,
-     "quote_en": "User’s manual of the pitch drive inverters: User Guide MidiLMaestro MaxiLMaestro drives"
+     "quote_en": "User’s manual of the pitch drive inverters: User Guide Midi-Maestro Maxi-Maestro drives"
     },
     {
      "kind": "related_function",
@@ -5311,7 +5311,7 @@
      "point_zh": "[Control Techniques] 是變槳驅動器（Midi / Maxi Maestro）的使用手冊。",
      "section": "12",
      "page": 100,
-     "quote_en": "User’s manual of the pitch drive inverters: User Guide MidiLMaestro MaxiLMaestro drives"
+     "quote_en": "User’s manual of the pitch drive inverters: User Guide Midi-Maestro Maxi-Maestro drives"
     },
     {
      "kind": "related_function",
@@ -5454,7 +5454,7 @@
      "point_zh": "[Control Techniques] 是變槳驅動器（Midi / Maxi Maestro）的使用手冊。",
      "section": "12",
      "page": 100,
-     "quote_en": "User’s manual of the pitch drive inverters: User Guide MidiLMaestro MaxiLMaestro drives"
+     "quote_en": "User’s manual of the pitch drive inverters: User Guide Midi-Maestro Maxi-Maestro drives"
     },
     {
      "kind": "related_function",
@@ -6341,7 +6341,7 @@
      "point_zh": "手冊說 021「Turbine trip request from converter」會與 400–700 範圍內的跳機一起出現；本碼屬於這個範圍，Logbook 中可對照是否同時出現 021。",
      "section": "C",
      "page": 105,
-     "quote_en": "This trip comes in combination with a trip in the range 400L700. See [ABB] for troubleshooting"
+     "quote_en": "This trip comes in combination with a trip in the range 400-700. See [ABB] for troubleshooting"
     },
     {
      "kind": "related_function",
@@ -6476,7 +6476,7 @@
      "point_zh": "手冊說 021「Turbine trip request from converter」會與 400–700 範圍內的跳機一起出現；本碼屬於這個範圍，Logbook 中可對照是否同時出現 021。",
      "section": "C",
      "page": 105,
-     "quote_en": "This trip comes in combination with a trip in the range 400L700. See [ABB] for troubleshooting"
+     "quote_en": "This trip comes in combination with a trip in the range 400-700. See [ABB] for troubleshooting"
     },
     {
      "kind": "related_function",
@@ -6612,7 +6612,7 @@
      "point_zh": "手冊說 021「Turbine trip request from converter」會與 400–700 範圍內的跳機一起出現；本碼屬於這個範圍，Logbook 中可對照是否同時出現 021。",
      "section": "C",
      "page": 105,
-     "quote_en": "This trip comes in combination with a trip in the range 400L700. See [ABB] for troubleshooting"
+     "quote_en": "This trip comes in combination with a trip in the range 400-700. See [ABB] for troubleshooting"
     },
     {
      "kind": "related_function",
@@ -6747,7 +6747,7 @@
      "point_zh": "手冊說 021「Turbine trip request from converter」會與 400–700 範圍內的跳機一起出現；本碼屬於這個範圍，Logbook 中可對照是否同時出現 021。",
      "section": "C",
      "page": 105,
-     "quote_en": "This trip comes in combination with a trip in the range 400L700. See [ABB] for troubleshooting"
+     "quote_en": "This trip comes in combination with a trip in the range 400-700. See [ABB] for troubleshooting"
     },
     {
      "kind": "related_function",
@@ -7151,7 +7151,7 @@
      "point_zh": "475 為轉換器 ARU 的 R-S 相過電壓（high）跳機，Appendix C 的原因與處置欄都只寫 See [ABB]（ABB ACS1000 轉換器手冊）。",
      "section": "C",
      "page": 125,
-     "quote_en": "475 Overvoltage ARU phase RLS high See [ABB] See [ABB] T1 1"
+     "quote_en": "475 Overvoltage ARU phase R-S high See [ABB] See [ABB] T1 1"
     },
     {
      "kind": "system_response",
@@ -7293,7 +7293,7 @@
      "point_zh": "476 為轉換器 ARU 的 R-S 相過電壓（very high）跳機，是 475（high）的更高一段；Appendix C 的原因與處置欄都只寫 See [ABB]（ABB ACS1000 轉換器手冊）。",
      "section": "C",
      "page": 126,
-     "quote_en": "476 Overvoltage ARU phase RLS very high See [ABB] See [ABB] T1 1"
+     "quote_en": "476 Overvoltage ARU phase R-S very high See [ABB] See [ABB] T1 1"
     },
     {
      "kind": "system_response",
@@ -7434,7 +7434,7 @@
      "point_zh": "481 為轉換器 ARU 的 R-S 相欠電壓（low）跳機，Appendix C 的原因與處置欄都只寫 See [ABB]（ABB ACS1000 轉換器手冊）。",
      "section": "C",
      "page": 126,
-     "quote_en": "481 Undervoltage ARU phase RLS low See [ABB] See [ABB] T1 1"
+     "quote_en": "481 Undervoltage ARU phase R-S low See [ABB] See [ABB] T1 1"
     },
     {
      "kind": "system_response",
@@ -7448,7 +7448,7 @@
      "point_zh": "技術資料：電壓驟降不超過 200 ms 時轉換器可保持併網（ride-through）。",
      "section": "A",
      "page": 102,
-     "quote_en": "Power rideLthrough Converter can remains grid conne cted during voltage dips of up to 200 ms"
+     "quote_en": "Power ride-through Converter can remains grid conne cted during voltage dips of up to 200 ms"
     },
     {
      "kind": "related_function",
@@ -7581,7 +7581,7 @@
      "point_zh": "482 為轉換器 ARU 的 R-S 相欠電壓（very low）跳機，Appendix C 的原因與處置欄都只寫 See [ABB]（ABB ACS1000 轉換器手冊）。",
      "section": "C",
      "page": 126,
-     "quote_en": "482 Undervoltage ARU phase RLS very low See [ABB] See [ABB] T1 1"
+     "quote_en": "482 Undervoltage ARU phase R-S very low See [ABB] See [ABB] T1 1"
     },
     {
      "kind": "system_response",
@@ -7595,7 +7595,7 @@
      "point_zh": "技術資料：電壓驟降不超過 200 ms 時轉換器可保持併網（ride-through）。",
      "section": "A",
      "page": 102,
-     "quote_en": "Power rideLthrough Converter can remains grid conne cted during voltage dips of up to 200 ms"
+     "quote_en": "Power ride-through Converter can remains grid conne cted during voltage dips of up to 200 ms"
     },
     {
      "kind": "related_function",
