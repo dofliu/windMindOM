@@ -13,11 +13,16 @@
 - ``POST /api/source/select``  選定並啟動來源
 """
 
+from typing import TYPE_CHECKING
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from modules.auth.dependencies import require_authenticated, require_role
 from modules.auth.roles import Role
 from server.batch_state import reject_during_batch
 from pydantic import BaseModel
+
+if TYPE_CHECKING:
+    from server.data_broker import DataBroker
 
 router = APIRouter(prefix="/api/source", tags=["source"])
 
@@ -53,6 +58,23 @@ async def source_status():
     }
 
 
+def _live_simulation_running(b: "DataBroker") -> bool:
+    """即時模擬是不是已經在跑（選了「即時模擬」、Live 迴圈在轉）。"""
+    simulator = b.simulator
+    return b.source_active and b.source_kind == "simulation" and simulator is not None and simulator.is_running
+
+
+def _is_supervisor(request: Request) -> bool:
+    """這個請求過不過得了主管的門檻（和 ``require_role(Role.SUPERVISOR)`` 同一套：不強制登入時都過）。"""
+    try:
+        require_role(Role.SUPERVISOR)(request)
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            return False
+        raise
+    return True
+
+
 @router.post(
     "/select",
     # 選來源＝任何登入者（這是登入後的必經入口，含現場工程師）
@@ -62,7 +84,8 @@ async def select_source(req: SourceSelect, request: Request):
     """選定並啟動資料來源。
 
     simulation＝任何登入者（含現場工程師的必經入口）；帶 ``fresh=true``（風場從頭開始、丟掉累積的狀態）
-    要主管（WMOM-20261217-01）；live（實際對接，會嘗試對外 OPC
+    要主管（WMOM-20261217-01）。即時模擬已經在跑時，主管以外的角色再選一次不重建模擬器（回 200、風場照原樣
+    繼續跑）——重建在沒開重啟續跑時就等於從頭開始；live（實際對接，會嘗試對外 OPC
     握手且影響全域）比照 farm-activate 要求 SUPERVISOR 以上——但僅在 enforce 開時強制（過渡期
     enforce 關時維持與其他 mode 一致開放，不破壞現行 no-token 操作）。
 
@@ -87,6 +110,10 @@ async def select_source(req: SourceSelect, request: Request):
             # 從頭開始會丟掉風場累積的狀態（鎖存的跳機、疲勞、結垢、進行中的回填），live_epoch 也換：
             # 和切走實際資料一樣要主管（WMOM-20261217-01）。接著上次的狀態跑仍是任何登入者。
             require_role(Role.SUPERVISOR)(request)
+        elif _live_simulation_running(b) and not _is_supervisor(request):
+            # 已經在跑的即時模擬再選一次，broker 會重建模擬器：沒開重啟續跑時等於從頭開始，開了也會倒回
+            # 上一次存檔。其他角色選「即時模擬」只是要進到系統——風場照原樣繼續跑，不重建。
+            return {"status": "ok", "active": b.source_active, "kind": b.source_kind}
         from server.app import activate_simulation
         activate_simulation(run_loop=True, fresh=req.fresh)
     elif mode == "scenario":
