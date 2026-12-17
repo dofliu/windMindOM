@@ -652,13 +652,14 @@ def test_switch_between_non_live_sources_does_not_require_supervisor(client, bro
     assert called == {"run_loop": True, "fresh": False}
 
 
-# ─── 情境庫的入口要主管（WMOM-20261210-16）──────────────
+# ─── 情境庫的入口與從頭開始要主管（WMOM-20261210-16、WMOM-20261217-01）──────────────
 
 
 @pytest.mark.parametrize("role", ["employee", "leader", "treasury"])
-@pytest.mark.parametrize("body", [{"mode": "view"}, {"mode": "scenario"}], ids=["view", "scenario"])
-def test_scenario_sources_need_a_supervisor(client, broker, monkeypatch, role, body):
-    """調閱 / 產生情境（題庫）：其他角色 403，而且什麼都沒做。"""
+@pytest.mark.parametrize("body", [{"mode": "view"}, {"mode": "scenario"}, {"mode": "simulation", "fresh": True}],
+                         ids=["view", "scenario", "simulation-fresh"])
+def test_scenario_sources_and_a_fresh_farm_need_a_supervisor(client, broker, monkeypatch, role, body):
+    """調閱 / 產生情境（題庫）與「風場從頭開始」（丟掉累積的狀態）：其他角色 403，而且什麼都沒做。"""
     monkeypatch.setenv("WMOM_JWT_SECRET", secrets.token_hex(16))
     monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
     called = []
@@ -670,3 +671,30 @@ def test_scenario_sources_need_a_supervisor(client, broker, monkeypatch, role, b
 
     assert r.status_code == 403
     assert called == [] and broker.source_kind is None
+
+
+@pytest.mark.parametrize("role", ["supervisor", "admin"])
+def test_a_supervisor_can_start_a_fresh_farm(client, monkeypatch, role):
+    monkeypatch.setenv("WMOM_JWT_SECRET", secrets.token_hex(16))
+    monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    called = []
+    monkeypatch.setattr("server.app.activate_simulation", lambda run_loop=True, fresh=False: called.append(fresh))
+    from modules.auth.tokens import create_access_token
+
+    tok = create_access_token(subject="u8", role=role, name="S")
+    r = client.post("/api/source/select", json={"mode": "simulation", "fresh": True},
+                    headers={"Authorization": f"Bearer {tok}"})
+
+    assert r.status_code == 200
+    assert called == [True]
+
+
+def test_without_enforced_login_a_fresh_farm_is_open_as_before(client, monkeypatch):
+    """不強制登入（開發、教學）：照舊不用 token。"""
+    monkeypatch.delenv("WMOM_AUTH_ENFORCE", raising=False)
+    called = []
+    monkeypatch.setattr("server.app.activate_simulation", lambda run_loop=True, fresh=False: called.append(fresh))
+
+    r = client.post("/api/source/select", json={"mode": "simulation", "fresh": True})
+
+    assert r.status_code == 200 and called == [True]

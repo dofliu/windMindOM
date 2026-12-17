@@ -61,14 +61,15 @@ async def source_status():
 async def select_source(req: SourceSelect, request: Request):
     """選定並啟動資料來源。
 
-    simulation / view＝任何登入者（含現場工程師的必經入口）；live（實際對接，會嘗試對外 OPC
+    simulation＝任何登入者（含現場工程師的必經入口）；帶 ``fresh=true``（風場從頭開始、丟掉累積的狀態）
+    要主管（WMOM-20261217-01）；live（實際對接，會嘗試對外 OPC
     握手且影響全域）比照 farm-activate 要求 SUPERVISOR 以上——但僅在 enforce 開時強制（過渡期
     enforce 關時維持與其他 mode 一致開放，不破壞現行 no-token 操作）。
 
-    Must-fix（WMOM-20260720-04 (2)）：起 live 需 SUPERVISOR，但**切走** live 之前無角色檢查——
     scenario / view（產生新情境、調閱過去情境）是情境庫的入口：情境庫（題庫——故障排程就是答案）只給
     主管與管理員（WMOM-20261210-16），這兩種來源也比照（同樣只在 enforce 開時強制）。
 
+    Must-fix（WMOM-20260720-04 (2)）：起 live 需 SUPERVISOR，但**切走** live 之前無角色檢查——
     前端 #144 的二次確認只防手滑，不防任何登入者直接呼叫本 API 斷現場連線。切走 live 與起
     live 同等敏感，故對稱地要求 SUPERVISOR。
 
@@ -82,24 +83,28 @@ async def select_source(req: SourceSelect, request: Request):
         require_role(Role.SUPERVISOR)(request)
     if mode == "simulation":
         # 即時模擬：自由跑連續產資料（source_kind=simulation）。
+        if req.fresh:
+            # 從頭開始會丟掉風場累積的狀態（鎖存的跳機、疲勞、結垢、進行中的回填），live_epoch 也換：
+            # 和切走實際資料一樣要主管（WMOM-20261217-01）。接著上次的狀態跑仍是任何登入者。
+            require_role(Role.SUPERVISOR)(request)
         from server.app import activate_simulation
         activate_simulation(run_loop=True, fresh=req.fresh)
     elif mode == "scenario":
         # 產生情境（DEC-20260720-01 PR B）：起 simulator 供批次生成，但**不自由跑**——情境是可重現
         # 的凍結資料集，不該持續產生新資料（source_kind=scenario）。
+        require_role(Role.SUPERVISOR)(request)  # 情境庫只給主管（WMOM-20261210-16）
         from server.app import activate_simulation
         activate_simulation(run_loop=False)
     elif mode == "live":
         # live 影響全域且會嘗試對外 OPC 握手 → 比照 farm-activate 需 SUPERVISOR。
         # 重用 enforce-aware 的 require_role（過渡期放行、cutover 後強制），不手刻第二份角色判斷。
-        require_role(Role.SUPERVISOR)(request)  # 情境庫只給主管（WMOM-20261210-16）
         require_role(Role.SUPERVISOR)(request)
         from server.app import activate_live
         activate_live()
     elif mode == "view":
+        require_role(Role.SUPERVISOR)(request)  # 調閱情境＝情境庫，只給主管（WMOM-20261210-16）
         b.select_view_only()
     else:
         raise HTTPException(400, f"Unknown source mode: {req.mode!r}. Use: simulation, scenario, live, view")
 
     return {"status": "ok", "active": b.source_active, "kind": b.source_kind}
-        require_role(Role.SUPERVISOR)(request)  # 調閱情境＝情境庫，只給主管（WMOM-20261210-16）
