@@ -318,6 +318,8 @@ class DataBroker:
         self.live_restored: bool = False
         # 歷史回填（WMOM-20261126-02）：沒有回填的原因（給管理端看）、估計速度的基準（實際時間, 模擬時鐘）
         self.backfill_note: Optional[str] = None
+        # 這次啟動還原的存檔裡有還沒補完的回填（WMOM-20261210-14）：說明寫「接著回填」，補完就不顯示
+        self._backfill_resumed = False
         self._backfill_progress: Optional[Tuple[float, datetime]] = None
         # 即時資料的連續段編號：這份風場狀態從頭開始的那個 session 的 id。還原存檔時沿用存檔裡的，
         # 所以重啟續跑、產生情境都不會改變它；只有風場狀態真的重來才會變
@@ -621,11 +623,16 @@ class DataBroker:
         if turbine_spec is not None:
             self.simulator.apply_turbine_spec(turbine_spec)
         self.backfill_note = None
+        self._backfill_resumed = False
         if run_loop and not self.live_restored:
             # 風場從頭開始（沒開續跑、沒有可用的存檔、選擇從頭開始）：時鐘接在已存的 Live 讀值之後
             self._continue_after_stored_data()
             if backfill_days > 0:
                 self._begin_backfill(backfill_days)
+        elif run_loop and self.simulator.backfilling:
+            # 還原的存檔裡有還沒補完的回填：Live 迴圈接著補（WMOM-20261210-14）。以前這裡照樣寫
+            # 「沒有回填」，和 active / rate / eta_s 矛盾，補完之後那句話還留著
+            self._backfill_resumed = True
         elif run_loop and backfill_days > 0:
             self.backfill_note = "還原了存檔：風場接著上次的狀態跑，沒有回填（要回填請選擇從頭開始）"
         self._backfill_progress = None
@@ -812,6 +819,10 @@ class DataBroker:
                                   "max_days": self.backfill_max_days, "note": self.backfill_note}
         if simulator is None or state is None:
             return out
+        if self._backfill_resumed and simulator.backfilling:
+            # 重啟之後接著補的那一段才有這句；補完就只剩 backfill_note（通常是沒有）
+            resumed = f"還原了存檔：接著回填（從 {iso_utc(state.start)} 補到現在）"
+            out["note"] = f"{resumed}；{self.backfill_note}" if self.backfill_note else resumed
         clock = simulator.sim_clock
         # active＝還沒補完（批次暫停即時模擬、重啟中也是）；running＝Live 迴圈正在補
         out.update(start=iso_utc(state.start), sim_clock=iso_utc(clock) if clock else None,

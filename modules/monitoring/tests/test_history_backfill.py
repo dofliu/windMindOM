@@ -153,6 +153,7 @@ def test_a_new_farm_is_backfilled_in_time_order_then_runs_live(tmp_path: Path) -
     start = sim.backfill.start
     assert start.timestamp() % broker.WRITE_INTERVAL_S == 0, "起點對齊寫入的時段"
     assert timedelta(seconds=110) <= before - start <= timedelta(seconds=130)
+    assert broker.backfill_status()["note"] is None, "沒有還原存檔：不寫「接著回填」"
     try:
         _wait(lambda: not sim.backfilling)
         status = broker.backfill_status()
@@ -224,6 +225,10 @@ def test_a_restart_during_the_backfill_carries_on_without_rewriting(tmp_path: Pa
     try:
         assert second.live_restored and second.simulator is not None and second.simulator.backfilling
         assert second.simulator.backfill.start == start  # type: ignore[union-attr]
+        # 說明和狀態一致（WMOM-20261210-14）：還在補，不是「沒有回填」
+        status = second.backfill_status()
+        assert status["active"] is True
+        assert "沒有回填" not in str(status["note"])
         _wait(lambda: len(_stamps(second)) >= len(before) + 30)
     finally:
         second.stop()
@@ -231,6 +236,63 @@ def test_a_restart_during_the_backfill_carries_on_without_rewriting(tmp_path: Pa
     assert stamps[:len(before)] == before
     assert len(set(stamps)) == len(stamps), "重跑段沒有再寫一次"
     assert all(b > a for a, b in zip(stamps, stamps[1:])), "時間只往前"
+
+
+def _interrupted_backfill(tmp_path: Path, seconds: int) -> datetime:
+    """起一段 ``seconds`` 秒的回填、補到一半存檔後「強制關閉」；回傳回填的起點。"""
+    first = _broker(tmp_path, checkpoint=True)
+    _start(first, backfill_days=seconds / 86400)
+    sim = first.simulator
+    assert sim is not None and sim.backfilling and sim.backfill is not None
+    start = sim.backfill.start
+    try:
+        _wait(lambda: len(_stamps(first)) >= 5)
+        assert sim.backfilling, "這個測試要的前提：存檔時還沒補完"
+        sim._checkpoint_requested = True
+        _wait(lambda: not sim._checkpoint_requested)
+    finally:
+        sim._checkpoint_sink = None
+        first.checkpoint_enabled = False
+        first.stop()
+    return start
+
+
+@pytest.mark.parametrize("configured_days", [0.0, 1.0], ids=["沒設回填天數", "設了回填天數"])
+def test_the_note_after_a_restart_during_the_backfill_says_it_carries_on(tmp_path: Path,
+                                                                         configured_days: float) -> None:
+    """回填中重啟（WMOM-20261210-14）：說明寫「接著回填」，不是「沒有回填」；補完之後不顯示。
+
+    以前設了 ``WMOM_BACKFILL_DAYS`` 的伺服器回填中重啟，``note`` 是「還原了存檔：…沒有回填」，同一份回應的
+    ``active`` 卻是 true、``rate`` / ``eta_s`` 也在走；補完之後那句話還留著。
+    """
+    start = _interrupted_backfill(tmp_path, seconds=3600)
+    second = _broker(tmp_path, checkpoint=True)
+    _start(second, backfill_days=configured_days)   # 還差將近 1 小時：下面讀狀態時還在補
+    sim = second.simulator
+    try:
+        assert second.live_restored and sim is not None and sim.backfilling
+        status = second.backfill_status()
+        assert status["active"] is True
+        assert status["note"] == f"還原了存檔：接著回填（從 {start.isoformat(timespec='microseconds')} 補到現在）"
+        assert "沒有回填" not in str(status["note"])
+        _wait(lambda: not sim.backfilling, timeout=180.0)
+        done = second.backfill_status()
+        assert done["active"] is False and done["finished_at"] is not None
+        assert done["note"] is None, "補完之後不再顯示"
+    finally:
+        second.stop()
+
+
+def test_a_fresh_start_after_an_interrupted_backfill_has_no_carry_on_note(tmp_path: Path) -> None:
+    """選擇從頭開始：沒有還原存檔，說明不寫「接著回填」。"""
+    _interrupted_backfill(tmp_path, seconds=3600)
+    second = _broker(tmp_path, checkpoint=True)
+    _start(second, fresh=True)
+    try:
+        assert not second.live_restored
+        assert second.backfill_status()["note"] is None
+    finally:
+        second.stop()
 
 
 def test_a_measured_wind_series_is_applied_before_the_first_step(tmp_path: Path) -> None:
