@@ -46,6 +46,20 @@ _WINDOWS_DEVICE_NAMES = frozenset(
 )
 
 
+# 一座風場運轉之後才會有資料的表：舊資料庫裡這些表都是空的（或沒有），就不是要升級的舊資料
+# （WMOM-20261210-11）。``technicians`` 等一建立就有種子資料的表不列。
+_LEGACY_DATA_TABLES = (
+    "turbine_data",
+    "turbine_data_1m",
+    "turbine_data_10m",
+    "history_events",
+    "work_orders",          # 舊的 /api/maintenance 工單
+    "wmom_work_orders",     # workflow 的工單、料件、成本帳本：人輸入的東西
+    "inventory_items",
+    "cost_ledger_entries",
+)
+
+
 class FarmIdConflict(ValueError):
     """新風場的 ID 和已有的風場只差大小寫（或完全相同）。
 
@@ -522,6 +536,33 @@ class FarmRegistry:
 
     # ── Migration ───────────────────────────────────────────────────────
 
+    @staticmethod
+    def legacy_db_has_data(legacy_db_path: Path) -> bool:
+        """舊資料庫裡有沒有一座風場累積下來的資料（讀值、彙整、事件、工單、料件、成本）。
+
+        一建立就有的種子資料（技師名單）不算。只讀、不改那個檔。讀不出來（不是 SQLite 檔、壞掉）回
+        False：搬過去也開不起來，留在原地讓人處理。
+        """
+        try:
+            conn = sqlite3.connect(f"{legacy_db_path.resolve().as_uri()}?mode=ro", uri=True)
+        except sqlite3.Error:
+            return False
+        try:
+            tables = {
+                row[0]
+                for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            }
+            for table in _LEGACY_DATA_TABLES:
+                if table in tables and conn.execute(
+                    f'SELECT 1 FROM "{table}" LIMIT 1'  # 表名來自上面的常數，不是外部輸入
+                ).fetchone():
+                    return True
+            return False
+        except sqlite3.Error:
+            return False
+        finally:
+            conn.close()
+
     def migrate_legacy_db(self, legacy_db_path: Path) -> Optional[str]:
         """Wrap an existing wind_farm_data.db as the 'legacy' farm.
 
@@ -531,11 +572,18 @@ class FarmRegistry:
         它設成啟用中的風場：伺服器重啟後換到一座新的空風場，原本的即時模擬不接著跑（WMOM-20261207-01 長跑
         測試的 24 小時重啟碰到）。
 
-        Returns the farm_id if migration occurred, None if already done, farms already exist or no legacy DB.
+        也只在那個檔裡真的有資料時做（WMOM-20261210-11）：沒設 ``DB_PATH`` 的測試或工具建的是一個空的 DB
+        （有表格、沒有讀值）。以前在全新的資料夾第一次開機時照樣把它搬成 ``legacy`` 風場並啟用——新部署的
+        電腦只要先跑過一次測試，第一次開機看到的就不是預設的 Z72 風場，而是一座機組規格是空的風場。
+
+        Returns the farm_id if migration occurred, None if already done, farms already exist, the legacy DB
+        holds no data, or there is no legacy DB.
         """
         if not legacy_db_path.exists():
             return None
         if self.list_farms():
+            return None
+        if not self.legacy_db_has_data(legacy_db_path):
             return None
 
         farm_id = "legacy"
