@@ -216,6 +216,24 @@ class SignoffRepository:
             sess.refresh(chain_orm)
             return self._chain_to_domain(chain_orm)
 
+    def delete_chain(self, chain_id: UUID) -> bool:
+        """刪掉一條簽核鏈，連同它的各階與歷史紀錄。
+
+        只給「剛建好、主體卻沒能進到等簽核」的鏈用（WMOM-20261210-10：領料單送簽時鏈先建好，
+        狀態轉換被另一個請求搶先）——留著的話各階的待簽清單會多出一筆沒有人處理得掉的項目。
+        已經有人簽過的鏈不要刪，那是紀錄。
+
+        Returns:
+            有刪到回 True；鏈不存在回 False。
+        """
+        with self._sessionmaker() as sess:
+            orm = sess.get(SignoffChainORM, str(chain_id))
+            if orm is None:
+                return False
+            sess.delete(orm)  # steps / history：cascade="all, delete-orphan"
+            sess.commit()
+            return True
+
     # ── Get chain / pending list ────────────────────────────────────
 
     def get_chain(self, chain_id: UUID) -> SignoffChain | None:

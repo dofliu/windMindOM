@@ -48,6 +48,7 @@ from .material_request_repository import (
     ItemMetadata,
     MaterialRequestRepository,
     MaterialRequestRuleViolation,
+    UnknownInventoryItem,
     get_material_request_repository,
 )
 from .inspection_orm import InspectionScheduleORM
@@ -88,6 +89,7 @@ __all__ = [
     "MaterialRequestORM",
     "MaterialRequestRepository",
     "MaterialRequestRuleViolation",
+    "UnknownInventoryItem",
     "MaterialReturnORM",
     "StockAdjustmentError",
     "WarehouseORM",

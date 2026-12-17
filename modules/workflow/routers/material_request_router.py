@@ -32,12 +32,14 @@ from modules.workflow.domain.inventory import (
     MaterialRequestStatus,
     StockKind,
 )
+from modules.workflow.domain.inventory_state_machine import MaterialRequestStateMachine
 from modules.workflow.repository import (
     InsufficientStock,
     MaterialRequestRepository,
     MaterialRequestRuleViolation,
     SignoffRepository,
     StockAdjustmentError,
+    UnknownInventoryItem,
     get_material_request_repository,
     get_signoff_repository,
 )
@@ -230,6 +232,9 @@ async def create_material_request(req: CreateMaterialRequest) -> MaterialRequest
             items=items_tuple,
             work_order_id=req.work_order_id,
         )
+    except UnknownInventoryItem as e:
+        # 明細指到這座風場沒有的料件（WMOM-20261210-10）：請求的內容不對，什麼都沒建。
+        raise HTTPException(status_code=422, detail=str(e))
     except MaterialRequestRuleViolation as e:
         raise HTTPException(status_code=409, detail=str(e))
     return _build_mr_response(mr, repo)
@@ -283,6 +288,19 @@ async def get_material_request(
 # ─────────────────────────────────────────────────────────────────────────
 
 
+def _discard_unused_chain(
+    signoff_repo: SignoffRepository, chain_id: UUID, material_request_id: UUID
+) -> None:
+    """刪掉剛建好、領料單卻沒能進到等簽核的 chain；刪不掉只記 log，不蓋掉原本要回的錯誤。"""
+    try:
+        signoff_repo.delete_chain(chain_id)
+    except Exception:  # noqa: BLE001 — 原本的錯誤（404 / 409）比這個重要
+        _logger.exception(
+            "material_request %s: could not remove unused signoff chain %s",
+            material_request_id, chain_id,
+        )
+
+
 @router.post(
     "/material-requests/{material_request_id}/submit-for-approval",
     response_model=MaterialRequestResponse,
@@ -297,14 +315,30 @@ async def submit_for_approval(
     """DRAFT → AWAITING_APPROVAL + 自動建 signoff chain（DN-02 領料 3 階預設）。
 
     Side-effect：建 chain 後 backlink 進 ``material_request.signoff_chain_id``。
-    Chain 建失敗會 rollback 領料單 transition（藉 raise 觸發 caller 端 retry，避免
-    領料單跑進 AWAITING_APPROVAL 但無 chain 的 inconsistent state）。
+
+    順序（WMOM-20261210-10）：先確認領料單存在、現在可以送簽，才建 chain；建好之後才動領料單的
+    狀態（chain 建不起來時領料單留在 DRAFT，不會進到 AWAITING_APPROVAL 卻沒有 chain）。狀態轉換
+    若還是被拒（兩個請求同時送簽，另一個搶先了），把剛建的 chain 刪掉——以前被拒的送簽（重複送、
+    不存在的領料單）都留下一條待簽的鏈，員工層的待簽清單多出沒有主體、沒有人處理得掉的項目。
     """
     mr_repo = _get_mr_repo(farm_id)
     signoff_repo = _get_signoff_repo(farm_id)
     actor = _actor_uuid(request, req.actor_id)  # 雙模式：token 優先，否則沿用 body actor_id
 
-    # 先建 chain；建好後才動領料單 status，這樣失敗就不會 leave inconsistent state
+    current = mr_repo.get(material_request_id)
+    if current is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"material_request {material_request_id} not found",
+        )
+    try:
+        # 在讀出來的這一份上走一次狀態機：只是檢查，不寫進資料庫（真正的轉換在下面）。
+        MaterialRequestStateMachine.transition(
+            current, "submit_for_approval", actor_id=actor
+        )
+    except InvalidTransition as e:
+        raise _map_state_error("submit_for_approval", e)
+
     try:
         chain = signoff_repo.create_chain_for_material_request(
             material_request_id=material_request_id,
@@ -322,11 +356,13 @@ async def submit_for_approval(
             material_request_id, "submit_for_approval", actor_id=actor
         )
     except LookupError:
+        _discard_unused_chain(signoff_repo, chain.id, material_request_id)
         raise HTTPException(
             status_code=404,
             detail=f"material_request {material_request_id} not found",
         )
     except InvalidTransition as e:
+        _discard_unused_chain(signoff_repo, chain.id, material_request_id)
         raise _map_state_error("submit_for_approval", e)
 
     # backlink chain id
