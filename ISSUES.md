@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 10 |
-| in_progress | 2 |
+| open | 4 |
+| in_progress | 3 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 205 |
-| **total** | **219** |
+| done | 211 |
+| **total** | **220** |
 
-最後更新：2026-12-13（**WMOM-20261210-03 ～ -09 done**（DEC-20261213-01 ～ -03）：`farm_id` 只收登錄過的風場、新風場的 ID 不分大小寫不能重複；停用、恢復、重設密碼之後舊的 token 馬上失效（每次驗 token 查帳號、token 帶登入版本、版本在資料庫裡加）；正式模式的前端以登入的帳號為準、登入前只顯示登入頁、派工改成選人、選單依角色、跟著別的分頁換人；設定類端點檢查輸入（機組規格每個數字欄位都有上下限）；拿掉每次都 500 的風場匯出；即時的歷史不含情境；Modbus 位址對齊、歸 broker 管。2026-12-10 的兩組 API 測試程式全部重跑（第一組只剩跟著產品改的預期、第二組 94 / 2——剩下的兩個是 -10），正式模式的瀏覽器實測 23 項通過。open 10 / in_progress 2 / deferred 2 / done 205 = 219。詳見 `work-logs/2026-12/2026-12-13-fix-medium-issues.md`）。
+最後更新：2026-12-17（**WMOM-20261210-16 done**（DEC-20261217-01，政策照建議先做、劉老師還沒確認）：強制登入時，模擬器知道、真實 SCADA 不知道的東西（故障情境、注入與修復的紀錄、模擬器內部量、風況 / 電網設定、可用率的分類、題庫）只給主管與管理員，其他角色和對外 API 同一條線；規則都在 `server/answer_access.py`，守門測試走整個 app 的每一個 `GET`。**WMOM-20261210-10 / -11 / -12 / -14 done**：領料單送簽被拒不留簽核鏈、明細的料件要存在；空的舊資料庫不搬成 legacy 風場；手冊的核對改用 pypdf 7（15 句摘錄與文件編號改回手冊印的連字號）；回填中重啟後說明「接著回填」。新開並完成 **WMOM-20261217-01**（即時模擬從頭開始要主管）。**WMOM-20261210-15** 長跑中（15 個資料日不重啟，比較預設 malloc 與 `MALLOC_ARENA_MAX=2`）。open 4 / in_progress 3 / deferred 2 / done 211 = 220。詳見 `work-logs/2026-12/2026-12-17-answer-visibility-and-low-issues.md`）。
+
+前次最後更新：2026-12-13（**WMOM-20261210-03 ～ -09 done**（DEC-20261213-01 ～ -03）：`farm_id` 只收登錄過的風場、新風場的 ID 不分大小寫不能重複；停用、恢復、重設密碼之後舊的 token 馬上失效（每次驗 token 查帳號、token 帶登入版本、版本在資料庫裡加）；正式模式的前端以登入的帳號為準、登入前只顯示登入頁、派工改成選人、選單依角色、跟著別的分頁換人；設定類端點檢查輸入（機組規格每個數字欄位都有上下限）；拿掉每次都 500 的風場匯出；即時的歷史不含情境；Modbus 位址對齊、歸 broker 管。2026-12-10 的兩組 API 測試程式全部重跑（第一組只剩跟著產品改的預期、第二組 94 / 2——剩下的兩個是 -10），正式模式的瀏覽器實測 23 項通過。open 10 / in_progress 2 / deferred 2 / done 205 = 219。詳見 `work-logs/2026-12/2026-12-13-fix-medium-issues.md`）。
 
 前次最後更新：2026-12-10（**WMOM-20261210-02 / -13 done**（DEC-20261210-01）：強制登入時 `/ws/realtime` 要登入的 token（第一則訊息或 `Authorization` 標頭，不放網址——uvicorn 會把網址寫進 log），沒有 / 無效 / 到期以 4401 關閉；`activeFaults` 與 `GET /api/faults/active` 只給主管與管理員。故障修好時補回它消耗掉的物理狀態（`REPAIR_RESTORES`，冷卻故障補冷卻水），端到端 4 個模擬天完工後再跳從 36 次降到 0。新開 **WMOM-20261210-16**（帳號內其他看得到故障情境的地方）。open 17 / in_progress 2 / deferred 2 / done 198 = 219。詳見 `work-logs/2026-12/2026-12-10-fix-realtime-auth-and-coolant.md`）。
 
@@ -2270,7 +2272,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261210-10 — 領料單：送簽被拒仍留下待簽的簽核鏈；接受不存在的料件
 
-- **Status**: open
+- **Status**: done（2026-12-17。(1) 送簽先確認領料單存在、現在可以送簽（在讀出來的那一份上走一次狀態機、不寫資料庫）才建簽核鏈；重複送簽 409、不存在 404 都不留鏈。兩個請求同時送簽、後到的在狀態轉換才被拒，或狀態轉換丟出其他例外時，重讀領料單：沒有進到等簽核就把剛建的鏈拿掉（`SignoffRepository.delete_chain`，連同各階與歷史），已經寫進去的留著。`delete_chain` 只刪沒有人簽過的鏈（有核准 / 退回的一階、或有 `decided_by` 就不刪），刪不掉只記 log、照樣回原本的錯誤。(2) 建單前檢查明細的料件在這座風場的料件主檔裡，不在回 422（`UnknownInventoryItem`，列出找不到的 ID），什麼都不建、不佔業務編號。審查建議「料件查詢加 `farm_id` 條件」試過、退回：一座風場一個 DB，既有測試的 fixture 在同一個 DB 用不同的 farm_id，加了 11 個測試失敗、也不增加保護。測試：`test_material_request_submit_and_items.py` 19 個（把修正逐一拿掉都會失敗）；實際伺服器：不存在的領料單送簽兩次 404、待簽清單沒有多；不存在的料件 422、沒建單；送簽三次 200 / 409 / 409、待簽剛好一筆。`work_order_router.finish` 在 `set_signoff_chain_id` 失敗時也會留鏈，是之前就有的、沒有改。詳見 `work-logs/2026-12/2026-12-17-answer-visibility-and-low-issues.md`）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 2 小時
@@ -2281,7 +2283,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261210-11 — 全新的資料夾第一次開機時，程式目錄裡測試留下的空資料庫被搬成 `legacy` 風場
 
-- **Status**: open
+- **Status**: done（2026-12-17。遷移前先看舊資料庫的狀態（`FarmRegistry.legacy_db_state`：`data` / `empty` / `busy` / `unreadable`，唯讀開檔、不改檔）：除了一建立就有的技師名單（`technicians`）與 `sessions` 以外，任何表有一列就算有資料（`_LEGACY_NOT_FARM_DATA`，排除清單——原本只認三張表，審查指出太窄）；沒有資料、讀不出來的不遷移、檔留在原地，開機時分開說明；被別的程式鎖住（`busy`）時照舊當成要升級的舊資料遷移——略過的遷移之後不會再做，讀不到不能當成空的；`-wal` / `-shm` 跟著主檔一起搬，WAL 裡還沒合併的讀值也看得到、一起走。測試：`test_legacy_db_migration.py` 16 個（真的 `Storage` 建的空 DB、各種有資料的情況、只有 session 不算、不是 SQLite 的檔、鎖住的 DB、WAL 裡的讀值），突變 8/8 抓到；實際伺服器：全新的資料夾＋程式目錄裡的空 DB，啟用的是 `default_z72_2mw`、沒有 legacy 風場、log 寫不遷移。詳見 `work-logs/2026-12/2026-12-17-answer-visibility-and-low-issues.md`）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 1 小時
@@ -2292,7 +2294,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261210-12 — `pypdf` 7.x 擷取的手冊文字不同，手冊索引與 QA 摘錄的核對測試失敗（暫時釘在 7 以下）
 
-- **Status**: open
+- **Status**: done（2026-12-17。差在 pypdf 6.x 把這本手冊的連字號擷取成字母「L」（time-outs → timeLouts、Z72-2000-MV → Z72L2000LMV），7.x 擷取的才是連字號——答案檔有 15 句摘錄（52 個要點）照 6.x 的錯字抄，文件編號也一直寫成 HEL0378LR03（手冊印的是 HE-0378-R03），而且答案檔有一份給學生。摘錄逐句改回連字號、文件編號改正、章節索引用 7.x 重建（只差一個標題：P-n curve），`refresh` 同步 kit 的副本；`shared/manual_pdf.py`：兩支工具從同一處讀手冊，pypdf 比 7 舊時講清楚原因；`requirements-dev.txt` 改 `pypdf>=7.0`。核對摘錄時各種連字號（含 U+2212 負號）統一成 `-`，只拿掉兩個字母之間的（換行斷字）——負號與數字範圍照樣比（審查指出原本全拿掉等於沒比）；只剩空白或符號的摘錄不算在那一頁。測試：`test_manual_qa.py` 12 個；評分與 starter kit 的測試 110 通過；`build_z72_manual_qa.py check` 0 個問題、`build_z72_manual_index.py --check` 一致。確認頁（https://claude.ai/artifact/12hdiMdTadnuAGZfa2cBh4）上那 15 句摘錄還是舊的寫法，沒有更新——內容沒變、只是字，老師確認時不影響。詳見 `work-logs/2026-12/2026-12-17-answer-visibility-and-low-issues.md`）
 - **Milestone**: EPIC-SF（對外驗證）
 - **Priority**: low
 - **Estimate**: 2 小時
@@ -2314,7 +2316,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261210-14 — 回填中途重啟之後，回填狀態的說明寫「沒有回填」，實際上還在回填
 
-- **Status**: open
+- **Status**: done（2026-12-17。還原的存檔裡有還沒補完的回填時，補的期間 `note` 是「還原了存檔：接著回填（從 X 補到現在）」（`_backfill_resumed`），補完就不顯示；還原了存檔、沒有在回填、卻設了回填天數的情況照舊說明為什麼沒有回填。測試：`test_history_backfill.py` 加 3 個、既有的重啟測試加斷言，突變 4/4 抓到；實際伺服器：回填 0.12 天時 SIGTERM 與 SIGKILL 各一次，重開後 `active: true`、說明是「接著回填」、時鐘接著走；補完 `active: false`、`finished_at` 有值、說明是 null（11/11）。詳見 `work-logs/2026-12/2026-12-17-answer-visibility-and-low-issues.md`）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 1 小時
@@ -2325,7 +2327,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261210-15 — 伺服器記憶體在同一段運轉裡隨資料日緩慢上升，要確認會不會停在某個值
 
-- **Status**: open
+- **Status**: in_progress（2026-12-17 起：兩台不重啟的伺服器從 origin/main 回填 15 天——A 用預設的 malloc、B 設 `MALLOC_ARENA_MAX=2`——每 30 秒記 RSS（RssAnon / RssFile）、DB 與日檔大小、模擬時鐘，另外記 Python 的配置與 glibc malloc 的統計；回填約 36 倍，預計 2026-12-18 03:00 UTC 前後跑完。結果與決定寫在這裡與 work-log）
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 0.5 天
@@ -2336,7 +2338,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261210-16 — 員工 / 組長的帳號在其他地方仍看得到故障情境（歷史事件、模擬器內部量）
 
-- **Status**: open
+- **Status**: done（2026-12-17，DEC-20261217-01——**政策照這裡的建議先做（比照 -02：答案只給主管與管理員），劉老師還沒確認**，要放寬改 `answer_access.FAULT_VIEW_ROLES` 與那幾個端點的 `require_role`。新增 `server/answer_access.py`：讀值 `hide_answers`（`activeFaults`、`scadaTags` 的 `MODEL_INTERNAL_TAGS`、四個損傷欄位）、存下來的讀值 / CSV / 趨勢 `visible_history_rows`、tag 清單 `visible_tags`、事件 `visible_events`（只給可觀測事件，先在 SQL 濾——`query_events(observable_only=True)`，`limit` 算給出去的；PLC 事件只留白名單欄位、停機原因只留 PLC 看得到的）、`control/status` 的 `shutdown_cause`；整個端點只給主管：疲勞警報時間軸、故障情境清單、測試計畫、`GET /api/config/grid` / `wind` / `wind/series` / `sessions`、`GET /api/operations/availability`（分類用到 `maintenance_lock`）、情境庫全部的 `GET`（含盲測版資料包）、`/api/source/select` 的 `scenario` / `view`；tag 字典對其他角色不列內部量。前端：情境庫進 `SUPERVISOR_ONLY_VIEWS`、來源頁的情境卡、機組詳情的累積損傷 / 剩餘壽命 / 疲勞警報時間軸、設定頁的風況 / 電網兩區（`canSeeAnswers`）。守門：`test_answer_access.py` 走整個 app 的每一個 `GET`（含 workflow、knowledge、auth）：任何登入者可讀的要列在 `REVIEWED_ANY_LOGIN_GETS`、沒有路由層依賴的列在 `REVIEWED_UNGATED_GETS`，其餘一定要有角色或 API 金鑰。兩個審查代理看過，沒有高的；中低的 6 項都處理了（見 work-log）。測試：`test_answer_access.py` 158 個；實際伺服器（強制登入）從 `/openapi.json` 爬 86 個 `GET`、每個角色各一輪：員工 / 組長 / 財務的回應裡沒有一個答案字或內部量、沒有 5xx，主管在 18 個端點看得到答案字、10 個看得到內部量；16 個只給主管的端點員工 403、主管 200；`/ws/realtime` 員工收不到 `activeFaults` 與內部 tag；準備卡員工照樣讀得到（68/68）。詳見 `work-logs/2026-12/2026-12-17-answer-visibility-and-low-issues.md`）
 - **Milestone**: EPIC-SF（對外驗證）
 - **Priority**: medium
 - **Estimate**: 1 天
@@ -2344,6 +2346,17 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Source**: WMOM-20261210-02 修的時候順手盤點（DEC-20261210-01 的「不做」）。
 - **Description**: -02 之後 `activeFaults` 只給主管與管理員，但同樣的答案還有別的路給任何登入者：(1) `GET /api/turbines/{id}/history` 的 `events` 與 `GET /api/export/events` 回傳全部歷史事件，包括 `/api/faults/inject` 記的「Fault injected: <情境>」與清除故障的事件（沒有經過 `storage.is_observable_event`）；(2) 讀值的 `scadaTags`（`/ws/realtime`、`/api/turbines`、`/api/export/snapshot`）是完整的 SCADA dict，帶 `scenario_pack.MODEL_INTERNAL_TAGS`（疲勞損傷、剩餘壽命、不平衡力、齒面磨耗、電驛狀態、單齒缺陷嚴重度），有幾個會透露劣化程度；(3) 待盤點：`GET /api/faults/test-plans` 列出每個測試計畫用到的情境與機組（是範本、不是即時的狀態）、情境清單的設定。外部 RAG 助理只用 API 金鑰、碰不到這些（對外 API 照舊）；問題在仿真風場裡「現場工程師」這個角色看得到答案。做法：先定政策（建議比照 -02：答案只給主管與管理員），歷史事件對其他角色只給可觀測事件、`scadaTags` 拿掉內部量（機組詳情頁的疲勞 / 剩餘壽命是管理端功能，要一起決定給誰看），每條路補「員工看不到」的測試。
 - **Depends on**: WMOM-20261210-02
+
+### WMOM-20261217-01 — 任何登入者都能把即時模擬「從頭開始」（`POST /api/source/select` 的 `fresh=true`）
+
+- **Status**: done（2026-12-17。強制登入時 `simulation`＋`fresh=true` 要主管（員工 / 組長 / 財務 403、來源不變）；接著上次的狀態跑仍是任何登入者。審查補一條：沒開存檔續跑（`WMOM_LIVE_RESUME`）時重選＝從頭開始，等於沒擋——即時模擬已經在跑時，非主管的重選直接回目前的狀態、不重建模擬器（注入的故障、時間倍率、模擬時鐘都留著）；主管與不強制登入時照舊重啟。前端沒有送 `fresh` 的地方，回填走 `/api/operations/backfill`（本來就是主管）。測試：`test_source_selection.py` 加 403 / 200、員工重選不重建、主管重選照舊、沒在跑時員工照樣可以起動（76 個）；實際伺服器：員工重選正在跑的模擬回 200、WT003 / WT005 注入的故障與時間倍率 20 都還在、log 沒有新的「Simulation source active」；主管重選照舊重啟。詳見 `work-logs/2026-12/2026-12-17-answer-visibility-and-low-issues.md`）
+- **Milestone**: EPIC-SF
+- **Priority**: low
+- **Estimate**: 1 小時
+- **Owner**: -
+- **Source**: WMOM-20261210-16 盤點時看到（操作權限的問題、不是答案外洩，DEC-20261217-01 的「不在這裡做」）。
+- **Description**: `POST /api/source/select` 的 `{"mode": "simulation", "fresh": true}` 任何登入者都能送：風場累積的狀態（鎖存的跳機、疲勞、結垢、進行中的回填）會被丟掉、`live_epoch` 也換，對外 API 的游標跟著重來。和切走實際資料一樣改成要主管（只在強制登入時）。
+- **Depends on**: -
 
 ### WMOM-20261206-01 — 回答文字的評分：和人的判定對照（抽查校準）
 

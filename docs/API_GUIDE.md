@@ -165,11 +165,23 @@ before.
 | Stored readings: `GET /api/turbines/{id}/history` (`data`), `/api/export/history` (JSON and CSV), `/api/turbines/{id}/trend` | every tag | the same tags left out (no CSV column, no trend series) |
 | Events: `GET /api/turbines/{id}/history` (`events`), `/api/export/events`, `/api/maintenance/events/compare` | every stored event | observable events only — PLC events and operating-state changes, the ones `/api/ext/v1/events` gives; no "Fault injected", repair, wind / grid setting or operator-command records. A state change's stop cause is given only when the PLC shows it (a trip code, an operator stop, a grid event). The comparison's `farm_events` is empty |
 | `GET /api/turbines/{id}/control/status` | `shutdown_cause` as stored | `shutdown_cause` only when the PLC shows it, otherwise `null` |
-| `GET /api/turbines/{id}/fatigue-alarms`, `GET /api/faults/scenarios`, `GET /api/faults/test-plans`, `GET /api/config/grid`, `GET /api/config/sessions`, every `GET /api/scenarios…` (list, detail, summary, turbines, farm status, history, compare, blind pack), `POST /api/source/select` with mode `scenario` or `view` | allowed | 403 |
+| Tag lists: `GET /api/i18n/tags`, `/api/i18n/tags/all`, `/api/i18n/tags/registry` | every tag | the simulator-internal tags are not listed |
+| `GET /api/turbines/{id}/fatigue-alarms`, `GET /api/faults/scenarios`, `GET /api/faults/test-plans`, `GET /api/config/grid`, `GET /api/config/wind`, `GET /api/config/wind/series`, `GET /api/config/sessions`, `GET /api/operations/availability`, every `GET /api/scenarios…` (list, detail, summary, turbines, farm status, history, compare, blind pack), `POST /api/source/select` with mode `scenario` or `view`, or with mode `simulation` and `fresh: true` | allowed | 403 |
+
+Wind and grid *settings* are simulator knobs (who set which wind, which measured series is playing, the weather
+model's state); the wind itself is measured and stays in the readings. Availability is supervisor-only because
+its downtime classes use the simulator's knowledge of whether a stopped turbine has an unrepaired fault.
 
 The web front end follows the same line: for other roles the scenario library and the two scenario cards on the
-source page are not shown, and the turbine page's fatigue tab leaves out accumulated damage, remaining life and
-the fatigue-alarm timeline.
+source page are not shown, the turbine page's fatigue tab leaves out accumulated damage, remaining life and
+the fatigue-alarm timeline, and the settings page leaves out the wind and grid sections (and does not poll them).
+
+**Choosing the live simulation (WMOM-20261217-01).** `POST /api/source/select` with `{"mode": "simulation"}` is
+open to any login. `fresh: true` (start the farm from scratch instead of resuming the saved state) needs a
+supervisor. When the live simulation is already running, a non-supervisor selecting it again gets
+`{"status": "ok", "active": true, "kind": "simulation"}` and nothing is rebuilt — injected faults, the time
+scale and the simulation clock stay as they are; a supervisor (or a server without `WMOM_AUTH_ENFORCE`) restarts
+it as before.
 
 ### Realtime Data
 
