@@ -128,7 +128,11 @@
 
 - **全部後端**（CI 的同一組目錄）：3616 passed / 13 skipped / 1 xfailed（19 分 47 秒；審查之前的程式——之後只改了等風旗標、
   加了 3 個測試）。審查的修正之後重跑 `modules/monitoring/tests/` 與 `tests/`：2572 passed / 6 skipped。合起來 3619 passed。
-- **前端**：vitest 1660 passed（78 個檔，多 1 個「等風中」）、`tsc` 0、build OK。
+- **前端**：vitest 1661 passed（78 個檔，多 1 個「等風中」、1 個計時器，見下）、`tsc` 0、build OK。
+- **PR #286 的 CI**：前端那一項第一次失敗——1660 個測試都過，但有一個 unhandled error（`window is not defined`，
+  `TurbineDetail.tsx` 的 `setTimeout(() => setMsg(''), 2000)`）。操作控制卡的訊息 2 秒後清掉，計時器沒在卸載時取消；
+  「解除限載」的測試離測試檔結尾不到 2 秒時，計時器在環境拆掉之後才觸發。這段程式之前就有，CI 機器的時間剛好碰到。
+  改成計時器記在 ref、換下一則訊息或卸載時取消（`flashMsg`），加一個測試（舊程式失敗、新程式通過）。
 - `ruff --select F,E9`：改到的檔案只有 `turbine_physics.py` 原本就有的兩個 F841（`induction_a_yawed`、`nac_vane_raw`，main 上就有）。
 - 文件：DEC-20261220-01；ISSUES（-07-03 done、新開 WMOM-20261220-01；open 4 / in_progress 2 / deferred 2 / done 213 = 221）；
   STATUS；CLAUDE.md（停機狀態守則加「風小時不停機」、§10）；合約「健康機組也有事件」的說明；kit README 的 03；部署文件 §10。

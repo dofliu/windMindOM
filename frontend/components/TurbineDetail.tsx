@@ -15,7 +15,7 @@
  * **保留 API**：`/api/control/*`、`/api/turbines/:id/trend`、`analyzeTurbineFault` 全不動。
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type TurbineData,
   TurbineStatus,
@@ -220,6 +220,22 @@ const OperatorControlCard: React.FC<{
   const [status, setStatus] = useState<ControlStatus | null>(null);
   const [curtailValue, setCurtailValue] = useState('');
   const [msg, setMsg] = useState('');
+  // 操作結果的訊息 2 秒後清掉；計時器記著，換下一則或卡片卸載時取消——
+  // 不取消的話卸載之後才觸發 setMsg（測試環境拆掉之後觸發會變成 unhandled error）
+  const msgTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flashMsg = useCallback((text: string) => {
+    setMsg(text);
+    if (msgTimer.current !== null) clearTimeout(msgTimer.current);
+    msgTimer.current = setTimeout(() => {
+      msgTimer.current = null;
+      setMsg('');
+    }, 2000);
+  }, []);
+
+  useEffect(() => () => {
+    if (msgTimer.current !== null) clearTimeout(msgTimer.current);
+  }, []);
 
   const refresh = useCallback(() => {
     authFetch(`${API_BASE}/api/control/${turbineApiId}/status`)
@@ -240,9 +256,8 @@ const OperatorControlCard: React.FC<{
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ turbineId: turbineApiId, command }),
     });
-    setMsg(`${command} OK`);
+    flashMsg(`${command} OK`);
     refresh();
-    setTimeout(() => setMsg(''), 2000);
   };
 
   const setCurtail = async () => {
@@ -252,9 +267,8 @@ const OperatorControlCard: React.FC<{
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ turbineId: turbineApiId, powerLimitKw: val }),
     });
-    setMsg(val ? `${tr('Curtail', '限載')}: ${val} kW` : tr('Curtailment removed', '已解除限載'));
+    flashMsg(val ? `${tr('Curtail', '限載')}: ${val} kW` : tr('Curtailment removed', '已解除限載'));
     refresh();
-    setTimeout(() => setMsg(''), 2000);
   };
 
   const clearCurtail = async () => {
@@ -264,9 +278,8 @@ const OperatorControlCard: React.FC<{
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ turbineId: turbineApiId, powerLimitKw: null }),
     });
-    setMsg(tr('Cleared', '已解除'));
+    flashMsg(tr('Cleared', '已解除'));
     refresh();
-    setTimeout(() => setMsg(''), 2000);
   };
 
   const isServiceMode = !!status?.service_mode;

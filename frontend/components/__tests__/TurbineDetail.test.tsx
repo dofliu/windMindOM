@@ -1219,6 +1219,25 @@ describe('TurbineDetail — 操作控制卡', () => {
       clearAuthToken();
     }
   });
+
+  // 操作結果的訊息 2 秒後清掉；卡片卸載時要取消那個計時器——以前沒取消，
+  // 測試檔結束、環境拆掉之後計時器才觸發 setMsg，CI 報 unhandled error（window is not defined）
+  it('操作結果的訊息：卡片卸載時取消 2 秒後清訊息的計時器', async () => {
+    stubFetch({ curtailment_kw: 1500 });
+    const setSpy = vi.spyOn(globalThis, 'setTimeout');
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+    const { unmount } = await renderDetail({ turbine: makeTurbine({ id: 7 }) });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '解除' }));
+    });
+    expect(screen.getByText('已解除')).toBeInTheDocument();
+    const idx = setSpy.mock.calls.findIndex((call) => call[1] === 2000);
+    expect(idx).toBeGreaterThanOrEqual(0);
+    const timerId = setSpy.mock.results[idx].value;
+    expect(clearSpy).not.toHaveBeenCalledWith(timerId);
+    unmount();
+    expect(clearSpy).toHaveBeenCalledWith(timerId);
+  });
 });
 
 // ─── 最近事件 ────────────────────────────────────────────────────────────────
