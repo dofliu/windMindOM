@@ -153,6 +153,36 @@ ignored), and the web front end shows the logged-in account as the current user;
 development switcher are only used when nobody is logged in on a server that does not require login. The same person
 cannot sign two consecutive levels of one approval chain (409, "同一個人不能連簽兩階（職責分離）…").
 
+**Who sees the answers (WMOM-20261210-16, DEC-20261217-01).** The simulated farm knows things a real SCADA does
+not: which fault scenario is on a turbine, when it was injected and repaired, how far a part has degraded. With
+`WMOM_AUTH_ENFORCE=true` these go to **supervisors and admins only**; employee, leader and treasury accounts get
+what a real SCADA shows — the same line as the external API. Without `WMOM_AUTH_ENFORCE` everything is open, as
+before.
+
+| What | Supervisor, admin | Other logged-in roles |
+|------|-------------------|-----------------------|
+| Readings: `GET /api/turbines`, `/api/turbines/{id}`, `/api/export/snapshot`, `/ws/realtime` | everything | `activeFaults` is `null`; `scadaTags` without the simulator-internal tags (wake / atmosphere state, `WLOD_Dmg*`, `WLOD_RulHours`, `WLOD_AlmTwr` / `AlmBld`, `WROT_ImbForce`, `WDRV_GbxToothWear`, `WGDC_Rly*`, `WDRV_TthDefSev`, `WVIB_GearEnv*` — the list a scenario pack leaves out); `damageTowerFa` / `damageTowerSs` / `damageBladeFlap` / `damageBladeEdge` are `null` |
+| Stored readings: `GET /api/turbines/{id}/history` (`data`), `/api/export/history` (JSON and CSV), `/api/turbines/{id}/trend` | every tag | the same tags left out (no CSV column, no trend series) |
+| Events: `GET /api/turbines/{id}/history` (`events`), `/api/export/events`, `/api/maintenance/events/compare` | every stored event | observable events only — PLC events and operating-state changes, the ones `/api/ext/v1/events` gives; no "Fault injected", repair, wind / grid setting or operator-command records. A state change's stop cause is given only when the PLC shows it (a trip code, an operator stop, a grid event). The comparison's `farm_events` is empty |
+| `GET /api/turbines/{id}/control/status` | `shutdown_cause` as stored | `shutdown_cause` only when the PLC shows it, otherwise `null` |
+| Tag lists: `GET /api/i18n/tags`, `/api/i18n/tags/all`, `/api/i18n/tags/registry` | every tag | the simulator-internal tags are not listed |
+| `GET /api/turbines/{id}/fatigue-alarms`, `GET /api/faults/scenarios`, `GET /api/faults/test-plans`, `GET /api/config/grid`, `GET /api/config/wind`, `GET /api/config/wind/series`, `GET /api/config/sessions`, `GET /api/operations/availability`, every `GET /api/scenarios…` (list, detail, summary, turbines, farm status, history, compare, blind pack), `POST /api/source/select` with mode `scenario` or `view`, or with mode `simulation` and `fresh: true` | allowed | 403 |
+
+Wind and grid *settings* are simulator knobs (who set which wind, which measured series is playing, the weather
+model's state); the wind itself is measured and stays in the readings. Availability is supervisor-only because
+its downtime classes use the simulator's knowledge of whether a stopped turbine has an unrepaired fault.
+
+The web front end follows the same line: for other roles the scenario library and the two scenario cards on the
+source page are not shown, the turbine page's fatigue tab leaves out accumulated damage, remaining life and
+the fatigue-alarm timeline, and the settings page leaves out the wind and grid sections (and does not poll them).
+
+**Choosing the live simulation (WMOM-20261217-01).** `POST /api/source/select` with `{"mode": "simulation"}` is
+open to any login. `fresh: true` (start the farm from scratch instead of resuming the saved state) needs a
+supervisor. When the live simulation is already running, a non-supervisor selecting it again gets
+`{"status": "ok", "active": true, "kind": "simulation"}` and nothing is rebuilt — injected faults, the time
+scale and the simulation clock stay as they are; a supervisor (or a server without `WMOM_AUTH_ENFORCE`) restarts
+it as before.
+
 ### Realtime Data
 
 #### GET `/api/turbines`
@@ -257,7 +287,7 @@ Farm-level downsampled trend: total power (MW) and average wind speed per time b
 
 #### GET `/api/turbines/{turbine_id}/fatigue-alarms`
 
-這台機組的疲勞警報等級變化紀錄，新的在前（WMOM-20260505-25）。參數 `limit`（1–200，預設 20）。回 `{turbineId, events: [{timestamp, component: tower|blade, fromLevel, toLevel, rulHours}]}`；`rulHours` 沒有估計值時是 null。只給管理端的畫面，不在對外 API。
+這台機組的疲勞警報等級變化紀錄，新的在前（WMOM-20260505-25）。參數 `limit`（1–200，預設 20）。回 `{turbineId, events: [{timestamp, component: tower|blade, fromLevel, toLevel, rulHours}]}`；`rulHours` 沒有估計值時是 null。只給管理端的畫面，不在對外 API；強制登入時只給主管與管理員（WMOM-20261210-16，疲勞警報是模擬器的內部量）。
 
 #### GET `/api/export/history`
 
@@ -299,6 +329,9 @@ Export event log.
 | `format` | string | `json` | `json` or `csv` |
 | `limit` | int | 200 | Max events |
 
+With `WMOM_AUTH_ENFORCE=true`, roles other than supervisor and admin get the observable events only (see "Who sees
+the answers" above); `limit` counts the events that are returned.
+
 ---
 
 ### WebSocket Realtime Stream
@@ -311,7 +344,8 @@ token, sent either as the first message `{"type": "auth", "token": "<JWT>"}` (br
 invalid, expired, or no first message within 5 seconds — the server sends `{"type": "error", "code": 4401, ...}` and
 closes with code 4401; a connection whose token expires is closed the same way. Do not put the token in the URL: the
 server writes WebSocket URLs, query string included, to its log, so `?token=` is ignored. `activeFaults` (the
-injected fault scenario — the answer) is only filled in for supervisors and admins; other roles get `null`. Without
+injected fault scenario — the answer) is only filled in for supervisors and admins; other roles get `null`, and
+their `scadaTags` come without the simulator-internal tags (WMOM-20261210-16, see "Who sees the answers"). Without
 `WMOM_AUTH_ENFORCE` no token is needed and everything is sent, as before.
 
 **Accounts (WMOM-20261210-04).** A token is only good while its account is: deactivating the account, resetting its
@@ -549,7 +583,9 @@ requests.post("http://localhost:8100/api/faults/clear", json={
 > PLC events and operating-state changes).
 > Scenarios generated before this change have no ground truth (404).
 
-> **Scenario packs (WMOM-20261021-05).** `GET /api/scenarios/{id}/pack` (any authenticated user) returns
+> **Scenario packs (WMOM-20261021-05).** `GET /api/scenarios/{id}/pack` (supervisor since WMOM-20261210-16 —
+> the scenario library holds the scenario's name and fault schedule; the pack itself is still blind and is
+> handed to the system under test as a file) returns
 > the blind pack as a zip: `manifest.json`, `tag_dictionary.json`, `alarm_catalog.json`,
 > `timeseries_raw.parquet`, `stats_10min.parquet` and `events.jsonl` under `z72-scenario-{id:05d}/`.
 > `GET /api/scenarios/{id}/pack/full` (supervisor; always requires a token) adds `ground_truth.json`.

@@ -10,10 +10,13 @@ Replaces the frontend mock data with real persistent storage.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from modules.auth.dependencies import require_authenticated, require_role
+from fastapi import Request
+from modules.auth.dependencies import require_authenticated, require_role, resolve_actor_when_enforced
 from modules.auth.roles import Role
 from pydantic import BaseModel
 from typing import Optional, List
+
+from server.answer_access import sees_answers, visible_events
 
 router = APIRouter(prefix="/api/maintenance", tags=["maintenance"])
 
@@ -203,6 +206,7 @@ async def update_technician_status(technician_id: int, req: UpdateTechnicianRequ
     dependencies=[Depends(require_authenticated())],
 )
 async def compare_turbine_events(
+    request: Request,
     turbine_ids: str = Query(..., description="Comma-separated turbine IDs (e.g. WT001,WT002,WT003)"),
     start: Optional[str] = Query(None, description="ISO datetime start"),
     end: Optional[str] = Query(None, description="ISO datetime end"),
@@ -212,7 +216,11 @@ async def compare_turbine_events(
     """Compare events across multiple turbines side-by-side.
 
     Returns events grouped by turbine for timeline comparison.
+
+    強制登入時答案只給主管與管理員（WMOM-20261210-16）：其他角色只拿到可觀測事件（PLC 事件與運轉狀態轉換），
+    風場層的事件（風況 / 電網設定——可能是出題者排的干擾）不給。
     """
+    full = sees_answers(resolve_actor_when_enforced(request))
     tid_list = [t.strip() for t in turbine_ids.split(",") if t.strip()]
     if not tid_list:
         raise HTTPException(400, "At least one turbine_id is required")
@@ -225,7 +233,10 @@ async def compare_turbine_events(
 
     for tid in tid_list:
         events = storage.query_events(turbine_id=tid, start=start, end=end, limit=limit,
-                                      exclude_scenario_sessions=True)  # 情境事件不混進 Live（WMOM-20261021-04）
+                                      exclude_scenario_sessions=True,  # 情境事件不混進 Live（WMOM-20261021-04）
+                                      observable_only=not full)
+        if not full:
+            events = visible_events(events)
         if event_type:
             events = [e for e in events if e.get("event_type") == event_type]
         result[tid] = events
@@ -235,7 +246,7 @@ async def compare_turbine_events(
 
     # Also get farm-wide events (turbine_id is NULL)
     farm_events = storage.query_events(turbine_id=None, start=start, end=end, limit=limit,
-                                       exclude_scenario_sessions=True)
+                                       exclude_scenario_sessions=True) if full else []
     if event_type:
         farm_events = [e for e in farm_events if e.get("event_type") == event_type]
 

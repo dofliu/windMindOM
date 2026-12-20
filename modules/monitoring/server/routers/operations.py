@@ -48,8 +48,10 @@ def _moment(name: str, value: str) -> datetime:
 
 @router.get(
     "/availability",
-    # 檢視＝任何登入者（enforce 關時放行，同其他檢視端點）
-    dependencies=[Depends(require_authenticated())],
+    # 停機的分類用到 maintenance_lock（有跳過機、還沒修的故障）這個內部狀態：帶著故障重啟、之後因為風小
+    # 停著的機組算非計畫停機，看得出「這台有真的故障」。和收支一樣只給主管（WMOM-20261210-16）；
+    # enforce 關時放行。
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def availability(
     start: Annotated[Optional[str], Query(max_length=40, description="ISO 8601；預設 end 往前 24 小時")] = None,

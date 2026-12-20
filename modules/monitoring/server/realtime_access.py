@@ -11,10 +11,10 @@ token，沒有或無效就拒絕——送一則 ``{"type": "error", "code": 4401
 登入的 token 會留在伺服器的 log 裡、每次重連再寫一次。``/ws/replay`` 用查詢參數帶的是回放 token——只能連
 一個回放、可以撤銷；登入的 token 能打所有 API，不能這樣帶。
 
-讀值裡的 ``activeFaults``（故障情境、注入時間、嚴重度——就是答案）只給主管與管理員（``FAULT_VIEW_ROLES``），
-其他角色收到的是 ``null``；``/ws/realtime``、``GET /api/turbines``、``GET /api/turbines/{id}``、
-``GET /api/export/snapshot`` 同一套（``hide_active_faults``），列出注入中故障的 ``GET /api/faults/active``
-只給主管。連線期間 token 到期就以 4401 關閉（REST 到期也要重新登入）。
+讀值裡的答案（``activeFaults``：故障情境、注入時間、嚴重度；``scadaTags`` 裡的模擬器內部量）只給主管與管理員
+（``FAULT_VIEW_ROLES``），其他角色收到的是藏過的版本；``/ws/realtime``、``GET /api/turbines``、
+``GET /api/turbines/{id}``、``GET /api/export/snapshot`` 同一套（``answer_access.hide_answers``，WMOM-20261210-16），
+列出注入中故障的 ``GET /api/faults/active`` 只給主管。連線期間 token 到期就以 4401 關閉（REST 到期也要重新登入）。
 
 token 的帳號（WMOM-20261210-04，``modules/auth/accounts.py``）：連上時和 REST 一樣查帳號——停用、角色改了、
 重設過密碼就拒絕；連線期間每 ``ACCOUNT_RECHECK_S`` 秒再查一次，帳號不能用了就以 4401 關閉。帳號資料庫讀不到時
@@ -30,20 +30,26 @@ import asyncio
 import json
 import time
 from dataclasses import dataclass
-from typing import Dict, FrozenSet, List, Optional, Sequence
+from typing import Dict, Optional, Sequence
 
 from fastapi import WebSocket, WebSocketDisconnect
 
 from modules.auth import accounts
-from modules.auth.dependencies import Actor, is_auth_enforced
+from modules.auth.dependencies import is_auth_enforced
 from modules.auth.roles import Role
 from modules.auth.tokens import TokenError, decode_access_token
 from shared.dev_mode import is_dev_mode_enabled
 
 try:
+    from .answer_access import FAULT_VIEW_ROLES, hide_answers, sees_active_faults, sees_answers
     from .models import TurbineReading
 except ImportError:  # sys.path 注入模式（modules/monitoring 在 sys.path）
+    from server.answer_access import (  # type: ignore[no-redef]
+        FAULT_VIEW_ROLES, hide_answers, sees_active_faults, sees_answers)
     from server.models import TurbineReading  # type: ignore[no-redef]
+
+# 誰看得到答案、看不到的人拿到什麼，定義在 answer_access（-16 起不只 activeFaults）；這裡照舊匯出
+__all__ = ["FAULT_VIEW_ROLES", "hide_answers", "sees_active_faults", "sees_answers"]
 
 # 等第一則訊息（auth）最多幾秒；前端一連上就送，超過就當作沒有帶 token
 REALTIME_AUTH_TIMEOUT_S: float = 5.0
@@ -51,8 +57,6 @@ REALTIME_AUTH_TIMEOUT_S: float = 5.0
 UNAUTHORIZED_CLOSE_CODE: int = 4401
 # auth 訊息的長度上限（JWT 幾百個字；比這長的不解析）
 MAX_AUTH_MESSAGE_CHARS: int = 16 * 1024
-# 看得到 activeFaults 的角色：會注入 / 清除故障的人（主管）與管理員
-FAULT_VIEW_ROLES: FrozenSet[Role] = frozenset({Role.SUPERVISOR, Role.ADMIN})
 # 連線期間多久再查一次帳號還能不能用（WMOM-20261210-04）：停用之後最多這麼久就斷
 ACCOUNT_RECHECK_S: float = 15.0
 # 帳號資料庫讀不到時的關閉碼（伺服器內部錯誤；前端照一般的斷線重連，不叫人重新登入）
@@ -105,30 +109,6 @@ class RealtimeViewer:
 
 # 不強制登入時的連線：什麼都看得到、不會到期
 OPEN_VIEWER = RealtimeViewer(sees_faults=True)
-
-
-def sees_active_faults(actor: Optional[Actor]) -> bool:
-    """這個身分看不看得到 ``activeFaults``。
-
-    Args:
-        actor: 已驗證的身分；None＝沒有強制登入（``resolve_actor_when_enforced`` 的回傳），什麼都看得到。
-
-    Returns:
-        主管、管理員或沒有強制登入時是 True。
-    """
-    return actor is None or actor.role in FAULT_VIEW_ROLES
-
-
-def hide_active_faults(readings: Sequence[TurbineReading]) -> List[TurbineReading]:
-    """拿掉讀值裡的 ``activeFaults``（給看不到故障情境的角色）。
-
-    Args:
-        readings: 目前的讀值。
-
-    Returns:
-        ``activeFaults`` 是 None 的副本；其他欄位不變（原本的物件不改）。
-    """
-    return [reading.model_copy(update={"activeFaults": None}) for reading in readings]
 
 
 def viewer_from_token(token: Optional[str]) -> RealtimeViewer:
@@ -336,7 +316,7 @@ class RealtimeHub:
         return await asyncio.to_thread(account_still_valid, viewer)
 
     async def broadcast(self, readings: Sequence[TurbineReading], now: Optional[float] = None) -> None:
-        """把讀值送給每一條連線：看不到故障情境的收到 ``activeFaults`` 是 null 的版本。
+        """把讀值送給每一條連線：看不到答案的收到藏過的版本（``hide_answers``）。
 
         token 到期、帳號不能用了（每 ``ACCOUNT_RECHECK_S`` 秒查一次）的連線以 4401 關閉、不再送；送不出去的
         連線拿掉。兩種版本都只在有人要時才序列化一次。
@@ -350,7 +330,7 @@ class RealtimeHub:
 
         def payload(sees_faults: bool) -> str:
             if sees_faults not in payloads:
-                rows = readings if sees_faults else hide_active_faults(readings)
+                rows = readings if sees_faults else hide_answers(readings)
                 payloads[sees_faults] = json.dumps([row.model_dump(mode="json") for row in rows], default=str)
             return payloads[sees_faults]
 

@@ -1,8 +1,9 @@
 """Turbine operator control API — stop/start/reset/curtail/service mode."""
 
-from fastapi import APIRouter, Depends, HTTPException
-from modules.auth.dependencies import require_authenticated, require_role
+from fastapi import APIRouter, Depends, HTTPException, Request
+from modules.auth.dependencies import require_authenticated, require_role, resolve_actor_when_enforced
 from modules.auth.roles import Role
+from server.answer_access import sees_answers, visible_shutdown_cause
 from server.batch_state import reject_during_batch
 from pydantic import BaseModel
 from typing import Optional
@@ -131,8 +132,12 @@ async def set_curtailment(cmd: CurtailCommand):
     # WMOM-20260716-05h-2：檢視＝任何登入者
     dependencies=[Depends(require_authenticated())],
 )
-async def get_control_status(turbine_id: str):
-    """Get current operator control status for a turbine."""
+async def get_control_status(turbine_id: str, request: Request):
+    """Get current operator control status for a turbine.
+
+    強制登入時 ``shutdown_cause`` 對主管與管理員以外的角色只給 PLC 看得到的原因（PLC 跳機、風、電網、超速、
+    操作員），模擬器內部的原因是 null（WMOM-20261210-16，``answer_access.visible_shutdown_cause``）。
+    """
     b = get_broker()
     if not b.simulator:
         raise HTTPException(400, "Simulator not running")
@@ -141,7 +146,10 @@ async def get_control_status(turbine_id: str):
     if not model:
         raise HTTPException(404, f"Turbine {turbine_id} not found")
 
+    status = model.get_control_status()
+    if not sees_answers(resolve_actor_when_enforced(request)):
+        status = {**status, "shutdown_cause": visible_shutdown_cause(status.get("shutdown_cause"))}
     return {
         "turbineId": turbine_id,
-        **model.get_control_status(),
+        **status,
     }

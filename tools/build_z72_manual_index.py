@@ -28,11 +28,12 @@ _APPENDIX = re.compile(r"^\s*Appendix\s+([A-Z])\.\s+(.+?)\s*\.{3,}\s*(\d+)\s*$",
 
 
 def _pdf_pages(path: Path) -> List[str]:
-    try:
-        from pypdf import PdfReader
-    except ImportError:  # pragma: no cover - 舊環境
-        from PyPDF2 import PdfReader  # type: ignore[no-redef]  # pypdf 的前身
-    return [page.extract_text() or "" for page in PdfReader(str(path)).pages]
+    """手冊每一頁的文字；要 pypdf 7 以上（``shared/manual_pdf.py``，WMOM-20261210-12）。"""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from shared.manual_pdf import manual_page_texts
+
+    return manual_page_texts(path)
 
 
 def build_index(pages: List[str]) -> Dict[str, object]:
@@ -58,7 +59,7 @@ def build_index(pages: List[str]) -> Dict[str, object]:
     for index, section in enumerate(found):
         later = [int(str(s["start_page"])) for s in found[index + 1:] if int(str(s["start_page"])) > int(str(section["start_page"]))]
         section["end_page"] = later[0] if later else len(pages)
-    return {"source": "docs/__Z72UserManual.pdf（HEL0378LR03, Harakosan Europe BV）", "pages": len(pages),
+    return {"source": "docs/__Z72UserManual.pdf（HE-0378-R03, Harakosan Europe BV）", "pages": len(pages),
             "sections": found}
 
 

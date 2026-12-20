@@ -55,6 +55,12 @@ interface SettingsPageProps {
   settings: AppSettings;
   onSave: (settings: AppSettings) => void;
   lang?: 'en' | 'zh';
+  /**
+   * 顯不顯示風況 / 電網控制（並輪詢它們的狀態）。風況與電網的設定是模擬器的旋鈕，後端在要求登入時只給
+   * 主管與管理員（WMOM-20261210-16）——其他角色不顯示這兩塊、也不每 5 秒去打會回 403 的端點。
+   * 預設 true（沒有登入的伺服器照舊）。只是畫面，權限仍由後端擋。
+   */
+  showLiveTuning?: boolean;
 }
 
 interface WindStatus {
@@ -112,7 +118,7 @@ const Section: React.FC<{
   );
 };
 
-const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'zh' }) => {
+const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'zh', showLiveTuning = true }) => {
   const { C } = useTheme();
   const u = (en: string, zh: string) => (lang === 'zh' ? zh : en);
 
@@ -150,7 +156,8 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
     authFetch(`${API_BASE}/api/config/wind`)
       .then(r => {
         setApiConnected(true);
-        return r.json();
+        // 被擋下（403、模擬器沒在跑的 400）時回的是 {detail}，不是狀態：不要當成狀態畫出來
+        return r.ok ? r.json() : null;
       })
       .then(setWindStatus)
       .catch(() => setApiConnected(false));
@@ -165,7 +172,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
   }, [gridStatus?.nominal_frequency_hz, gridStatus?.nominal_voltage_v]);
   const refreshGridStatus = () => {
     authFetch(`${API_BASE}/api/config/grid`)
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : null))
       .then(setGridStatus)
       .catch(() => {});
   };
@@ -173,22 +180,30 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
   // live），這裡要能跟上、及時擋掉即時控制，而非停在 mount 當下的過期狀態（review Should-fix）。
   const refreshSourceKind = () => {
     authFetch(`${API_BASE}/api/source/status`)
-      .then(r => (r.ok ? r.json() : null))
+      .then(r => {
+        // 不輪詢風況時，「後端連不連得上」改由這一條回報
+        if (!showLiveTuning) setApiConnected(true);
+        return r.ok ? r.json() : null;
+      })
       .then((data: { kind?: SourceMode | null } | null) => setSourceKind(data ? data.kind ?? null : null))
-      .catch(() => setSourceKind(null));
+      .catch(() => {
+        if (!showLiveTuning) setApiConnected(false);
+        setSourceKind(null);
+      });
   };
 
   useEffect(() => {
-    refreshWindStatus();
-    refreshGridStatus();
-    refreshSourceKind();
-    const id = setInterval(() => {
-      refreshWindStatus();
-      refreshGridStatus();
+    const refresh = () => {
+      if (showLiveTuning) {
+        refreshWindStatus();
+        refreshGridStatus();
+      }
       refreshSourceKind();
-    }, 5000);
+    };
+    refresh();
+    const id = setInterval(refresh, 5000);
     return () => clearInterval(id);
-  }, []);
+  }, [showLiveTuning]);
 
   useEffect(() => {
     authFetch(`${API_BASE}/api/config/turbine-spec`)
@@ -661,7 +676,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
       )}
 
       {/* Wind control */}
-      {isSim && !liveTuningBlocked && (
+      {isSim && !liveTuningBlocked && showLiveTuning && (
         <Section title={u('Wind condition control', '風況控制')} tone="info">
           {windStatus && (
             <div style={{ fontSize: 12, color: C.sub, marginBottom: 10 }}>
@@ -769,7 +784,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
       )}
 
       {/* Grid control */}
-      {isSim && !liveTuningBlocked && (
+      {isSim && !liveTuningBlocked && showLiveTuning && (
         <Section title={u('Grid control', '電網控制')} tone="amber">
           {gridStatus && (
             <div style={{ fontSize: 12, color: C.sub, marginBottom: 10 }}>

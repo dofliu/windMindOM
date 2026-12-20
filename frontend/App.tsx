@@ -44,7 +44,7 @@ import GuidedTourPage from './components/tour/GuidedTourPage';
 import { ThemeProvider, useTheme } from './theme/ThemeProvider';
 import { UserProvider, useCurrentUser } from './hooks/useCurrentUser';
 import { AuthProvider, useAuth } from './hooks/useAuth';
-import { authRoleLabel, canSeeView } from './utils/roleAccess';
+import { authRoleLabel, canSeeAnswers, canSeeView } from './utils/roleAccess';
 import LoginPage from './components/LoginPage';
 import AuthGate from './components/AuthGate';
 import SourceSelectPage, { type SourceCardId } from './components/SourceSelectPage';
@@ -427,6 +427,7 @@ const AppShell: React.FC = () => {
             onNavigateInspection={turbineId =>
               handleNavSelect('workflow', { inspectionTurbineId: turbineId })
             }
+            showInternals={canSeeAnswers(role)}
           />
         );
       case 'maintenance':
@@ -469,7 +470,14 @@ const AppShell: React.FC = () => {
       case 'tour':
         return <GuidedTourPage lang={lang} />;
       case 'settings':
-        return <SettingsPage settings={settings} onSave={saveSettings} lang={lang} />;
+        return (
+          <SettingsPage
+            settings={settings}
+            onSave={saveSettings}
+            lang={lang}
+            showLiveTuning={canSeeAnswers(role)}
+          />
+        );
       default:
         return null;
     }
@@ -501,6 +509,7 @@ const AppShell: React.FC = () => {
           lang={lang}
           onSelect={handleSelectSource}
           onToggleLang={() => setLang(lang === 'zh' ? 'en' : 'zh')}
+          showScenarioCards={canSeeView('scenario', role)}
         />
         {auth.loginOpen && (
           <LoginPage

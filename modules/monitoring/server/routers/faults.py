@@ -29,8 +29,9 @@ def get_broker():
 
 @router.get(
     "/scenarios",
-    # WMOM-20260716-05h-2：檢視＝任何登入者
-    dependencies=[Depends(require_authenticated())],
+    # 故障情境的目錄（每個情境影響哪些 tag、預期哪些警報碼）是出題用的：只給主管與管理員
+    #（WMOM-20261210-16）。不強制登入時放行。
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def list_scenarios():
     """List all available fault scenarios (for UI dropdown)."""
@@ -201,8 +202,8 @@ async def set_gear_tooth_defect(req: GearToothDefectRequest):
 
 @router.get(
     "/test-plans",
-    # WMOM-20260716-05h-2：檢視＝任何登入者
-    dependencies=[Depends(require_authenticated())],
+    # 測試計畫列出哪幾台機組排了哪些故障情境（答案）：只給主管與管理員（WMOM-20261210-16）。不強制登入時放行。
+    dependencies=[Depends(require_role(Role.SUPERVISOR))],
 )
 async def list_test_plans():
     """List available fault injection test plans."""

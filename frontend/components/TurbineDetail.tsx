@@ -187,6 +187,11 @@ interface TurbineDetailProps {
    * 不渲染 onClick（fallback no-op，避免舊呼叫端漏傳時整頁炸開）。
    */
   onNavigateInspection?: (turbineId: string) => void;
+  /**
+   * 顯不顯示模擬器的內部量（累積損傷、剩餘壽命、疲勞警報；WMOM-20261210-16）——登入的角色看不到答案時
+   * App 傳 false（`canSeeAnswers`）。預設顯示。
+   */
+  showInternals?: boolean;
 }
 
 // ─── Operator Control Panel（保留所有指令）─────────────────────
@@ -886,7 +891,12 @@ const SubsystemDetailCard: React.FC<{
   hasGearbox: boolean;
   /** 即時風場裡這台機組的 API ID；情境掛載中不給（疲勞警報時間軸不讀即時風場的紀錄）。 */
   turbineApiId?: string;
-}> = ({ t, tr, hasGearbox, turbineApiId }) => {
+  /**
+   * 顯不顯示模擬器的內部量（累積損傷、疲勞警報、剩餘壽命、警報的時間軸；WMOM-20261210-16）。
+   * 後端只給主管與管理員，其他角色的讀值裡沒有這些，整塊不畫（不然會是一排 0% 與「正常」）。預設顯示。
+   */
+  showInternals?: boolean;
+}> = ({ t, tr, hasGearbox, turbineApiId, showInternals = true }) => {
   const { C } = useTheme();
   const [tab, setTab] = useState<DetailTab>('overview');
 
@@ -1064,6 +1074,7 @@ const SubsystemDetailCard: React.FC<{
               />
               <DataRow label={tr('Production hours', '發電時數')} value={`${fmt(t.productionHours, 1)} h`} />
             </SubsystemSection>
+            {showInternals && (
             <SubsystemSection title={tr('Cumulative Damage & RUL', '累積損傷與剩餘壽命')}>
               {/* warn/alert 對齊 fatigue_model.py::FatigueSpec 的真實 alarm 門檻
                   （alarm_notice=0.30 / alarm_warning=0.60 / alarm_danger=0.80 /
@@ -1108,12 +1119,15 @@ const SubsystemDetailCard: React.FC<{
                 alert={rulHours != null && rulHours >= 0 && rulHours < 720}
               />
             </SubsystemSection>
-            <FatigueAlarmTimeline
-              turbineApiId={turbineApiId}
-              towerLevel={t.scadaTags?.WLOD_AlmTwr}
-              bladeLevel={t.scadaTags?.WLOD_AlmBld}
-              tr={tr}
-            />
+            )}
+            {showInternals && (
+              <FatigueAlarmTimeline
+                turbineApiId={turbineApiId}
+                towerLevel={t.scadaTags?.WLOD_AlmTwr}
+                bladeLevel={t.scadaTags?.WLOD_AlmBld}
+                tr={tr}
+              />
+            )}
           </div>
         );
       }
@@ -1451,6 +1465,7 @@ const TurbineDetail: React.FC<TurbineDetailProps> = ({
   activeWorkOrder,
   lang = 'zh',
   onNavigateInspection,
+  showInternals = true,
 }) => {
   const { C } = useTheme();
   const tr = (en: string, zh: string) => (lang === 'zh' ? zh : en);
@@ -1699,6 +1714,7 @@ const TurbineDetail: React.FC<TurbineDetailProps> = ({
             tr={tr}
             hasGearbox={hasGearbox}
             turbineApiId={mounted ? undefined : turbineApiId}
+            showInternals={showInternals}
           />
 
           {/* 四通道即時趨勢（降級到最下方；發電量/風速已在頂端主圖 + hero 數字呈現） */}

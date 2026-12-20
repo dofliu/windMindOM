@@ -627,17 +627,143 @@ def test_switch_away_from_live_allows_supervisor(client, broker, monkeypatch):
 
 
 def test_switch_between_non_live_sources_does_not_require_supervisor(client, broker, monkeypatch):
-    """對照組：目前不是 live（如 simulation）時切到 view，一般登入者即可——不該被新檢查誤擋。"""
+    """對照組：目前不是 live 時選即時模擬，一般登入者即可——不該被「切走 live」的檢查誤擋。
+
+    （原本切到 view；WMOM-20261210-16 起 view / scenario 是情境庫的入口、只給主管，見下面的測試。）
+    """
     monkeypatch.setenv("WMOM_JWT_SECRET", secrets.token_hex(16))
     monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    called = {}
+    monkeypatch.setattr(
+        "server.app.activate_simulation",
+        lambda run_loop=True, fresh=False: called.update(run_loop=run_loop, fresh=fresh),
+    )
     broker._source_active = True
-    broker._source_kind = "simulation"
+    broker._source_kind = "view"
     from modules.auth.tokens import create_access_token
 
     tok = create_access_token(subject="u6", role="employee", name="E")
     r = client.post(
         "/api/source/select",
-        json={"mode": "view"},
+        json={"mode": "simulation"},
         headers={"Authorization": f"Bearer {tok}"},
     )
     assert r.status_code == 200
+    assert called == {"run_loop": True, "fresh": False}
+
+
+# ─── 情境庫的入口與從頭開始要主管（WMOM-20261210-16、WMOM-20261217-01）──────────────
+
+
+@pytest.mark.parametrize("role", ["employee", "leader", "treasury"])
+@pytest.mark.parametrize("body", [{"mode": "view"}, {"mode": "scenario"}, {"mode": "simulation", "fresh": True}],
+                         ids=["view", "scenario", "simulation-fresh"])
+def test_scenario_sources_and_a_fresh_farm_need_a_supervisor(client, broker, monkeypatch, role, body):
+    """調閱 / 產生情境（題庫）與「風場從頭開始」（丟掉累積的狀態）：其他角色 403，而且什麼都沒做。"""
+    monkeypatch.setenv("WMOM_JWT_SECRET", secrets.token_hex(16))
+    monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    called = []
+    monkeypatch.setattr("server.app.activate_simulation", lambda run_loop=True, fresh=False: called.append(fresh))
+    from modules.auth.tokens import create_access_token
+
+    tok = create_access_token(subject="u7", role=role, name="X")
+    r = client.post("/api/source/select", json=body, headers={"Authorization": f"Bearer {tok}"})
+
+    assert r.status_code == 403
+    assert called == [] and broker.source_kind is None
+
+
+@pytest.mark.parametrize("role", ["supervisor", "admin"])
+def test_a_supervisor_can_start_a_fresh_farm(client, monkeypatch, role):
+    monkeypatch.setenv("WMOM_JWT_SECRET", secrets.token_hex(16))
+    monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    called = []
+    monkeypatch.setattr("server.app.activate_simulation", lambda run_loop=True, fresh=False: called.append(fresh))
+    from modules.auth.tokens import create_access_token
+
+    tok = create_access_token(subject="u8", role=role, name="S")
+    r = client.post("/api/source/select", json={"mode": "simulation", "fresh": True},
+                    headers={"Authorization": f"Bearer {tok}"})
+
+    assert r.status_code == 200
+    assert called == [True]
+
+
+def test_without_enforced_login_a_fresh_farm_is_open_as_before(client, monkeypatch):
+    """不強制登入（開發、教學）：照舊不用 token。"""
+    monkeypatch.delenv("WMOM_AUTH_ENFORCE", raising=False)
+    called = []
+    monkeypatch.setattr("server.app.activate_simulation", lambda run_loop=True, fresh=False: called.append(fresh))
+
+    r = client.post("/api/source/select", json={"mode": "simulation", "fresh": True})
+
+    assert r.status_code == 200 and called == [True]
+
+
+# ─── 已經在跑的即時模擬再選一次（審查找到：等於不帶 fresh 的從頭開始）────────────────
+
+
+class _RunningSimulator:
+    """只回答「Live 迴圈在不在轉」的假模擬器。"""
+
+    def __init__(self, running: bool = True) -> None:
+        self.is_running = running
+
+    def stop(self) -> None:
+        self.is_running = False
+
+
+def _select_simulation_as(client, monkeypatch, role):
+    """強制登入下以某個角色選「即時模擬」（不帶 fresh）；回 (回應, activate_simulation 被叫了幾次)。"""
+    monkeypatch.setenv("WMOM_JWT_SECRET", secrets.token_hex(16))
+    monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    called = []
+    monkeypatch.setattr("server.app.activate_simulation", lambda run_loop=True, fresh=False: called.append(fresh))
+    from modules.auth.tokens import create_access_token
+
+    tok = create_access_token(subject="u9", role=role, name="R")
+    r = client.post("/api/source/select", json={"mode": "simulation"}, headers={"Authorization": f"Bearer {tok}"})
+    return r, called
+
+
+@pytest.mark.parametrize("role", ["employee", "leader", "treasury"])
+def test_reselecting_a_running_simulation_does_not_rebuild_it_for_staff(client, broker, monkeypatch, role):
+    """即時模擬在跑時，主管以外的角色再選一次：200、模擬器還是原來那一個（沒開重啟續跑時重建＝從頭開始）。"""
+    simulator = _RunningSimulator()
+    broker._source_active, broker._source_kind, broker.simulator = True, "simulation", simulator
+
+    r, called = _select_simulation_as(client, monkeypatch, role)
+
+    assert r.status_code == 200 and r.json() == {"status": "ok", "active": True, "kind": "simulation"}
+    assert called == [] and broker.simulator is simulator and simulator.is_running
+
+
+@pytest.mark.parametrize("role", ["supervisor", "admin"])
+def test_a_supervisor_reselecting_a_running_simulation_restarts_it_as_before(client, broker, monkeypatch, role):
+    broker._source_active, broker._source_kind, broker.simulator = True, "simulation", _RunningSimulator()
+
+    r, called = _select_simulation_as(client, monkeypatch, role)
+
+    assert r.status_code == 200 and called == [False]
+
+
+@pytest.mark.parametrize("kind,running", [("simulation", False), ("scenario", True), ("view", True), (None, True)])
+def test_staff_can_still_start_the_simulation_when_it_is_not_running(client, broker, monkeypatch, kind, running):
+    """沒有在跑的即時模擬（還沒選來源、Live 迴圈停著、目前是情境 / 調閱）：照舊由任何登入者啟動。"""
+    broker._source_active, broker._source_kind = kind is not None, kind
+    broker.simulator = _RunningSimulator(running) if kind in ("simulation", "scenario") else None
+
+    r, called = _select_simulation_as(client, monkeypatch, "employee")
+
+    assert r.status_code == 200 and called == [False]
+
+
+def test_without_enforced_login_reselecting_restarts_as_before(client, broker, monkeypatch):
+    monkeypatch.delenv("WMOM_AUTH_ENFORCE", raising=False)
+    broker._source_active, broker._source_kind, broker.simulator = True, "simulation", _RunningSimulator()
+    called = []
+    monkeypatch.setattr("server.app.activate_simulation", lambda run_loop=True, fresh=False: called.append(fresh))
+
+    r = client.post("/api/source/select", json={"mode": "simulation"})
+
+    assert r.status_code == 200 and called == [False]

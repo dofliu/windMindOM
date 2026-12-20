@@ -20,6 +20,7 @@ from server.storage import Storage, reading_timestamp
 from server.farm_registry import FarmRegistry
 from server.live_archive import ArchiveIndexError, LiveArchive, day_start
 from server.live_history import LiveHistory
+from server.memory_release import release_free_memory
 from simulator import checkpoint as live_checkpoint
 from simulator.bulk_events import BulkEvent
 from simulator.engine import WindFarmSimulator
@@ -318,6 +319,8 @@ class DataBroker:
         self.live_restored: bool = False
         # 歷史回填（WMOM-20261126-02）：沒有回填的原因（給管理端看）、估計速度的基準（實際時間, 模擬時鐘）
         self.backfill_note: Optional[str] = None
+        # 這次啟動還原的存檔裡有還沒補完的回填（WMOM-20261210-14）：說明寫「接著回填」，補完就不顯示
+        self._backfill_resumed = False
         self._backfill_progress: Optional[Tuple[float, datetime]] = None
         # 即時資料的連續段編號：這份風場狀態從頭開始的那個 session 的 id。還原存檔時沿用存檔裡的，
         # 所以重啟續跑、產生情境都不會改變它；只有風場狀態真的重來才會變
@@ -621,11 +624,16 @@ class DataBroker:
         if turbine_spec is not None:
             self.simulator.apply_turbine_spec(turbine_spec)
         self.backfill_note = None
+        self._backfill_resumed = False
         if run_loop and not self.live_restored:
             # 風場從頭開始（沒開續跑、沒有可用的存檔、選擇從頭開始）：時鐘接在已存的 Live 讀值之後
             self._continue_after_stored_data()
             if backfill_days > 0:
                 self._begin_backfill(backfill_days)
+        elif run_loop and self.simulator.backfilling:
+            # 還原的存檔裡有還沒補完的回填：Live 迴圈接著補（WMOM-20261210-14）。以前這裡照樣寫
+            # 「沒有回填」，和 active / rate / eta_s 矛盾，補完之後那句話還留著
+            self._backfill_resumed = True
         elif run_loop and backfill_days > 0:
             self.backfill_note = "還原了存檔：風場接著上次的狀態跑，沒有回填（要回填請選擇從頭開始）"
         self._backfill_progress = None
@@ -812,6 +820,10 @@ class DataBroker:
                                   "max_days": self.backfill_max_days, "note": self.backfill_note}
         if simulator is None or state is None:
             return out
+        if self._backfill_resumed and simulator.backfilling:
+            # 重啟之後接著補的那一段才有這句；補完就只剩 backfill_note（通常是沒有）
+            resumed = f"還原了存檔：接著回填（從 {iso_utc(state.start)} 補到現在）"
+            out["note"] = f"{resumed}；{self.backfill_note}" if self.backfill_note else resumed
         clock = simulator.sim_clock
         # active＝還沒補完（批次暫停即時模擬、重啟中也是）；running＝Live 迴圈正在補
         out.update(start=iso_utc(state.start), sim_clock=iso_utc(clock) if clock else None,
@@ -1425,7 +1437,11 @@ class DataBroker:
             "cleanup": {...}, "error": str（歸檔出錯時才有）}``。
         """
         with self._retention_lock:
-            return self._run_retention()
+            result = self._run_retention()
+        # 歸檔一天的讀值是配置的峰值；過了之後把 glibc 留著沒用的空閒記憶體還給系統，RSS 才不會一階一階往上
+        # （WMOM-20261210-15，見 server/memory_release.py）
+        release_free_memory()
+        return result
 
     def _run_retention(self) -> Dict[str, object]:
         storage = self.storage
@@ -1543,17 +1559,19 @@ class DataBroker:
                            end: Optional[str] = None, limit: int = 500,
                            session_id: Optional[int] = None,
                            source: Optional[str] = None,
-                           event_type: Optional[str] = None) -> List[dict]:
+                           event_type: Optional[str] = None,
+                           observable_only: bool = False) -> List[dict]:
         """Query stored history events (faults, grid, operator actions) with optional filters.
 
         ``session_id`` / ``source``：只回該 session / 該來源的事件（情境調閱用，WMOM-20261021-04）。
         不指定 session 的查詢（Live 歷史頁、事件匯出）排除情境 session 的事件：情境以模擬時間寫入，
-        不排除的話會混進 Live 的時間軸。
+        不排除的話會混進 Live 的時間軸。``observable_only``：只取可能可觀測的事件（給看不到答案的角色，
+        WMOM-20261210-16；呼叫端再經 ``answer_access.visible_events``）。
         """
         return self.storage.query_events(turbine_id, start, end, limit,
                                          session_id=session_id, source=source,
                                          exclude_scenario_sessions=session_id is None,
-                                         event_type=event_type)
+                                         event_type=event_type, observable_only=observable_only)
 
     def record_event(self, event_type: str, source: str, title: str,
                      turbine_id: Optional[str] = None, detail: Optional[str] = None,
