@@ -1354,6 +1354,15 @@ describe('noPowerReason（純函式）', () => {
     expect(r?.zh).not.toContain('切出');
   });
 
+  it('啟動發電等風（IDLE + turState 5，風速剛過切入）→ amber「等風中」（WMOM-20261207-03）', () => {
+    const r = noPowerReason({ ...base, turState: 5, windSpeed: 3.1 });
+    expect(r?.tone).toBe('amber');
+    expect(r?.zh).toContain('等風中');
+    // 發電準備（4）一樣；真的在起動（OPERATING）不算等風
+    expect(noPowerReason({ ...base, turState: 4, windSpeed: 3.2 })?.zh).toContain('等風中');
+    expect(noPowerReason({ ...base, turState: 5, windSpeed: 6, status: TurbineStatus.OPERATING })?.zh).toBe('目前未發電');
+  });
+
   it('待機（turState 2）→ amber「待機中」', () => {
     expect(noPowerReason({ ...base, turState: 2 })?.zh).toContain('待機中');
   });

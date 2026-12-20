@@ -2003,6 +2003,11 @@ class DataBroker:
             return dict(event_type=event_type, source="simulator", title=title, turbine_id=turbine_id,
                         detail=f"{detail} ({shutdown_cause or 'unknown cause'})", payload=payload)
 
+        if previous_state == 6 and current_state == 5:
+            # 風太小時變頻器停止發電、回到 START PRODUCTION 等風，不是起動（WMOM-20261207-03）
+            return dict(event_type="state", source="simulator", title="Production paused: waiting for wind",
+                        turbine_id=turbine_id, detail=detail, payload=payload)
+
         if current_state in (4, 5, 8):
             return dict(event_type="state", source="simulator", title="Startup / restart transition",
                         turbine_id=turbine_id, detail=detail, payload=payload)

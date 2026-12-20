@@ -425,6 +425,9 @@ class TurbinePhysicsModel:
       9: Normal Stop
     """
 
+    # 類別層的預設值：哪天有不經 __init__ 還原的物件（例：沒有這個屬性的舊狀態存檔）也讀得到（WMOM-20261207-03）
+    waiting_for_wind: bool = False
+
     def __init__(self, spec: Optional[TurbineSpec] = None, seed: Optional[int] = None):
         self.spec = spec or TurbineSpec()
         self._rng = np.random.RandomState(seed)
@@ -596,6 +599,11 @@ class TurbinePhysicsModel:
         self._drivetrain_twist = 0.0
         self._state_timer = 0.0
         self._wind_ready_timer = 0.0
+        # 起動或發電被風太小打斷、還在 PRE-PRODUCTION / START PRODUCTION 等風（WMOM-20261207-03）：狀態碼照手冊是
+        # 4 / 5，但不發電、也不是真的在起動——風場總覽把它算待機（engine._scada_to_output）。被打斷時設、併網或
+        # 離開 4 / 5 時清（_enter_state）；不看每一步的瞬間風速，風在切入附近時才不會一下待機一下運轉。風夠了、
+        # 轉子還轉不到併網轉速（3.0–3.3 m/s）也一樣算等風——手冊 p.62：轉不到就留在起動位置等風
+        self.waiting_for_wind = False
         self._reset_wind_averages()
         self._restart_wait_timer = 0.0
         self._restart_block_timer = 0.0
@@ -1492,9 +1500,9 @@ class TurbinePhysicsModel:
             if wind_ok and not inhibit and not held:
                 self._enter_state(2)
         elif st == 2:
-            if not wind_ok:
-                self._enter_state(1)
-            elif inhibit:
+            # 手冊 §6.8.1.1：STANDBY＝跳機都已清除，和風速無關——風小時在這裡等，不退回 SHUTDOWN。以前
+            # 風速一低於切入就退回 1、一高於切入又進 2，風在切入附近時每 1–2 秒換一次（WMOM-20261207-03）
+            if inhibit:
                 pass  # Z72: stay in standby while a PLC trip is latched
             elif not self.operator_stop and self._wind_ready_timer >= 10.0 + self._individuality["start_delay_offset"] and self._restart_block_timer <= 0.0:
                 self._enter_state(4)
@@ -1512,23 +1520,31 @@ class TurbinePhysicsModel:
                   and not self.service_mode and self._restart_block_timer <= 0.0 and not inhibit):
                 self._enter_state(2)
         elif st == 4:
-            # Z72 Pre-Production: converter to standby, yaw to auto
+            # Z72 Pre-Production: converter to standby, yaw to auto。進 START PRODUCTION 要「Wind speed OK」
+            # （手冊 §6.8.1.1）；風太小時在這裡等、計時重來，不停機（WMOM-20261207-03）
             if not wind_ok:
-                self._request_stop("normal", "low_wind")
+                self._state_timer = 0.0
+                self.waiting_for_wind = True
             elif self._state_timer >= 3.0:
                 self._enter_state(5)
         elif st == 5:
-            # Z72 Start Production: blades to startup (30°), then to work when rotor > 3.5 rpm
-            self._sync_progress = min(1.0, self._state_timer / 7.0)
+            # Z72 Start Production: blades to startup (30°), then to work when rotor > 3.5 rpm。風太小、轉不到
+            # 3.5 rpm 時「葉片留在起動位置，等風大到可以起動」（手冊 p.61–62）：不停機，計時重來、葉片回到起動位置
             if not wind_ok:
-                self._request_stop("normal", "low_wind")
+                self._state_timer = 0.0
+                self.waiting_for_wind = True
+            self._sync_progress = min(1.0, self._state_timer / 7.0)
             # Z72: rotor > 3.5 rpm → blades move to work; rotor > 6.0 rpm → converter production
-            elif self.rotor_speed >= 3.5 and self._state_timer >= 7.0 and sync_ok:
+            if wind_ok and self.rotor_speed >= 3.5 and self._state_timer >= 7.0 and sync_ok:
                 self._enter_state(6)
         elif st == 6:
             self._sync_progress = 1.0
+            # 風太小時變頻器停止發電、回到 START PRODUCTION 等風（葉片回起動位置），不跑整套正常停機——手冊的
+            # 起停順序沒有因為風小而停機的路，起動完成後「一直運轉到操作員停機或跳機」（p.62）
             if wind_speed < s.cut_in_speed - 0.3:
-                self._request_stop("normal", "below_cut_in")
+                self._shutdown_cause = "below_cut_in"
+                self._enter_state(5)
+                self.waiting_for_wind = True
         elif st == 7:
             # Z72 Emergency Stop: blades go to vane (86°) via emergency pitch
             if self.rotor_speed < 0.3 and self._state_timer >= 4.0:
@@ -1544,6 +1560,7 @@ class TurbinePhysicsModel:
             if self.rotor_speed < 0.3 and self._state_timer >= 12.0:
                 self._stop_requested = False
                 self._enter_state(1)
+
 
     def _calc_pitch(self, wind_speed: float, is_producing: bool, dt: float):
         """Z72 pitch control with real setpoints from OEM manual.
@@ -1741,6 +1758,7 @@ class TurbinePhysicsModel:
         self._drivetrain_twist = 0.0
         self._state_timer = 0.0
         self._wind_ready_timer = 0.0
+        self.waiting_for_wind = False
         self._restart_wait_timer = 0.0
         self._restart_block_timer = 0.0
         self._stop_requested = False
@@ -1775,6 +1793,8 @@ class TurbinePhysicsModel:
     def _enter_state(self, state: int):
         self.tur_state = state
         self._state_timer = 0.0
+        if state not in (4, 5):
+            self.waiting_for_wind = False
         if state in (1, 2):
             self._sync_progress = 0.0
         elif state == 3:

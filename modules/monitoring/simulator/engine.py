@@ -479,7 +479,8 @@ class WindFarmSimulator:
             yaw_err_deg = float(model.wake_yaw_reading_deg)
             self._last_yaw_err_rad[idx] = math.radians(yaw_err_deg)
 
-            output = self._scada_to_output(tid, sim_time, scada_output, local_wind, wind_direction)
+            output = self._scada_to_output(tid, sim_time, scada_output, local_wind, wind_direction,
+                                           waiting_for_wind=model.waiting_for_wind)
 
             with self._lock:
                 self.latest_data[tid] = output
@@ -955,15 +956,20 @@ class WindFarmSimulator:
     @staticmethod
     def _scada_to_output(tid: str, timestamp: datetime,
                          scada: Dict[str, float],
-                         wind_speed: float, wind_direction: float) -> Dict:
+                         wind_speed: float, wind_direction: float,
+                         waiting_for_wind: bool = False) -> Dict:
         """Convert flat SCADA dict to the nested output format expected by data_broker.
 
         ``timestamp`` 以固定格式的 UTC ISO 字串輸出（naive 值視為本地時間，WMOM-20261021-03-c）。
+        ``waiting_for_wind``：機組在 PRE-PRODUCTION / START PRODUCTION 等風（``TurbinePhysicsModel.waiting_for_wind``，
+        WMOM-20261207-03）時 ``operational_state`` 是 IDLE——狀態碼照手冊是 4 / 5，但沒有在起動、不發電，風場總覽
+        不該算它運轉中。``WTUR_TurSt`` 照舊。
         """
+        state = int(scada.get("WTUR_TurSt", 1))
         return {
             'timestamp': iso_utc(timestamp),
             'turbine_id': tid,
-            'operational_state': _tur_state_to_str(int(scada.get("WTUR_TurSt", 1))),
+            'operational_state': "IDLE" if waiting_for_wind else _tur_state_to_str(state),
             'wind_speed': wind_speed,
             'wind_direction': wind_direction,
             'scada': scada,  # Full SCADA tags dict
