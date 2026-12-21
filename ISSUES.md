@@ -17,10 +17,12 @@
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 213 |
-| **total** | **221** |
+| done | 214 |
+| **total** | **222** |
 
-最後更新：2026-12-20（**WMOM-20261207-03 done**（DEC-20261220-01）：風小時不停機，照手冊的起停順序——STANDBY 在原地等風、不因風小退回 SHUTDOWN；PRE-PRODUCTION / START PRODUCTION 風小時在原地等（葉片在起動位置 30°）；發電中風小時回到 START PRODUCTION 等風（6 → 5），不跑正常停機（手冊 §6.8.1.1、p.61–62）。重現的每台每小時狀態轉換 61 / 74 / 19 / 6 → 4 / 7 / 4 / 3 次（平均 2.5 / 3.0 / 3.5 / 4.0 m/s），發電量沒有變少；範例資料包 03 事件 291 → 109 筆、標準答案不變。新開 **WMOM-20261220-01**（起動中自動偏航，low）。open 4 / in_progress 2 / deferred 2 / done 213 = 221。詳見 `work-logs/2026-12/2026-12-20-low-wind-states.md`）。
+最後更新：2026-12-21（**WMOM-20261220-01 done**（DEC-20261221-01）：自動偏航從 PRE-PRODUCTION 起就開，對準了才進 START PRODUCTION（手冊 §6.8.1.1、p.46、p.61）——4 / 5 / 6 都對風；開始轉要 5 秒平均風速 ≥ 3.5 m/s、60 秒平均 ≥ 3.0 m/s，已經在轉的轉到對準為止；4 → 5 加「Yaw angle OK」（偏差在死區 ±15° 內、沒有在轉）；卡在 4 等風夠開始轉也算等風；對風中轉子不轉起來（不擋的話強風時轉子在 4 空轉到額定轉速）。偏 90° 的起動 14 → 約 199 秒、併網時偏差 90° → 約 4°；死區內的起動照舊；發電中的偏航不變；健康風場沒有 PLC 事件（dt 1 / 5 s）。範例資料包 02 / 03 / 05 重建（05 的事件 150 → 142、標準答案不變）；故障出勤卡的離線重播重點訊號被標出 65 % → 71 %。新開 **WMOM-20261221-01**（偏航在差約 4° 時就停，low）。open 4 / in_progress 2 / deferred 2 / done 214 = 222。詳見 `work-logs/2026-12/2026-12-21-auto-yaw-start.md`）。
+
+前次最後更新：2026-12-20（**WMOM-20261207-03 done**（DEC-20261220-01）：風小時不停機，照手冊的起停順序——STANDBY 在原地等風、不因風小退回 SHUTDOWN；PRE-PRODUCTION / START PRODUCTION 風小時在原地等（葉片在起動位置 30°）；發電中風小時回到 START PRODUCTION 等風（6 → 5），不跑正常停機（手冊 §6.8.1.1、p.61–62）。重現的每台每小時狀態轉換 61 / 74 / 19 / 6 → 4 / 7 / 4 / 3 次（平均 2.5 / 3.0 / 3.5 / 4.0 m/s），發電量沒有變少；範例資料包 03 事件 291 → 109 筆、標準答案不變。新開 **WMOM-20261220-01**（起動中自動偏航，low）。open 4 / in_progress 2 / deferred 2 / done 213 = 221。詳見 `work-logs/2026-12/2026-12-20-low-wind-states.md`）。
 
 前次最後更新：2026-12-17（**WMOM-20261210-16 done**（DEC-20261217-01，政策照建議先做、劉老師還沒確認）：強制登入時，模擬器知道、真實 SCADA 不知道的東西（故障情境、注入與修復的紀錄、模擬器內部量、風況 / 電網設定、可用率的分類、題庫）只給主管與管理員，其他角色和對外 API 同一條線；規則都在 `server/answer_access.py`，守門測試走整個 app 的每一個 `GET`。**WMOM-20261210-10 / -11 / -12 / -14 done**：領料單送簽被拒不留簽核鏈、明細的料件要存在；空的舊資料庫不搬成 legacy 風場；手冊的核對改用 pypdf 7（15 句摘錄與文件編號改回手冊印的連字號）；回填中重啟後說明「接著回填」。新開並完成 **WMOM-20261217-01**（即時模擬從頭開始要主管）。**WMOM-20261210-15 done**：記憶體隨資料日上升不是洩漏，是 glibc 留著沒還的空閒記憶體——保留期之後 `malloc_trim`，新舊對照（各 3 台、回填 7 天）熱資料滿了之後舊版每天的中位數 394 → 438 MB、新版 335–361 MB 不往上；`MALLOC_ARENA_MAX=2` 沒有幫助。open 4 / in_progress 2 / deferred 2 / done 212 = 220。詳見 `work-logs/2026-12/2026-12-17-answer-visibility-and-low-issues.md`）。
 
@@ -2175,13 +2177,24 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261220-01 — 自動偏航從 PRE-PRODUCTION 起就開（模擬器只在發電時偏航）
 
+- **Status**: done（2026-12-21，DEC-20261221-01。照手冊 §6.8.1.1、p.46、p.61、Appendix D 改：(1) 自動偏航在 PRE-PRODUCTION / START PRODUCTION / PRODUCTION 都開〔`yaw.step(..., self.tur_state in (4, 5, 6), ...)`，參數 `is_producing` 改名 `auto_yaw`〕，SHUTDOWN / STANDBY 照舊不動；(2) 開始轉要 5 秒平均風速 ≥ 3.5 m/s、60 秒平均 ≥ 3.0 m/s〔`turbine_physics._update_yaw_wind`，`YawModel.AUTO_YAW_MIN_WIND_5S / _60S`〕，已經在轉的轉到對準為止、延時照樣累積；(3) 4 → 5 加「Yaw angle OK」〔`YawModel.angle_ok`：上一步偏差在死區 ±15° 內、沒有在轉向對準〕；(4) 卡在 4 等風夠開始轉也設 `waiting_for_wind`（風場總覽算待機；解纜時不設、開始對風時清）；(5) 4 而且還沒對準時轉速模型走 STANDBY 的路（審查之後的強風實驗發現：轉速模型不看葉片角度，葉片還在 76°、機艙偏 90° 的轉子在 4 的幾分鐘就空轉到額定 22.5 rpm）。不動亂數〔`_output` 每次都抽一次煞車壓力雜訊〕，偏航的轉速、死區、延時、`post_hold_time`、解纜都沒改。量測：6 m/s 偏 90° 的起動 4 → 6 約 14 → 199 秒、併網時偏差 90° → 約 4°〔偏 30°：14 → 123 秒〕；自動風況 6 台 6 小時只有一開始的起動變慢，狀態轉換、發電中的風向標偏差不變，發電量 −0.5 %；等風時風向轉 50°，風回來馬上對風〔以前要發電 60 秒後〕；低風速 2.5–4.0 m/s 發電量 −1–3 %、狀態轉換不增加；強風 12 / 18 / 22 m/s 偏 90° / 180° 併網前轉子最高 6–8 rpm；全部沒有 PLC 事件，批次子步 dt 5 s 一樣。範例資料包 02 / 03 / 05 重建〔05 的事件 150 → 142：風向快速變化時 WT001 的 223 跳機 3 → 2 次；七個資料包的標準答案除了產生時間都不變；事件題目 62 → 61 題，`test_event_scoring.py` 與 `event_questions_v1.md` 跟著改〕；故障出勤卡的離線重播重點訊號被標出 65 % → 71 %〔03 的 WT003 233：同場的 WT005 不再偏著發電，基準不被拉高〕、沒有故障卻標偏高 / 偏低仍 0 %。測試：`test_auto_yaw_start.py` 18 個〔含審查要的強風起動 8 個參數組合——拿掉轉子的修正時 8 個都失敗——與對風途中操作員停機、解纜〕；七個既有測試的起動原本靠偏 90° 照樣快速併網〔`test_envelope` 的 spin-up、低風速的 START PRODUCTION、`test_fault_signature` 的健康基準、`test_plc_integration` 的 A039、`test_consistency` 的 V³、`test_invariants` 的能量守恆與直驅轉速〕，改成先把機艙對準風。全部後端 3637 passed / 13 skipped / 1 xfailed。`code-reviewer` 0 個必須改，4 個建議改都處理了。偏航在差約 4° 時就停另開 WMOM-20261221-01。詳見 `work-logs/2026-12/2026-12-21-auto-yaw-start.md`）
+- **Milestone**: EPIC-SF
+- **Priority**: low
+- **Estimate**: 0.5 天
+- **Owner**: Claude
+- **Source**: WMOM-20261207-03 查手冊時看到的。手冊 §6.8.1.1：PRE-PRODUCTION「converter to standby, yaw to auto」，進 START PRODUCTION 的條件有「Auto yaw active」「Yaw angle OK」；Appendix D 的自動偏航啟用條件是 5 秒平均風速 ≥ 3.5 m/s（SDVw5sWndVnEn）或 60 秒平均 ≥ 3 m/s（SDVw60sWndVnEn）。模擬器的 `YawModel.step` 只在發電（6）時追風，其他狀態一律不動、煞車壓力往 210 bar 走。
+- **Description**: 以前機組風小時停在 SHUTDOWN / STANDBY，也不偏航；DEC-20261220-01 之後風小時在 START PRODUCTION 等，等得比較久，風向在這段時間轉了的話，風回來時對不準。照手冊改成 PRE-PRODUCTION / START PRODUCTION 也偏航，但要用手冊的風速條件（風太小時不偏航），「Yaw angle OK」要不要變成進 START PRODUCTION 的條件也要一起看。會動到**每一次起動**的偏航與讀值（不只低風速）：照物理改動守則確認健康風場、批次子步、`test_fault_threshold_reach.py`、範例資料包要重建；偏航失準的情境（靜態偏航失準、`yaw_sensor_drift` 的 233）與 3P 振動頻帶的巡檢卡門檻要重新確認。
+- **Depends on**: -
+
+### WMOM-20261221-01 — 自動偏航在差約 4° 時就停（`post_hold_time` 從進入死區算起，不是從對準算起）
+
 - **Status**: open
 - **Milestone**: EPIC-SF
 - **Priority**: low
 - **Estimate**: 0.5 天
 - **Owner**: -
-- **Source**: WMOM-20261207-03 查手冊時看到的。手冊 §6.8.1.1：PRE-PRODUCTION「converter to standby, yaw to auto」，進 START PRODUCTION 的條件有「Auto yaw active」「Yaw angle OK」；Appendix D 的自動偏航啟用條件是 5 秒平均風速 ≥ 3.5 m/s（SDVw5sWndVnEn）或 60 秒平均 ≥ 3 m/s（SDVw60sWndVnEn）。模擬器的 `YawModel.step` 只在發電（6）時追風，其他狀態一律不動、煞車壓力往 210 bar 走。
-- **Description**: 以前機組風小時停在 SHUTDOWN / STANDBY，也不偏航；DEC-20261220-01 之後風小時在 START PRODUCTION 等，等得比較久，風向在這段時間轉了的話，風回來時對不準。照手冊改成 PRE-PRODUCTION / START PRODUCTION 也偏航，但要用手冊的風速條件（風太小時不偏航），「Yaw angle OK」要不要變成進 START PRODUCTION 的條件也要一起看。會動到**每一次起動**的偏航與讀值（不只低風速）：照物理改動守則確認健康風場、批次子步、`test_fault_threshold_reach.py`、範例資料包要重建；偏航失準的情境（靜態偏航失準、`yaw_sensor_drift` 的 233）與 3P 振動頻帶的巡檢卡門檻要重新確認。
+- **Source**: WMOM-20261220-01 的測試：偏 90° 起動時 PRE-PRODUCTION 對風之後，進 START PRODUCTION 時還差約 4°（不是手冊的 ±2°）。
+- **Description**: `YawModel.step` 的 `post_hold_time`（30 秒）從偏差**進入**死區（±15°）就開始算，30 秒到了就停，不管有沒有轉到 ±2° 內；轉速隨偏差變小（`rate_gain` 下限 0.55，約 0.28°/s）加上命令濾波，從 15° 轉到 2° 要 40 秒以上，所以每次都在差約 4° 時停。發電中也一樣（以前就是這樣，不是 WMOM-20261220-01 造成的）。手冊 p.46 的停止條件是「5 秒平均偏差在 ±2° 內」。做法：轉到 ±2° 內才停（或從進入 ±2° 才開始算保持時間），停的判定要不要用 5 秒平均也一起看。會動到**發電中每一次偏航**的偏航角、風向標讀值、3P 振動與功率：照物理改動守則確認健康風場、批次子步、`test_fault_threshold_reach.py`；偏航失準情境與巡檢卡的 3P 門檻（`WVIB_Band3pX/Y`、偏航死區 `YAW_DEAD_BAND_DEG`）、範例資料包要重建、故障出勤卡的離線重播要重跑。
 - **Depends on**: -
 
 ### WMOM-20261210-01 — 完整功能測試：API、操作介面、長時間運轉、示範影片與測試報告
