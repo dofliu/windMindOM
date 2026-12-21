@@ -217,19 +217,23 @@ def test_repeated_protection_trips_block_with_a039_until_operator_reset(fault: s
 
 
 def test_low_wind_start_stop_cycling_is_not_limited() -> None:
-    """風速在切入風速附近擺動：正常起停不算跳機，不受每小時次數限制、也不送事件（舊版全域 3 次上限會卡住待機）。"""
+    """風速在切入風速附近擺動：每個風速週期都回到發電，不算跳機、不受每小時次數限制、也不送事件（舊版全域 3 次
+    上限會卡住待機）。風小時不跑正常停機，回到 START PRODUCTION 等風（WMOM-20261207-03）。"""
     import math
 
     from simulator.physics.turbine_physics import TurbinePhysicsModel
 
     model = TurbinePhysicsModel(seed=7)
     starts = 0
+    normal_stops = 0
     prev = model.tur_state
     for i in range(int(3 * 3600)):
         wind = 3.3 + 0.9 * math.sin(2 * math.pi * i / 600.0)
         model.step(wind_speed=wind, wind_direction=180.0, ambient_temp=20.0, dt=1.0)
-        starts += model.tur_state == 4 and prev != 4
+        starts += model.tur_state == PRODUCING and prev != PRODUCING
+        normal_stops += model.tur_state == 9 and prev != 9
         prev = model.tur_state
-    assert starts >= 15                              # 每 10 分鐘一個風速週期都能起動
+    assert starts >= 15                              # 每 10 分鐘一個風速週期都回到發電
+    assert normal_stops == 0
     assert not model.plc.auto_restart_blocked
     assert [e for e in model.plc.drain_events() if e.kind != "info"] == []

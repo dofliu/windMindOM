@@ -15,7 +15,7 @@
  * **保留 API**：`/api/control/*`、`/api/turbines/:id/trend`、`analyzeTurbineFault` 全不動。
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type TurbineData,
   TurbineStatus,
@@ -164,6 +164,14 @@ export function noPowerReason(
     return { en: 'Cut-out wind (>25 m/s) — high-wind protection', zh: '切出風速（>25 m/s）— 高風保護停機', tone: 'amber' };
   if (loWind)
     return { en: 'Wind below cut-in (~3 m/s) — waiting for wind', zh: '風速低於切入（~3 m/s）— 待風中', tone: 'amber' };
+  // 起動被風太小打斷、在發電準備 / 啟動發電等風（後端的 waiting_for_wind 把 status 給 IDLE，WMOM-20261207-03）：
+  // 風速剛過切入、轉子還轉不到併網轉速時也是這樣（手冊 p.62：葉片留在起動位置，等風大到可以起動）
+  if (t.status === TurbineStatus.IDLE && (t.turState === 4 || t.turState === 5))
+    return {
+      en: 'Waiting for wind — blades at start-up position, connects when the rotor is fast enough',
+      zh: '等風中 — 葉片在起動位置，轉速夠了就併網',
+      tone: 'amber',
+    };
   if (t.turState === 1) return stateReason(1, 'amber'); // 自動停機
   if (t.turState === 3) return stateReason(3, 'amber'); // 等待重啟
   if (t.status === TurbineStatus.OFFLINE)
@@ -212,6 +220,22 @@ const OperatorControlCard: React.FC<{
   const [status, setStatus] = useState<ControlStatus | null>(null);
   const [curtailValue, setCurtailValue] = useState('');
   const [msg, setMsg] = useState('');
+  // 操作結果的訊息 2 秒後清掉；計時器記著，換下一則或卡片卸載時取消——
+  // 不取消的話卸載之後才觸發 setMsg（測試環境拆掉之後觸發會變成 unhandled error）
+  const msgTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flashMsg = useCallback((text: string) => {
+    setMsg(text);
+    if (msgTimer.current !== null) clearTimeout(msgTimer.current);
+    msgTimer.current = setTimeout(() => {
+      msgTimer.current = null;
+      setMsg('');
+    }, 2000);
+  }, []);
+
+  useEffect(() => () => {
+    if (msgTimer.current !== null) clearTimeout(msgTimer.current);
+  }, []);
 
   const refresh = useCallback(() => {
     authFetch(`${API_BASE}/api/control/${turbineApiId}/status`)
@@ -232,9 +256,8 @@ const OperatorControlCard: React.FC<{
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ turbineId: turbineApiId, command }),
     });
-    setMsg(`${command} OK`);
+    flashMsg(`${command} OK`);
     refresh();
-    setTimeout(() => setMsg(''), 2000);
   };
 
   const setCurtail = async () => {
@@ -244,9 +267,8 @@ const OperatorControlCard: React.FC<{
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ turbineId: turbineApiId, powerLimitKw: val }),
     });
-    setMsg(val ? `${tr('Curtail', '限載')}: ${val} kW` : tr('Curtailment removed', '已解除限載'));
+    flashMsg(val ? `${tr('Curtail', '限載')}: ${val} kW` : tr('Curtailment removed', '已解除限載'));
     refresh();
-    setTimeout(() => setMsg(''), 2000);
   };
 
   const clearCurtail = async () => {
@@ -256,9 +278,8 @@ const OperatorControlCard: React.FC<{
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ turbineId: turbineApiId, powerLimitKw: null }),
     });
-    setMsg(tr('Cleared', '已解除'));
+    flashMsg(tr('Cleared', '已解除'));
     refresh();
-    setTimeout(() => setMsg(''), 2000);
   };
 
   const isServiceMode = !!status?.service_mode;
