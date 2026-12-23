@@ -9,7 +9,7 @@
  *   - API 端點資訊
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { type AppSettings, DataSourceType } from '../types';
 import { Btn, Card, Field, Input, PageHeader, Select, StatusPill } from './ui';
 import { useTheme } from '../theme/ThemeProvider';
@@ -19,6 +19,8 @@ import { authFetch } from '../services/authClient';
 import { responseErrorText } from '../utils/responseError';
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
+/** 給人看的後端位址：正式版的 API_BASE 是空字串（和網頁同一個網址）。 */
+const BACKEND = API_BASE || window.location.origin;
 
 /**
  * 套用之後的訊息。後端會擋下範圍外、型別不對的值（WMOM-20261210-06）：擋下時以紅色顯示原因——以前電網
@@ -56,6 +58,8 @@ interface SettingsPageProps {
   settings: AppSettings;
   /** 儲存；模擬參數與資料源要送後端，可能被擋下（沒有回傳＝存好了）。 */
   onSave: (settings: AppSettings) => Promise<SaveResult> | void;
+  /** 開頁時呼叫一次：把機組數換成這座風場現在的台數（瀏覽器存的不一定是）。 */
+  onOpen?: () => void;
   lang?: 'en' | 'zh';
   /**
    * 顯不顯示風況 / 電網控制（並輪詢它們的狀態）。風況與電網的設定是模擬器的旋鈕，後端在要求登入時只給
@@ -120,7 +124,7 @@ const Section: React.FC<{
   );
 };
 
-const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'zh', showLiveTuning = true }) => {
+const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, onOpen, lang = 'zh', showLiveTuning = true }) => {
   const { C } = useTheme();
   const u = (en: string, zh: string) => (lang === 'zh' ? zh : en);
 
@@ -151,9 +155,20 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
   const [specMsg, setSpecMsg] = useState<Notice | null>(null);
   const [editSpec, setEditSpec] = useState<Record<string, string>>({});
 
+  // 設定換了（存好、開頁時問到這座風場的台數）就重填表單。等後端的時候又打了字的，留著打的字，只補上沒動過的機組數
+  const filledFrom = useRef(settings);
   useEffect(() => {
-    setFormData(settings);
+    const before = filledFrom.current;
+    filledFrom.current = settings;
+    setFormData(now => {
+      if (now === before) return settings;
+      if (now.simulation.turbineCount !== before.simulation.turbineCount) return now;
+      return { ...now, simulation: { ...now.simulation, turbineCount: settings.simulation.turbineCount } };
+    });
   }, [settings]);
+  useEffect(() => {
+    onOpen?.();
+  }, [onOpen]);
 
   const refreshWindStatus = () => {
     authFetch(`${API_BASE}/api/config/wind`)
@@ -241,7 +256,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
     error: true,
   });
   const unreachable = (): Notice => ({
-    text: u(`Failed (${API_BASE} not responding)`, `無法連線 (${API_BASE})`),
+    text: u(`Failed (${BACKEND} not responding)`, `無法連線 (${BACKEND})`),
     error: true,
   });
 
@@ -386,16 +401,13 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
     // 時斷現場 SCADA）。註：只在送出當下還原，formData 本身保留使用者編輯值，來源切回即時模擬時
     // 編輯不遺失。
     const payload = liveTuningBlocked ? { ...formData, simulation: settings.simulation } : formData;
+    setSaveMsg(null);
     setSaving(true); // 等後端回來之前不能再按：改機組數會重建模擬器，重送就重建兩次
     const result = await onSave(payload);
     setSaving(false);
     if (result && !result.ok) {
       // 留著不自動消失：以前不管後端有沒有套用都顯示「已儲存」
-      setSaveMsg(
-        result.reason === null
-          ? unreachable()
-          : { text: u('Not applied: ', '沒有套用：') + result.reason, error: true },
-      );
+      setSaveMsg({ text: u('Not applied: ', '沒有套用：') + (result.reason ?? unreachable().text), error: true });
       return;
     }
     const saved = applied(u('Saved!', '已儲存'));
@@ -452,7 +464,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
             {u('Cannot connect to backend API', '無法連線到後端 API')}
           </div>
           <div style={{ fontSize: 12, color: C.sub, marginTop: 4 }}>
-            {u(`Trying: ${API_BASE}`, `目前嘗試連線: ${API_BASE}`)}
+            {u(`Trying: ${BACKEND}`, `目前嘗試連線: ${BACKEND}`)}
           </div>
         </Card>
       )}

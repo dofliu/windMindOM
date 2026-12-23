@@ -13,14 +13,14 @@
 
 | Status | Count |
 |--------|------|
-| open | 11 |
-| in_progress | 2 |
+| open | 13 |
+| in_progress | 3 |
 | blocked | 0 |
 | deferred | 2 |
 | done | 217 |
-| **total** | **232** |
+| **total** | **235** |
 
-最後更新：2026-12-23（**WMOM-20261223-02 done**（DEC-20261223-02）：即時風場的尾流照風場自己的座標與機型的轉子直徑算。風場可以存座標（`layout`，公尺或經緯度，下一次啟動生效）；沒有座標的照舊用內建排列、間距改以轉子直徑為單位，Z72 逐位元不變、範例資料包不用重建。13 台 Z72 陸域場址西風 10 m/s 少發 22.9 % → 5.8 %；IEA 740-10-MW 參考風場的年發電量 +1.44 % / +0.96 %。劉老師同意 DEC-20261223-01 的方向（windMindOM 前面做 3D 入口，課堂版留在 claude.ai）。新開 **WMOM-20261223-10**（自然陣風的方向與提早結束，low）。open 11 / in_progress 2 / deferred 2 / done 217 = 232。詳見 `work-logs/2026-12/2026-12-23-wake-from-farm-coordinates.md`）。
+最後更新：2026-12-23（**WMOM-20261223-02 done**（DEC-20261223-02）：即時風場的尾流照風場自己的座標與機型的轉子直徑算。風場可以存座標（`layout`，公尺或經緯度，下一次啟動生效）；沒有座標的照舊用內建排列、間距改以轉子直徑為單位，Z72 逐位元不變、範例資料包不用重建。13 台 Z72 陸域場址西風 10 m/s 少發 22.9 % → 5.8 %；IEA 740-10-MW 參考風場的年發電量 +1.44 % / +0.96 %。劉老師同意 DEC-20261223-01 的方向（windMindOM 前面做 3D 入口，課堂版留在 claude.ai）。新開 **WMOM-20261223-10**（自然陣風的方向與提早結束，low）；審查時確認的三個舊問題開 **-11**（風場的文字與 profile 欄位沒檢查，`NaN` 會讓風場清單讀不到）、**-12**（切換風場和產生情境同時送到會寫錯風場）、**-13**（設定頁從 OPC DA 換回模擬沒有送出去），都是 low。-08 另一個工作階段在做，改 in_progress。open 13 / in_progress 3 / deferred 2 / done 217 = 235。詳見 `work-logs/2026-12/2026-12-23-wake-from-farm-coordinates.md`）。
 
 前次最後更新：2026-12-23（**WMOM-20261223-09 done**：偶爾失敗的前端測試 `AuthGate.test.tsx`——畫面出現了、掛上的次數還沒加上去就檢查，改成等它；只改測試。open 11 / in_progress 2 / deferred 2 / done 216 = 231。詳見 `work-logs/2026-12/2026-12-23-authgate-flaky-test.md`）。
 
@@ -2843,6 +2843,7 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Owner**: Claude
 - **Source**: WMOM-20261223-01 的評估。`simulator/engine.py:118` 建尾流模型時只給機組數，永遠用內建的兩排排列（500 m × 350 m）；風場登錄的 `layout` 存得下座標，沒有人讀。`apply_turbine_spec` 換機型時只換機組與電網，尾流的轉子直徑留在 70.65 m。
 - **Description**: 同一組 13 台的場址座標，西風 10 m/s 時即時風場因尾流少發 5.8 %，照內建排列是 22.9 %（用同一條通用功率曲線比模型時是 10.0 % 和 44.8 %，評估文件附錄 A.1），所以現在任何「這座風場的尾流」都沒有意義。讓 `layout` 的座標（經緯度或公尺）傳進 `PerTurbineWind(positions=...)`，沒有座標的風場維持現在的排列、輸出逐位元不變；換機型時一起換轉子直徑。注意尾流模型在狀態存檔裡，而還原時只比對版本、程式、機組清單、時區（`simulator/checkpoint.py:157-164`），改過的排列會被舊的蓋掉，還原後要重新套用。驗收可以用 IEA 740-10-MW 參考風場：給對座標與轉子直徑，年發電量和公布值差 1–1.5 %（評估文件附錄 A.7）。要做 3D 介面的話這一項最先做：新風場的歷史是照當時的排列回填的，之後不能重算。
+- **一起改的**：`POST /api/config/simulation` 沒給的欄位維持現在的，設定頁只送改過的欄位、被擋下時說明原因；`POST /api/farms/{id}/activate` 可以帶 `backfill_days`（新風場的歷史要在第一次啟用時一起補）；建 / 改 / 啟用風場時不認得的欄位回 400。
 - **沒有做**：輸入座標的畫面（目前用 API，`docs/API_GUIDE.md`「Turbine coordinates」）；偏航、停機、限載時的尾流（-03）；功率與推力曲線（-07）。
 - **Depends on**: -
 
@@ -2855,8 +2856,8 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Owner**: -
 - **Source**: WMOM-20261223-01 的評估，三項都用原本的程式實測：
   1. 3 台成一列、間距 5D、8 m/s：第一台偏 20°，自己的發電不變（619 kW），全場多 4.9 %——健康機組的功率沒有乘偏航損失。
-  2. 機艙逆時針偏 20°，尾流往左（順著風看），FLORIS 與動量推導都是往右（`wind_field.py:731` 的正負號）。
-  3. 上游機組停機或限載，下游的尾流損失不變——整場共用一個由平均風速算的推力係數（`wind_field.py:647-657`）。
+  2. 機艙逆時針偏 20°，尾流往左（順著風看），FLORIS 與動量推導都是往右（`wind_field.py` 的 `_update_wake_factors` 裡 `r_lat -= self._yaw_tan_theta_c[j] * x_down` 的正負號）。
+  3. 上游機組停機或限載，下游的尾流損失不變——整場共用一個由平均風速算的推力係數（同一個函式裡「Operating Ct heuristic」那一段）。
 - **Description**: 修好之前，模擬器不能拿來做偏航轉向或降載的研究，也不要在介面上提供。要補偏航損失、改方向、每台機組自己的推力，再加偏航偏角的指令（現在的偏航控制器誤差超過 15° 才動，偏角要有自己的模式）。每一項都做成風場的選項、預設維持現在的行為；預設改變時健康風場的測試要重跑、範例資料包要重建。順便改 `docs/physics_model_status.md` 裡把尾流轉向寫成已完成的那一段。
 - **Depends on**: WMOM-20261223-02
 
@@ -2906,12 +2907,12 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 
 ### WMOM-20261223-08 — 即時狀態的「故障」會洩漏答案：只有注入的故障跳機才會出現
 
-- **Status**: open
+- **Status**: in_progress（2026-12-23：另一個工作階段在做，分支 `claude/eager-volta-2p60ay`，還沒推上來）
 - **Milestone**: 待定（DEC-20261223-01；不做 3D 也該修）
 - **Priority**: medium
 - **Estimate**: 0.5 天
-- **Owner**: -
-- **Source**: WMOM-20261223-01 的評估。`data_broker.py:97-103` 用故障引擎的 `tripped` 決定 `status`，`answer_access.hide_answers` 沒有處理這一欄，所以一般員工也看得到。實測：同樣是事件碼 242，感測器真的斷線顯示 FAULT，接點鬆動的干擾顯示 IDLE；暴風停機也是 IDLE。故障跳機後自動重啟、正在發電的機組仍然是 FAULT（主軸承磨耗、11 m/s：1,329–1,448 秒之間在發電，狀態一直是 FAULT）。
+- **Owner**: Claude（另一個工作階段）
+- **Source**: WMOM-20261223-01 的評估。`data_broker.py` 的 `_sim_output_to_reading` 用故障引擎的 `tripped` 決定 `status`，`answer_access.hide_answers` 沒有處理這一欄，所以一般員工也看得到。實測：同樣是事件碼 242，感測器真的斷線顯示 FAULT，接點鬆動的干擾顯示 IDLE；暴風停機也是 IDLE。故障跳機後自動重啟、正在發電的機組仍然是 FAULT（主軸承磨耗、11 m/s：1,329–1,448 秒之間在發電，狀態一直是 FAULT）。
 - **Description**: `status` 與風場總覽的故障台數改由 PLC 看得到的鎖存跳機碼與運轉狀態決定，真故障和干擾看起來一樣。歷史存的是運轉狀態、對外 API 沒有這個欄位，都不受影響。即時訊息順便帶停機原因（現在只有 `GET /api/control/{id}/status` 逐台問得到，非主管只給 `scenario_pack.stop_reason` 認得的）。3D 風場的顏色與轉動要等這一項修好才上線。
 - **Depends on**: -
 
@@ -2950,6 +2951,39 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
   2. **方向**：陣風、斜升、風向變化掃過風場的方向是 0–360° 隨機，和當時的風向無關——西風時，陣風可能先到東邊的機組。
 
   改了會動到每一座風場的健康輸出，要重跑健康風場的測試、重建範例資料包；和 -04（內建風況）一起做比較省事。
+- **Depends on**: -
+
+### WMOM-20261223-11 — 風場的名稱、時區、風況與電網 profile 沒有檢查型別：回 500，存進 `NaN` 會讓風場清單誰都讀不到
+
+- **Status**: open
+- **Milestone**: 待定
+- **Priority**: low
+- **Estimate**: 2 小時
+- **Owner**: -
+- **Source**: WMOM-20261223-02 的審查，以前就有。`PATCH /api/farms/{id}` 送 `wind_profile: {"x": NaN}`：先存進去、組回應時才 500，之後 `GET /api/farms` 對每個人都是 500（風場選單、標題列都讀它），要手動改資料庫才會好。另外回 500 的：時區給 `Asia`（是一個資料夾）或很長的字、`name` / `new_name` / `location` 不是文字、`preset` 給陣列或物件；`name` 給物件又帶 `farm_id` 時還會留下一個空資料夾。都要主管以上才送得出去。
+- **Description**: 建風場之前（動資料夾之前）與改風場時檢查：文字欄位要是文字；`turbine_spec` / `wind_profile` / `grid_profile` 要能存成標準的 JSON（`json.dumps(value, allow_nan=False)`）；時區把 `OSError` 也當成格式錯；`preset` 先確認是文字再查表（`routers/farms.py` 與 `routers/config.py` 各一處）。照這個改法在暫存的副本試過：上面每一種都回 400 或 404、什麼都沒存。
+- **Depends on**: -
+
+### WMOM-20261223-12 — 切換風場和產生情境幾乎同時送到時，情境會寫進另一座風場的資料庫
+
+- **Status**: open
+- **Milestone**: 待定
+- **Priority**: low
+- **Estimate**: 0.5 天
+- **Owner**: -
+- **Source**: WMOM-20261223-02 的審查，以前就有。`reject_during_batch` 只在端點開始前看一次，批次在背景執行緒裡才佔位子。兩個請求相差十幾毫秒送到時，切換風場通過檢查、把模擬器與資料庫換掉，批次卻還在跑：情境的讀值一部分寫進新的那座風場，批次結束後舊的模擬器又被叫起來，兩個即時迴圈一起寫，要重啟伺服器才停。故意同時送 30 輪，兩個都收下的 17 輪裡有 7 輪寫錯。平常用不會碰到：要兩個人（或程式）在同一瞬間按。
+- **Description**: 換模擬器、換風場、換機型的那一段和「批次佔位子」共用一把鎖：有批次就 409，換完之前新的批次先等。`pause_live_for_batch` 結束時也要確認模擬器還是原來那一個才還原。照這個改法在暫存的副本試過，30 輪都沒有寫錯；只加後面那個檢查不夠（24 輪錯 9 輪）。要一起看其他會換模擬器的端點（`/api/source/select`、`/api/config/datasource`、`/api/config/simulation`、`/api/operations/backfill`）。
+- **Depends on**: -
+
+### WMOM-20261223-13 — 設定頁從 OPC DA 換回「物理模擬」什麼都沒送，卻顯示「已儲存」
+
+- **Status**: open
+- **Milestone**: 待定
+- **Priority**: low
+- **Estimate**: 2 小時
+- **Owner**: -
+- **Source**: WMOM-20261223-02 的審查，以前就有。資料源選 OPC DA 儲存之後，即時模擬停掉；再選回「物理模擬」儲存，頁面說「已儲存」、標題列寫「模擬」，後端還停在 OPC DA。要到「選擇資料來源」選即時模擬才會回來。
+- **Description**: 換回物理模擬要請後端切回即時模擬（`POST /api/source/select`）。注意：即時模擬本來就在跑時不能重送——沒開重啟續跑的伺服器會讓風場從頭開始（WMOM-20261217-01）。同一頁還有一個小問題可以一起修：基準風速與湍流強度顯示的是這個瀏覽器上次存的，不是風場現在的（機組數在 -02 已經改成顯示現在的）；風場在自動風況時應該看得出來。
 - **Depends on**: -
 
 ---
@@ -7830,6 +7864,7 @@ Depends on: WMOM-20260509-03；Blocks: WMOM-20260509-08
 ### WMOM-20260513-01 — UI 改版 v2（placeholder — 等劉老師補新設計交接書）
 
 - **Status**: open (placeholder — **設計規範未提供前不開工**)
+- **2026-12-23**：新的介面方向已經定了——windMindOM 前面做 3D 入口（DEC-20261223-01，`docs/architecture/3d-interface-evaluation.md`）。整個介面的改版以那一份為準；這一項留著，等劉老師決定現有頁面還要不要另外改版，不要就關掉。
 - **Milestone**: 未排（待 spec 後決定 M4 後半 / M5）
 - **Priority**: TBD（依劉老師對外 demo 與客戶溝通的時程急迫度決定）
 - **Estimate**: TBD（依改版幅度 — 微調 1d / 重畫 3-5d / 換主題系統 1 週）

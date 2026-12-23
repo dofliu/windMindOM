@@ -141,7 +141,7 @@ const LoginStatus: React.FC<{ lang: 'zh' | 'en' }> = ({ lang }) => {
 
 const AppShell: React.FC = () => {
   const { C } = useTheme();
-  const { settings, saveSettings } = useSettings();
+  const { settings, saveSettings, syncTurbineCount } = useSettings();
   const { lang, setLang } = useI18n();
   const auth = useAuth();
   const { canSwitchUser } = useCurrentUser();
@@ -474,6 +474,7 @@ const AppShell: React.FC = () => {
           <SettingsPage
             settings={settings}
             onSave={saveSettings}
+            onOpen={syncTurbineCount}
             lang={lang}
             showLiveTuning={canSeeAnswers(role)}
           />

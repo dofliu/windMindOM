@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { type AppSettings, DataSourceType } from '../types';
 import { authFetch } from '../services/authClient';
 import { responseErrorText } from '../utils/responseError';
@@ -45,20 +45,27 @@ async function syncToBackend(prev: AppSettings, next: AppSettings): Promise<Save
         });
     }
     if (next.dataSource !== DataSourceType.SIMULATION) return SAVED;
-    const countChanged = prev.simulation.turbineCount !== next.simulation.turbineCount;
-    if (
-        !countChanged &&
-        prev.simulation.baseWindSpeed === next.simulation.baseWindSpeed &&
-        prev.simulation.turbulenceIntensity === next.simulation.turbulenceIntensity
-    ) {
-        return SAVED;
+    // 只送改過的，其他的後端照現在的跑（WMOM-20261223-02）。這裡的數字存在瀏覽器，不一定是這座風場現在的：以前
+    // 一起送，只改風速會把別的台數的風場重建成 14 台，只改湍流會把自動風況換成固定的 10 m/s
+    const { turbineCount, baseWindSpeed, turbulenceIntensity } = next.simulation;
+    const changed = {
+        ...(turbineCount !== prev.simulation.turbineCount ? { turbineCount } : {}),
+        ...(baseWindSpeed !== prev.simulation.baseWindSpeed ? { baseWindSpeed } : {}),
+        ...(turbulenceIntensity !== prev.simulation.turbulenceIntensity ? { turbulenceIntensity } : {}),
+    };
+    return Object.keys(changed).length > 0 ? post('/api/config/simulation', changed) : SAVED;
+}
+
+/** 這座風場現在跑幾台；連不上、沒在跑時是 null。 */
+async function runningTurbineCount(): Promise<number | null> {
+    try {
+        const res = await authFetch(`${API_BASE}/api/config`);
+        if (!res.ok) return null;
+        const { turbineCount } = (await res.json()) as { turbineCount?: unknown };
+        return typeof turbineCount === 'number' && turbineCount > 0 ? turbineCount : null;
+    } catch {
+        return null;
     }
-    return post('/api/config/simulation', {
-        // 機組數沒改就不送：這裡的數字存在瀏覽器（預設 14），不一定是現在這座風場的，送出去會把風場重建成它
-        ...(countChanged ? { turbineCount: next.simulation.turbineCount } : {}),
-        baseWindSpeed: next.simulation.baseWindSpeed,
-        turbulenceIntensity: next.simulation.turbulenceIntensity,
-    });
 }
 
 export const useSettings = () => {
@@ -75,16 +82,24 @@ export const useSettings = () => {
 
     const saveSettings = async (newSettings: AppSettings): Promise<SaveResult> => {
         const result = await syncToBackend(settings, newSettings);
-        // 後端沒有套用的模擬參數不留：留著的話，畫面顯示的不是實際在跑的，再按一次儲存也不會再送
-        const kept = result.ok ? newSettings : { ...newSettings, simulation: settings.simulation };
-        setSettings(kept);
+        // 沒有套用＝什麼都不存：不然每一頁顯示的都是沒有套用的資料源與數字，再按一次儲存也不會再送
+        if (!result.ok) return result;
+        setSettings(newSettings);
         try {
-            window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(kept));
+            window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(newSettings));
         } catch (error) {
             console.error('Error saving settings to localStorage', error);
         }
         return result;
     };
 
-    return { settings, saveSettings };
+    /** 機組數以後端為準：開設定頁時換成這座風場現在的台數，頁面顯示的才對，「有沒有改」也才比得對。 */
+    const syncTurbineCount = useCallback(async (): Promise<void> => {
+        const turbineCount = await runningTurbineCount();
+        if (turbineCount === null) return;
+        setSettings(now => (now.simulation.turbineCount === turbineCount
+            ? now : { ...now, simulation: { ...now.simulation, turbineCount } }));
+    }, []);
+
+    return { settings, saveSettings, syncTurbineCount };
 };

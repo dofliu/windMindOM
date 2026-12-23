@@ -160,6 +160,7 @@ function sourceKindFetch(kind: SourceMode): typeof defaultFetch {
 
 interface RenderResult {
   onSave: ReturnType<typeof vi.fn>;
+  onOpen: ReturnType<typeof vi.fn>;
   rerender: (settings: AppSettings, lang?: 'en' | 'zh') => Promise<void>;
 }
 
@@ -173,13 +174,14 @@ async function renderSettings(
   lang: 'en' | 'zh' = 'zh',
 ): Promise<RenderResult> {
   const onSave = vi.fn();
+  const onOpen = vi.fn();
   // definite assignment（!）：result 在 await act 完成後才被 rerender 閉包引用，
   // 明確告知 TS 此處保證已賦值，不依賴編譯器對 await-through closure 的容忍。
   let result!: ReturnType<typeof render>;
   await act(async () => {
     result = render(
       <ThemeProvider>
-        <SettingsPage settings={settings} onSave={onSave} lang={lang} />
+        <SettingsPage settings={settings} onSave={onSave} onOpen={onOpen} lang={lang} />
       </ThemeProvider>,
     );
   });
@@ -187,12 +189,12 @@ async function renderSettings(
     await act(async () => {
       result.rerender(
         <ThemeProvider>
-          <SettingsPage settings={next} onSave={onSave} lang={nextLang} />
+          <SettingsPage settings={next} onSave={onSave} onOpen={onOpen} lang={nextLang} />
         </ThemeProvider>,
       );
     });
   };
-  return { onSave, rerender };
+  return { onSave, onOpen, rerender };
 }
 
 describe('SettingsPage 系統設定面板', () => {
@@ -294,6 +296,26 @@ describe('SettingsPage 系統設定面板', () => {
 
   // ── Save 接線 ──────────────────────────────────────────────────────────
 
+  // 開頁時會問這座風場的台數、存好之後設定也會換：settings 一變就整份重填的話，正在打的字會不見
+  it('打了字之後 settings 才換 → 留著打的字，沒動過的機組數換成新的', async () => {
+    const settings = makeSettings(DataSourceType.SIMULATION);
+    const { onOpen, rerender } = await renderSettings(settings);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    const count = screen.getByLabelText('風機數') as HTMLInputElement;
+    const wind = screen.getByLabelText('基準風速 (m/s)') as HTMLInputElement;
+    const running = (turbineCount: number) => ({ ...settings, simulation: { ...settings.simulation, turbineCount } });
+
+    await rerender(running(13));   // 還沒打字：整份換
+    expect([count.value, wind.value]).toEqual(['13', '8']);
+    await act(async () => { fireEvent.change(wind, { target: { value: '12' } }); });
+    await rerender(running(20));   // 打了風速：機組數照樣換
+    expect([count.value, wind.value]).toEqual(['20', '12']);
+    await act(async () => { fireEvent.change(count, { target: { value: '9' } }); });
+    await rerender(running(14));   // 打了機組數：留著
+    expect([count.value, wind.value]).toEqual(['9', '12']);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
   it('點「儲存設定」（type=submit）→ onSave 帶「已套用 formData 的值（非原始 prop）」+「已儲存」pill', async () => {
     const settings = makeSettings(DataSourceType.SIMULATION);
     const { onSave } = await renderSettings(settings);
@@ -335,7 +357,7 @@ describe('SettingsPage 系統設定面板', () => {
 
     onSave.mockResolvedValue({ ok: false, reason: null });
     await save();
-    expect(screen.getByRole('alert')).toHaveTextContent('無法連線');
+    expect(screen.getByRole('alert')).toHaveTextContent('沒有套用：無法連線');
 
     onSave.mockResolvedValue({ ok: true });
     await save();
@@ -347,22 +369,43 @@ describe('SettingsPage 系統設定面板', () => {
     expect(screen.queryByText('已儲存')).not.toBeInTheDocument();
   });
 
-  it('等後端答覆的時候不能再按一次儲存', async () => {
+  it('存好之後兩秒內又被擋下 → 原因不會被「已儲存」的計時器收掉', async () => {
     const { onSave } = await renderSettings(makeSettings(DataSourceType.SIMULATION));
+    const save = () =>
+      act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '儲存設定' }));
+      });
+    onSave.mockResolvedValueOnce({ ok: true });
+    await save();
+    onSave.mockResolvedValueOnce({ ok: false, reason: '正在產生情境' });
+    await save();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('沒有套用：正在產生情境');
+  });
+
+  it('等後端答覆的時候不能再按一次儲存；上一次的訊息先收掉', async () => {
+    const { onSave } = await renderSettings(makeSettings(DataSourceType.SIMULATION));
+    const button = screen.getByRole('button', { name: '儲存設定' });
+    onSave.mockResolvedValueOnce({ ok: false, reason: 'no' });
+    await act(async () => {
+      fireEvent.click(button);
+    });
     let answer!: (result: { ok: true }) => void;
     onSave.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    const button = screen.getByRole('button', { name: '儲存設定' });
     await act(async () => {
       fireEvent.click(button);
     });
     expect(button).toBeDisabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByText('已儲存')).not.toBeInTheDocument();
     await act(async () => {
       answer({ ok: true });
     });
     expect(button).toBeEnabled();
     expect(screen.getByText('已儲存')).toBeInTheDocument();
-    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledTimes(2);
   });
 
   // ── backend down ───────────────────────────────────────────────────────
@@ -378,6 +421,28 @@ describe('SettingsPage 系統設定面板', () => {
     });
     await renderSettings();
     expect(screen.getByText('無法連線到後端 API')).toBeInTheDocument();
+  });
+
+  it('正式版（VITE_API_BASE 是空字串，和網頁同一個網址）→ 說的是網頁的網址，不是空的括號', async () => {
+    vi.stubEnv('VITE_API_BASE', '');
+    vi.resetModules();
+    fetchMock.mockRejectedValue(new Error('backend down'));
+    try {
+      const { default: Page } = await import('../SettingsPage');
+      const { ThemeProvider: Provider } = await import('../../theme/ThemeProvider');
+      const onSave = vi.fn().mockResolvedValue({ ok: false, reason: null });
+      await act(async () => {
+        render(<Provider><Page settings={makeSettings(DataSourceType.SIMULATION)} onSave={onSave} lang="zh" /></Provider>);
+      });
+      expect(screen.getByText(`目前嘗試連線: ${window.location.origin}`)).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '儲存設定' }));
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent(`沒有套用：無法連線 (${window.location.origin})`);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   // ── wind status 顯示 + wind profile 按鈕 ───────────────────────────────

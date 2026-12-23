@@ -4,7 +4,7 @@
 Z72 的 70.65 m。
 
 1. ``layout`` 的格式、檢查與經緯度換算
-2. 尾流照座標：方位正確（誰在誰的下風處）；沒有座標的 Z72 風場和原本逐位元相同
+2. 尾流、陣風、紊流團照座標：方位正確（誰在誰的下風處）；沒有座標的 Z72 風場和原本逐位元相同；抽亂數的次數不跟著變
 3. 尾流的轉子直徑跟著機型（Live 在一步的開頭換）；沒有座標時內建排列一起放大
 4. 還原存檔、批次之後都是現在的座標與機型，存檔裡舊的排列蓋不回來
 5. broker：建模擬器的每一條路都用這座風場的座標；存的讀不懂或筆數不對時退回內建排列、照常啟動
@@ -22,7 +22,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
@@ -49,6 +49,7 @@ from simulator.physics.turbine_physics import TURBINE_PRESETS, TurbinePhysicsMod
 from simulator.physics.wind_field import (BUILTIN_SPACING_M, REFERENCE_ROTOR_DIAMETER_M, PerTurbineWind,
                                           TurbinePosition, TurbulencePocket, WindEvent, builtin_farm_layout,
                                           default_farm_layout)
+from simulator.time_utils import parse_iso, utc_now
 
 T0 = datetime(2026, 7, 1, 2, 0, tzinfo=timezone.utc)
 Z72_D = TurbineSpec().rotor_diameter
@@ -186,13 +187,26 @@ def test_error_messages_stay_short() -> None:
         assert len(str(exc.value)) < 300
 
 
+@pytest.mark.parametrize("points", [
+    [(5.0, 5.0)],                                                          # 一台
+    [(400.0 * i, 0.0) for i in range(MAX_TURBINES)],                       # 上限
+    [(200_000.0, 2_650_000.0), (200_400.0, 2_650_000.0)],                  # 平面座標的數字（TWD97 的北距兩百多萬）
+], ids=["one", "hundred", "projected"])
+def test_layouts_at_the_edges_are_accepted(points: List[Tuple[float, float]]) -> None:
+    layout = parse_layout(_metres(points))
+    assert layout is not None and _xy(layout.positions) == points
+    check_layout_fits(layout, len(points), Z72_D)
+
+
 def test_turbines_must_be_a_rotor_diameter_apart() -> None:
     layout = parse_layout(_metres([(0, 0), (2000, 0), (2000, 90)]))
     assert layout is not None
     check_layout_fits(layout, 3, 90.0)
     with pytest.raises(InputError, match=r"WT002 和 WT003 只相距 90\.0 m，比轉子直徑 90\.1 m"):
         check_layout_fits(layout, 3, 90.1)
-    with pytest.raises(InputError, match="有 3 筆，這座風場有 14 台"):
+    with pytest.raises(InputError, match=r"只相距 89\.9 m，比轉子直徑 90 m"):   # 不會寫成「相距 90 m，比 90 m 還近」
+        check_spacing(_positions([(0.0, 0.0), (89.96, 0.0)]), 90.0)
+    with pytest.raises(InputError, match="有 3 筆，這座風場有 14 台.*請另建一座"):
         check_layout_fits(layout, 14, 70.0)
     check_spacing(layout.positions[:1], 400.0)   # 只有一台沒有間距
 
@@ -223,12 +237,73 @@ def test_a_wind_across_the_row_leaves_everyone_in_free_stream() -> None:
 
 
 def test_gusts_reach_turbines_in_the_order_of_their_positions() -> None:
-    from simulator.physics.wind_field import WindEvent
-
     sim = WindFarmSimulator(turbine_count=3, positions=_positions([(800.0, 0.0), (0.0, 0.0), (400.0, 0.0)]))
     gust = WindEvent(event_type="gust", origin_time=0.0, speed_delta=3.0, direction_delta=0.0, duration=10.0,
                      propagation_speed=8.0, propagation_direction=270.0, rise_time=2.0, fall_time=2.0)
     assert list(sim._per_turbine_wind._propagation._compute_delays(gust)) == pytest.approx([100.0, 0.0, 50.0])
+
+
+def test_turbulence_pockets_follow_the_coordinates() -> None:
+    """紊流團只影響附近的機組；自然出現的也落在這座風場的機組旁邊（中心在某一台的 ±250 m 內）。"""
+    apart = [(20_000.0, 0.0), (0.0, 20_000.0), (-20_000.0, 0.0)]   # 都離內建排列很遠
+    field = PerTurbineWind(3, seed=7)
+    field.set_arrangement(_positions(apart), Z72_D)
+    field.add_pocket(TurbulencePocket(20_000.0, 0.0, 200.0, 2.0, 0.0, 0.5, 1e6, 1.0))
+    field.step(9.0, 270.0, 0.1, 1.0)
+    assert [round(field.get_local_ti_multiplier(i), 6) for i in range(3)] == [2.0, 1.0, 1.0]
+    centres = set()
+    for _ in range(600):
+        field.step(12.0, 270.0, 0.1, 5.0)
+        centres.update((pocket.center_x, pocket.center_y) for pocket in field._pockets[1:])
+    assert len(centres) >= 3
+    assert all(any(abs(cx - x) <= 250.0 and abs(cy - y) <= 250.0 for x, y in apart) for cx, cy in centres)
+
+
+def _random_states(field: PerTurbineWind) -> List[bytes]:
+    """每條亂數串流現在抽到哪裡。"""
+    streams = [field._rng, field._pocket_rng, field._meander_rng, field._propagation._rng,
+               *(generator._rng for generator in field._turb_gens)]
+    return [pickle.dumps(stream.get_state()) for stream in streams]
+
+
+def test_a_new_arrangement_keeps_what_is_under_way_and_the_random_draws() -> None:
+    """換位置與直徑只換幾何：進行中的陣風、紊流團、尾流的擺動照舊；之後抽亂數的次數不跟著位置或直徑變——不然換了
+    座標，同一個種子的風場從那一刻起整個不一樣。"""
+    moved, still = (PerTurbineWind(3, seed=7, positions=_positions(ROW)) for _ in range(2))
+    for field in (moved, still):
+        for _ in range(60):
+            field.step(9.0, 270.0, 0.1, 1.0)
+        field.add_event(WindEvent("gust", 55.0, 3.0, 0.0, 60.0, 10.0, 270.0, 2.0, 5.0))
+        field.add_pocket(TurbulencePocket(0.0, 0.0, 200.0, 1.5, 55.0, 10.0, 60.0, 15.0))
+    moved.set_arrangement(_positions([(0.0, 0.0), (900.0, 300.0), (-20_000.0, 9000.0)]), 167.0)
+    assert moved._propagation._active_events == still._propagation._active_events != []
+    assert moved._propagation._sim_time == still._propagation._sim_time == 60.0
+    assert moved._pockets == still._pockets != []
+    assert list(moved._meander_angles) == list(still._meander_angles)
+    kinds, pockets = set(), 0
+    for _ in range(3000):
+        for field in (moved, still):
+            field.step(9.0, 270.0, 0.1, 5.0)
+        kinds.update(event.event_type for event in still._propagation._active_events)
+        pockets = max(pockets, len(still._pockets))
+    assert kinds == {"gust", "ramp", "direction_shift"} and pockets, "測試前提：每一種都自然出現過"
+    assert _random_states(moved) == _random_states(still)
+
+
+def test_the_z72_arrangement_is_the_one_the_sample_packs_were_made_with() -> None:
+    """兩排、一排裡 500 m、第二排錯開 250 m、排距 350 m。改了它，沒有座標的風場全部跟著變、範例資料包要重建。"""
+    front = [(500.0 * i, 0.0) for i in range(7)]
+    assert _xy(builtin_farm_layout(14, Z72_D)) == front + [(x + 250.0, 350.0) for x, _ in front]
+    assert _xy(builtin_farm_layout(5, Z72_D)) == [(0.0, 0.0), (500.0, 0.0), (1000.0, 0.0), (250.0, 350.0),
+                                                  (750.0, 350.0)]
+
+
+def _wait_until(done: Callable[[], bool], timeout_s: float = 10.0) -> None:
+    """等 Live 執行緒做到某件事。"""
+    deadline = time.monotonic() + timeout_s
+    while not done():
+        assert time.monotonic() < deadline, "等太久"
+        time.sleep(0.01)
 
 
 def _readings(sim: WindFarmSimulator, steps: int = 300) -> List[object]:
@@ -316,21 +391,38 @@ def test_every_accepted_rotor_diameter_runs_with_neighbours(points: Optional[Lis
                 assert all(math.isfinite(v) for r in readings for v in r.values() if isinstance(v, float)), diameter
 
 
+@pytest.mark.parametrize("preset, limit", [("z72_2mw", 80.0), ("sg_8mw", 80.0 * 167.0 / 70.65)])
+def test_the_wake_offset_tags_are_limited_in_rotor_diameters(preset: str, limit: float) -> None:
+    """側向位移是在 3 倍轉子直徑處算的：上限固定 80 m 的話，大轉子的值會被切掉。"""
+    model = TurbinePhysicsModel(TURBINE_PRESETS[preset])
+    out = model.step(8.0, 270.0, 25.0, 1.0, wake_meander_offset_m=1000.0, wake_yaw_deflection_m=-1000.0)
+    assert (out["WMET_WakeMndr"], out["WMET_WakeDefl"]) == pytest.approx((limit, -limit), abs=0.5)   # 含感測器雜訊
+
+
 def test_changing_only_the_rotor_diameter_is_enough() -> None:
     sim = WindFarmSimulator(turbine_count=3, positions=_positions(ROW))
     sim.apply_turbine_spec(TurbineSpec.from_dict({**TurbineSpec().to_dict(), "rotor_diameter": 82.0}))
     assert _used(sim) == (ROW, 82.0)
 
 
-def test_a_type_change_while_live_waits_for_the_next_step() -> None:
+def test_a_type_change_while_live_waits_for_the_next_step(monkeypatch: pytest.MonkeyPatch) -> None:
     """尾流的位置與直徑只在 Live 執行緒、一步的開頭換，不會在算到一半時被 API 執行緒改掉。"""
     sim = WindFarmSimulator(turbine_count=3)
-    before = _used(sim)
+    before, new = _used(sim), TURBINE_PRESETS["vestas_v90_3mw"]
+    first = next(iter(sim.turbines.values()))
+    update, asked_meanwhile = first.update_spec, []
+
+    def update_spec(spec: TurbineSpec) -> None:
+        asked_meanwhile.append(sim.turbine_spec)   # 正在逐台換的時候，API 執行緒問現在是什麼機型
+        update(spec)
+
+    monkeypatch.setattr(first, "update_spec", update_spec)
     sim._running = True   # 視同 Live 迴圈在跑（測試自己一步一步推）
-    sim.apply_turbine_spec(TURBINE_PRESETS["vestas_v90_3mw"], rebuild=True)
-    assert _used(sim) == before
+    sim.apply_turbine_spec(new, rebuild=True)
+    assert _used(sim) == before and sim.turbine_spec == new
     sim._run_one_step(T0, 1.0)
     assert _used(sim) == (_xy(builtin_farm_layout(3, 90.0)), 90.0)
+    assert asked_meanwhile == [new] and sim._pending_spec is None and sim.turbine_spec == new
 
 
 # ── 4. 還原與批次 ─────────────────────────────────────────────────────────────
@@ -396,9 +488,7 @@ def registry(tmp_path: Path) -> FarmRegistry:
 @pytest.fixture
 def broker(registry: FarmRegistry) -> Iterator[DataBroker]:
     """啟用中的風場是 ``site``：三台、有座標、V90。"""
-    layout = parse_layout(_metres(ROW))
-    assert layout is not None
-    registry.create_farm("site", "Site", turbine_count=3, layout=layout.stored,
+    registry.create_farm("site", "Site", turbine_count=3, layout=_layout(ROW),
                          turbine_spec=TURBINE_PRESETS["vestas_v90_3mw"].to_dict())
     registry.create_farm("plain", "Plain", turbine_count=3)
     registry.set_active_farm("site")
@@ -412,6 +502,13 @@ def broker(registry: FarmRegistry) -> Iterator[DataBroker]:
 
 def _session(b: DataBroker) -> Dict[str, object]:
     return next(s for s in b.storage.get_sessions() if s["id"] == b._session_id)
+
+
+def _layout(points: List[Tuple[float, float]]) -> Dict[str, object]:
+    """存進風場設定的寫法。"""
+    layout = parse_layout(_metres(points))
+    assert layout is not None
+    return layout.stored
 
 
 def test_the_broker_builds_the_farm_with_its_coordinates(broker: DataBroker) -> None:
@@ -443,9 +540,7 @@ def test_unusable_coordinates_never_stop_the_farm(broker: DataBroker, tmp_path: 
 
 def test_the_first_start_uses_the_farms_own_turbine_count(registry: FarmRegistry) -> None:
     """``/api/config/datasource`` 起即時模擬時不帶機組數：以前固定 14 台，三台的風場會變 14 台、座標也用不上。"""
-    layout = parse_layout(_metres(ROW))
-    assert layout is not None
-    registry.create_farm("site", "Site", turbine_count=3, layout=layout.stored)
+    registry.create_farm("site", "Site", turbine_count=3, layout=_layout(ROW))
     registry.set_active_farm("site")
     for viewed_first in (False, True):
         b = DataBroker(farm_registry=registry)
@@ -462,6 +557,49 @@ def test_starting_with_another_turbine_count_falls_back(broker: DataBroker, caps
     broker.switch_mode(SIMULATION, SimulationConfig(turbineCount=2), run_loop=False)
     assert broker.simulator is not None and _used(broker.simulator) == (_xy(builtin_farm_layout(2, 90.0)), 90.0)
     assert "有 3 台機組的座標、這次起 2 台" in capsys.readouterr().out
+    assert _session(broker)["config"]["positions_m"] is None, "記的是實際用的排列，不是存著的座標"
+
+
+def test_a_restart_uses_coordinates_stored_after_the_count_was_changed(broker: DataBroker,
+                                                                       registry: FarmRegistry) -> None:
+    """沒有座標時在設定頁改過台數、之後才存座標：下一次啟動照座標的台數，不沿用改過的。"""
+    registry.update_farm("site", layout={})
+    broker.switch_mode(SIMULATION, SimulationConfig(turbineCount=2), run_loop=False)
+    registry.update_farm("site", layout=_layout(ROW))
+    broker.switch_mode(SIMULATION, run_loop=False)
+    assert broker.simulator is not None and _used(broker.simulator) == (ROW, 90.0)
+
+
+@pytest.mark.parametrize("count", [0, -3])
+def test_a_farm_with_an_old_bad_turbine_count_can_still_be_viewed(registry: FarmRegistry, count: int) -> None:
+    """以前建風場不檢查機組數：台數不能用的風場，它的情境照樣調得出來。"""
+    registry.create_farm("old", "Old", turbine_count=count)
+    registry.set_active_farm("old")
+    b = DataBroker(farm_registry=registry)
+    b.select_view_only()
+    assert (b.source_kind, b.active_farm_id) == ("view", "old")
+
+
+def test_switching_the_farm_does_not_carry_the_wind_settings_over(broker: DataBroker) -> None:
+    broker.switch_mode(SIMULATION, SimulationConfig(turbineCount=3, turbulenceIntensity=0.3), run_loop=False)
+    assert broker.simulator is not None and broker.simulator.wind_model.turbulence_intensity == 0.3
+    assert broker.switch_farm("plain")
+    default = SimulationConfig().turbulenceIntensity
+    assert broker.simulator.wind_model.turbulence_intensity == default
+    assert _session(broker)["config"]["turbulenceIntensity"] == default
+
+
+def test_choosing_the_live_simulation_uses_the_coordinates(broker: DataBroker, registry: FarmRegistry,
+                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    """使用者實際走的路：選「即時模擬」、「產生情境」與開機自動啟動都經 ``activate_simulation``。"""
+    from server import app as app_module
+
+    broker.stop()
+    monkeypatch.setattr(app_module, "broker", broker)
+    monkeypatch.setattr(app_module, "farm_registry", registry)
+    for run_loop in (True, False):
+        app_module.activate_simulation(run_loop=run_loop)
+        assert broker.simulator is not None and _used(broker.simulator) == (ROW, 90.0)
 
 
 def test_new_coordinates_survive_resuming_an_old_checkpoint(registry: FarmRegistry) -> None:
@@ -477,22 +615,31 @@ def test_new_coordinates_survive_resuming_an_old_checkpoint(registry: FarmRegist
 
     first = start()
     first.stop()
-    layout = parse_layout(_metres(ROW[:2]))
-    assert layout is not None
-    registry.update_farm("site", layout=layout.stored)
+    registry.update_farm("site", layout=_layout(ROW[:2]))
     second = start()
     try:
         assert second.live_restored is True, "測試前提：真的還原了存檔"
         assert second.simulator is not None and _used(second.simulator) == (ROW[:2], Z72_D)
+
+        # 沒有存機型的風場在運轉中換過機型、再重啟：session 記的要是真的在跑的那一組
+        second.simulator.apply_turbine_spec(TURBINE_PRESETS["sg_8mw"], rebuild=True)
+        _wait_until(lambda: _used(second.simulator)[1] == 167.0)   # Live 迴圈在下一步的開頭套用
     finally:
         second.stop()
+    third = start()
+    try:
+        assert third.live_restored is True and third.simulator is not None
+        session = _session(third)
+        assert (ROW[:2], session["rotor_diameter_m"]) == _used(third.simulator)
+        assert session["rated_power_kw"] == third.simulator.turbine_spec.rated_power_kw
+    finally:
+        third.stop()
 
 
-# ── 6. 端點 ───────────────────────────────────────────────────────────────────
+# ── 6. 風場的端點 ─────────────────────────────────────────────────────────────
 
 
-@pytest.fixture
-def client(broker: DataBroker, registry: FarmRegistry, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def _app_on(broker: DataBroker, registry: FarmRegistry, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("WMOM_AUTH_ENFORCE", "false")
     monkeypatch.setattr(config_ep, "get_broker", lambda: broker)
     monkeypatch.setattr(farms_ep, "_get_broker", lambda: broker)
@@ -501,6 +648,11 @@ def client(broker: DataBroker, registry: FarmRegistry, monkeypatch: pytest.Monke
     app.include_router(config_ep.router)
     app.include_router(farms_ep.router)
     return TestClient(app)
+
+
+@pytest.fixture
+def client(broker: DataBroker, registry: FarmRegistry, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    return _app_on(broker, registry, monkeypatch)
 
 
 DEGREES = {"positions": [{"lat": 24.0, "lon": 120.0}, {"lat": 24.0, "lon": 120.01}]}
@@ -528,6 +680,7 @@ def test_a_farm_can_be_created_with_coordinates(client: TestClient, registry: Fa
     ({"layout": _metres([(0, 0), (100, 0)]), "preset": "sg_8mw"}, "比轉子直徑 167 m 還近"),
     ({"layout": _metres([(0, 0), (70, 0)])}, r"比轉子直徑 70.65 m 還近"),
     ({"layout": _metres([(0, 0), (100, 0)]), "turbine_spec": {"rotor_diameter": 120}}, "比轉子直徑 120 m 還近"),
+    ({"positions": []}, "不認得的欄位：'positions'"),   # 少包一層 layout：以前建得成，座標不見了
 ])
 def test_a_farm_with_bad_coordinates_is_not_created(client: TestClient, registry: FarmRegistry,
                                                     change: Dict[str, object], message: str) -> None:
@@ -557,6 +710,9 @@ def test_new_coordinates_apply_when_the_farm_is_started_again(client: TestClient
     ({"layout": _metres([(0, 0), (80, 0), (900, 0)])}, "比轉子直徑 90 m 還近"),          # 存的機型是 V90
     ({"layout": [1]}, "必須是物件"),
     ({"turbine_spec": {**TurbineSpec().to_dict(), "rotor_diameter": 401}}, "rotor_diameter"),
+    (_metres(ROW), "不認得的欄位：'positions'"),        # 以前回「updated」、什麼都沒存
+    ({"turbine_count": 4}, "turbine_count 不能改（這座風場是 3）"),
+    ({"farm_id": "other"}, "farm_id 不能改（這座風場是 site）"),
 ])
 def test_bad_changes_to_a_farm_leave_it_as_it_was(client: TestClient, registry: FarmRegistry,
                                                   change: Dict[str, object], message: str) -> None:
@@ -566,10 +722,52 @@ def test_bad_changes_to_a_farm_leave_it_as_it_was(client: TestClient, registry: 
     assert registry.get_farm("site") == before
 
 
+def test_a_patch_stores_the_checked_form(client: TestClient, registry: FarmRegistry) -> None:
+    """和建風場存同一種內容：依機組編號排好、每筆都有 ``turbine_id``。``GET`` 回的內容改一改可以原樣送回來。"""
+    farm = client.get("/api/farms/site").json()
+    items = [{"turbine_id": f"WT00{i}", "x_m": 500 * i, "y_m": 0} for i in (3, 1, 2)]
+    patched = client.patch("/api/farms/site", json={**farm, "layout": {"positions": items}})
+    assert patched.status_code == 200, patched.text
+    expected = _layout([(500.0, 0.0), (1000.0, 0.0), (1500.0, 0.0)])
+    assert patched.json()["farm"]["layout"] == registry.get_farm("site").layout == expected
+    assert client.get("/api/farms/site").json() == {**farm, "layout": expected}, "其他的都沒變"
+
+
+def test_editing_a_farm_whose_coordinates_do_not_fit(client: TestClient, registry: FarmRegistry) -> None:
+    """改名字不重新檢查以前存的座標；一次拿掉座標並換大機型也可以。"""
+    registry.update_farm("site", layout=_layout([(0, 0), (80, 0), (900, 0)]))   # V90 放不下
+    assert client.patch("/api/farms/site", json={"name": "Renamed"}).status_code == 200
+    big = {**TurbineSpec().to_dict(), "rotor_diameter": 390.0}
+    assert client.patch("/api/farms/site", json={"layout": {}, "turbine_spec": big}).status_code == 200
+    assert registry.get_farm("site").layout == {}
+
+
+def test_a_new_farm_can_start_with_a_history_on_its_coordinates(client: TestClient, broker: DataBroker) -> None:
+    """啟用風場就開始運轉，有了資料就不能再往前補：新風場要歷史，在啟用時一起給。"""
+    assert client.post("/api/farms", json={"name": "New", "farm_id": "new", "layout": DEGREES}).status_code == 200
+    for body, message in (({"backfill_days": -1}, "backfill_days"), ({"backfill_days": "7"}, "backfill_days"),
+                          ({"backfill_days": broker.backfill_max_days + 1}, "backfill_days"),
+                          ({"days": 7}, "不認得的欄位：'days'")):
+        refused = client.post("/api/farms/new/activate", json=body)
+        assert refused.status_code == 400 and message in refused.json()["detail"], refused.text
+        assert broker.active_farm_id == "site", "什麼都沒換"
+
+    status = client.post("/api/farms/new/activate", json={"backfill_days": 0.5}).json()["backfill"]
+    assert status["active"] is True and status["note"] is None
+    assert utc_now() - parse_iso(status["start"]) == pytest.approx(timedelta(days=0.5), abs=timedelta(minutes=2))
+    assert broker.simulator is not None and len(broker.simulator.farm_positions or ()) == 2
+
+    # 沒給天數＝照舊直接開始；已經在運轉的風場補不了，回應說明原因
+    assert "backfill" not in client.post("/api/farms/plain/activate").json()
+    _wait_until(lambda: bool(broker.latest_stored_readings()))
+    status = client.post("/api/farms/plain/activate", json={"backfill_days": 1}).json()["backfill"]
+    assert status["active"] is False and "沒有回填" in str(status["note"])
+
+
 def test_a_new_type_must_fit_the_stored_coordinates(client: TestClient, registry: FarmRegistry) -> None:
     """只換機型時和存的座標對；一起給時和新的座標對；沒有座標（或存的讀不懂）時不檢查。"""
     big = {**TurbineSpec().to_dict(), "rotor_diameter": 390.0}
-    registry.update_farm("site", layout=parse_layout(_metres([(0, 0), (380, 0), (900, 0)])).stored)
+    registry.update_farm("site", layout=_layout([(0, 0), (380, 0), (900, 0)]))
     refused = client.patch("/api/farms/site", json={"turbine_spec": big})
     assert refused.status_code == 400 and "WT001 和 WT002 只相距 380.0 m" in refused.json()["detail"]
     assert client.patch("/api/farms/site", json={"turbine_spec": big, "layout": _metres(ROW)}).status_code == 200
@@ -582,56 +780,107 @@ def test_a_new_type_must_fit_the_stored_coordinates(client: TestClient, registry
     assert client.patch("/api/farms/nowhere", json={"layout": {}}).status_code == 404
 
 
-def test_the_turbine_count_of_a_farm_with_coordinates_is_fixed(client: TestClient, broker: DataBroker,
-                                                               registry: FarmRegistry) -> None:
-    broker._source_kind = "simulation"   # fixture 沒起 Live 迴圈；端點只在即時模擬收這個設定
-    before = broker.simulator
-    refused = client.post("/api/config/simulation", json={"turbineCount": 5, "baseWindSpeed": 9.0})
-    assert refused.status_code == 409 and "設了 3 台機組的座標" in refused.json()["detail"]
-    assert broker.simulator is before
-
-    # 存的座標用不上（檢查之前存的）時，風場照沒有座標的規則：機組數可以改
-    registry.update_farm("site", layout=_metres(ROW[:2]))
-    assert client.post("/api/config/simulation", json={"turbineCount": 5}).status_code == 200
-    assert broker.simulator is not None and len(broker.simulator.turbines) == 5
+# ── 7. 模擬參數與機型的端點 ───────────────────────────────────────────────────
 
 
-def test_changing_only_the_wind_keeps_the_turbine_count(client: TestClient, broker: DataBroker,
-                                                        monkeypatch: pytest.MonkeyPatch) -> None:
-    """設定頁只改風速時不帶機組數：以前當成 14 台，風場會被重建成 14 台。"""
-    broker._source_kind = "simulation"
-    rebuilt: List[int] = []
-    monkeypatch.setattr(broker, "switch_mode", lambda _, sim_config: rebuilt.append(sim_config.turbineCount))
-    # 沒在跑：照這座風場的台數起
-    assert client.post("/api/config/simulation", json={"baseWindSpeed": 9.0}).json()["turbineCount"] == 3
-    broker.simulator = None
-    assert client.post("/api/config/simulation", json={"baseWindSpeed": 9.0}).json()["turbineCount"] == 3
-    assert rebuilt == [3, 3]
-
-
-def test_changing_only_the_wind_of_a_running_farm_does_not_rebuild_it(registry: FarmRegistry,
-                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
-    registry.create_farm("five", "Five", turbine_count=2)
-    registry.set_active_farm("five")
+@pytest.fixture
+def idle(registry: FarmRegistry) -> Iterator[DataBroker]:
+    """伺服器剛開、還沒選資料來源；登錄裡啟用中的是有座標的三台風場。"""
+    registry.create_farm("site", "Site", turbine_count=3, layout=_layout(ROW))
+    registry.set_active_farm("site")
     b = DataBroker(farm_registry=registry)
-    b.start(SIMULATION, SimulationConfig(turbineCount=2), run_loop=True)
-    monkeypatch.setenv("WMOM_AUTH_ENFORCE", "false")
-    monkeypatch.setattr(config_ep, "get_broker", lambda: b)
-    app = FastAPI()
-    app.include_router(config_ep.router)
     try:
-        running = b.simulator
-        answer = TestClient(app).post("/api/config/simulation", json={"baseWindSpeed": 8.5}).json()
-        assert (answer["turbineCount"], answer["restarted"]) == (2, False)
-        assert b.simulator is running and len(b.simulator.turbines) == 2
-        assert b.simulator.wind_model.get_status()["override_wind_speed"] == 8.5
+        yield b
     finally:
         b.stop()
 
 
+@pytest.mark.parametrize("body, status, running", [
+    ({"baseWindSpeed": 9.0}, 200, 3),     # 沒給機組數＝這座風場的台數；以前是 14 台，座標也用不上
+    ({"turbineCount": 5}, 409, None),     # 有座標的風場機組數固定
+], ids=["wind only", "another count"])
+def test_the_first_request_after_a_server_start_follows_the_farm(
+        idle: DataBroker, registry: FarmRegistry, monkeypatch: pytest.MonkeyPatch, body: Dict[str, float],
+        status: int, running: Optional[int]) -> None:
+    answer = _app_on(idle, registry, monkeypatch).post("/api/config/simulation", json=body)
+    assert answer.status_code == status, answer.text
+    assert (len(idle.simulator.turbines) if idle.simulator else None) == running
+    if idle.simulator is not None:
+        assert _used(idle.simulator) == (ROW, Z72_D) and _wind(idle)[0] == 9.0
+
+
+@pytest.mark.parametrize("count", [2, 5])
+def test_the_turbine_count_of_a_farm_with_coordinates_is_fixed(client: TestClient, broker: DataBroker,
+                                                               registry: FarmRegistry, count: int) -> None:
+    broker._source_kind = "simulation"   # fixture 沒起 Live 迴圈；端點只在即時模擬收這個設定
+    before = broker.simulator
+    refused = client.post("/api/config/simulation", json={"turbineCount": count, "baseWindSpeed": 9.0})
+    assert refused.status_code == 409 and "設了 3 台機組的座標" in refused.json()["detail"]
+    assert broker.simulator is before
+
+    # 存的座標用不上（檢查之前存的）時，風場照沒有座標的規則：機組數可以改
+    registry.update_farm("site", layout=_metres([*ROW, (1200.0, 0.0)]))
+    assert client.post("/api/config/simulation", json={"turbineCount": count}).status_code == 200
+    assert broker.simulator is not None and len(broker.simulator.turbines) == count
+
+
+def _wind(b: DataBroker) -> Tuple[Optional[float], float]:
+    """手動設定的風速（None＝自動風況）與湍流強度。"""
+    assert b.simulator is not None
+    status = b.simulator.wind_model.get_status()
+    return status["override_wind_speed"], status["turbulence_intensity"]
+
+
+def test_settings_left_out_of_a_request_stay_as_they_are(client: TestClient, broker: DataBroker) -> None:
+    """設定頁只送改過的欄位。以前：沒帶機組數就當成 14 台重建；只改湍流也把自動風況換成固定的 10 m/s；改機組數時
+    一起給的風速只出現在回應裡，風場照自動的風跑。"""
+    assert broker.switch_farm("plain")
+    before, default = broker.simulator, SimulationConfig().turbulenceIntensity
+
+    def save(**body: float) -> Tuple[int, Optional[float], bool]:
+        answer = client.post("/api/config/simulation", json=body)
+        assert answer.status_code == 200, answer.text
+        assert broker.simulator is not None and len(broker.simulator.turbines) == answer.json()["turbineCount"]
+        return answer.json()["turbineCount"], answer.json()["baseWindSpeed"], answer.json()["restarted"]
+
+    assert save(turbulenceIntensity=0.2) == (3, None, False) and _wind(broker) == (None, 0.2)
+    assert save(baseWindSpeed=8.5) == (3, 8.5, False) and _wind(broker) == (8.5, 0.2)
+    assert broker.simulator is before, "只改風況不重建"
+    assert save(turbineCount=5) == (5, 8.5, True) and _wind(broker) == (8.5, 0.2)
+    assert save(baseWindSpeed=9.0) == (5, 9.0, False), "照正在跑的台數，不是登錄的 3 台"
+    assert save(turbineCount=4, baseWindSpeed=21.0, turbulenceIntensity=0.05, timeStep=2.0) == (4, 21.0, True)
+    assert _wind(broker) == (21.0, 0.05)
+    assert save(turbineCount=3) == (3, 21.0, True)
+    assert _wind(broker) == (21.0, 0.05) and broker.live_time_step == 2.0
+
+    assert broker.switch_farm("site") and broker.switch_farm("plain")
+    assert save(turbineCount=4) == (4, None, True) and _wind(broker) == (None, default), "自動風況也照舊"
+
+
+def test_new_coordinates_do_not_block_a_wind_change_of_the_running_farm(client: TestClient, broker: DataBroker) -> None:
+    """座標下一次啟動才生效：正在跑的台數和新座標不同時，只改風速（不帶機組數）照樣套用。"""
+    assert broker.switch_farm("plain")
+    assert client.post("/api/config/simulation", json={"turbineCount": 5}).status_code == 200   # 沒有座標：可以改
+    assert client.patch("/api/farms/plain", json={"layout": _metres(ROW)}).status_code == 200
+    running = broker.simulator
+    changed = client.post("/api/config/simulation", json={"baseWindSpeed": 9.0})
+    assert changed.status_code == 200 and changed.json()["turbineCount"] == 5, changed.text
+    assert broker.simulator is running and _wind(broker)[0] == 9.0
+    # 要改台數時照新的座標：別的數字擋下，座標的台數會重建
+    assert client.post("/api/config/simulation", json={"turbineCount": 4}).status_code == 409
+    assert client.post("/api/config/simulation", json={"turbineCount": 3}).json()["restarted"] is True
+    assert broker.simulator is not None and _used(broker.simulator) == (ROW, Z72_D)
+
+
+def test_the_api_docs_do_not_promise_defaults(client: TestClient) -> None:
+    """沒給的欄位維持現在的；產生的 API 文件不能寫「預設 14 台」。"""
+    fields = client.get("/openapi.json").json()["components"]["schemas"]["SimulationConfigRequest"]["properties"]
+    assert "turbineCount" in fields and not any("default" in field for field in fields.values())
+
+
 def test_a_type_that_does_not_fit_is_refused_while_running(client: TestClient, broker: DataBroker,
                                                            registry: FarmRegistry) -> None:
-    registry.update_farm("site", layout=parse_layout(_metres([(0, 0), (120, 0), (900, 0)])).stored)
+    registry.update_farm("site", layout=_layout([(0, 0), (120, 0), (900, 0)]))
     broker.stop()
     broker.start(SIMULATION, SimulationConfig(turbineCount=3), run_loop=False)
     assert broker.simulator is not None
@@ -648,9 +897,44 @@ def test_a_type_that_does_not_fit_is_refused_while_running(client: TestClient, b
     assert recorded["config"]["positions_m"][1] == [120.0, 0.0]
     assert recorded["config"]["site_timezone"] == "Asia/Taipei"
 
+    # 這次沒用上座標（起了別的台數）：不拿那份座標來擋
+    broker.switch_mode(SIMULATION, SimulationConfig(turbineCount=2), run_loop=False)
+    assert client.post("/api/config/turbine-spec", json={"preset": "sg_8mw"}).status_code == 200
+    assert _session(broker)["config"]["positions_m"] is None
+
+
+def test_a_type_change_counts_before_the_next_step(registry: FarmRegistry, monkeypatch: pytest.MonkeyPatch) -> None:
+    """換機型由 Live 迴圈在下一步套用；在那之前，讀回的規格、再改一個欄位、產生情境都要以新的機型為準。"""
+    registry.create_farm("two", "Two", turbine_count=2)
+    registry.set_active_farm("two")
+    b = DataBroker(farm_registry=registry)
+    b.start(SIMULATION, SimulationConfig(turbineCount=2, timeStep=30.0), run_loop=True)   # 一步之後睡 30 秒
+    client = _app_on(b, registry, monkeypatch)
+    try:
+        _wait_until(lambda: bool(b.latest_stored_readings()))
+        assert client.post("/api/config/turbine-spec", json={"preset": "sg_8mw"}).status_code == 200
+        assert b.simulator is not None and b.simulator._pending_spec is not None, "測試前提：還沒輪到下一步"
+        assert client.get("/api/config/turbine-spec").json()["rated_power_kw"] == 8000
+        assert client.post("/api/config/turbine-spec", json={"rotor_diameter": 160.0}).status_code == 200
+        body = {"name": "batch", "duration_hours": 0.02, "time_step": 10}
+        made = client.post("/api/config/simulation/generate-bulk", json=body)
+        scenario = b.storage.get_scenario(made.json()["scenario_id"])
+        assert (scenario["rated_power_kw"], scenario["rotor_diameter_m"]) == (8000.0, 160.0)
+        assert _used(b.simulator)[1] == 160.0
+    finally:
+        b.stop()
+
+
+# 受測端看得到的情境說明只有這些：加欄位要先想過會不會透露座標這類風場設定
+PACK_MANIFEST_FIELDS = {
+    "contract_version", "pack_id", "turbine_model", "turbines", "sim_start", "sim_end", "sample_period_s",
+    "stats_window_s", "stats_convention", "duration_hours", "site_timezone", "wind_profile", "rated_power_kw",
+    "ground_truth_included", "generator", "reproducibility", "counts", "files", "exported_at"}
+
 
 def test_scenarios_record_the_arrangement_but_blind_packs_do_not_show_it(client: TestClient,
                                                                          broker: DataBroker, tmp_path: Path) -> None:
+    from server.replay import ScenarioReplay
     from server.scenario_pack import export_scenario_pack
 
     body = {"name": "batch", "duration_hours": 0.2, "time_step": 10}
@@ -662,3 +946,7 @@ def test_scenarios_record_the_arrangement_but_blind_packs_do_not_show_it(client:
     export_scenario_pack(broker.storage, scenario["id"], tmp_path / "pack")
     texts = [path.read_text(encoding="utf-8") for path in (tmp_path / "pack").glob("*.json*")]
     assert len(texts) >= 4 and not any("positions" in text or "layout" in text for text in texts)
+    manifest = json.loads((tmp_path / "pack" / "manifest.json").read_text(encoding="utf-8"))
+    assert set(manifest) == PACK_MANIFEST_FIELDS
+    described = ScenarioReplay(broker.storage, scenario["id"]).describe()
+    assert described and described == {key: manifest.get(key) for key in described}, "回放的說明只有 manifest 的欄位"

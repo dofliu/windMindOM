@@ -468,6 +468,11 @@ class DataBroker:
         farm = self._current_farm()
         return farm.turbine_count if farm is not None and farm.turbine_count >= 1 else SimulationConfig().turbineCount
 
+    @property
+    def live_time_step(self) -> float:
+        """即時模擬一步是幾秒。"""
+        return self._sim_config.timeStep
+
     def start(self, config: Optional[DataSourceConfig] = None,
               sim_config: Optional[SimulationConfig] = None,
               run_loop: bool = True, fresh: bool = False, backfill_days: float = 0.0,

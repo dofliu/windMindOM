@@ -203,10 +203,10 @@ async def set_simulation(config: SimulationConfigRequest):
     """Update simulation parameters. Only restarts if turbine count changed.
 
     機組數 1–100、風速 0–50 m/s、湍流強度 0–0.5，範圍外回 422（WMOM-20261210-06：以前 ``turbineCount=-1`` 回 500、
-    即時模擬停掉）。沒給的欄位不改；改機組數是整座風場重建，沒給風速與湍流時回到自動風況與預設的湍流。風場設了
-    機組座標時機組數由座標決定，改成別的數字回 409、什麼都不改（WMOM-20261223-02）。
+    即時模擬停掉）。沒給的欄位維持現在的，改機組數重建風場時也是；風場還沒在跑時是這座風場的機組數、自動風況、
+    預設的湍流。風場設了機組座標時機組數由座標決定，改成別的數字回 409、什麼都不改（WMOM-20261223-02）。
 
-    回應的 ``baseWindSpeed`` 是這次套用的風速（null＝這次沒給）。
+    回應的 ``baseWindSpeed`` 是現在手動設定的風速（null＝自動風況）。
     """
     b = get_broker()
 
@@ -223,11 +223,11 @@ async def set_simulation(config: SimulationConfigRequest):
         )
 
     given = config.model_fields_set
-    simulator = b.simulator if b.simulator is not None and b.simulator.is_running else None
+    wind = b.simulator.wind_model if b.simulator is not None and b.simulator.is_running else None
     layout = b.active_farm_layout()
     if "turbineCount" not in given:
         # 設定頁只改風況時不帶機組數。以前沒帶就當成 14 台：13 台的風場改個風速，整座風場重建成 14 台
-        count = len(b.turbine_ids) if simulator is not None else b.farm_turbine_count()
+        count = len(b.turbine_ids) if wind is not None else b.farm_turbine_count()
         config = config.model_copy(update={"turbineCount": count})
     elif layout is not None and config.turbineCount != len(layout.positions):
         raise HTTPException(
@@ -235,23 +235,36 @@ async def set_simulation(config: SimulationConfigRequest):
             f"這座風場設了 {len(layout.positions)} 台機組的座標，機組數不能改成 {config.turbineCount}。"
             "要不同台數的風場，請另建一座。",
         )
+    wind_speed: Optional[float]   # 手動設定的風速；None＝自動風況
+    if "baseWindSpeed" in given:
+        wind_speed = config.baseWindSpeed
+    else:
+        wind_speed = wind.get_status()["override_wind_speed"] if wind is not None else None
 
     # Only restart if turbine count actually changed
-    restarted = simulator is None or config.turbineCount != len(b.turbine_ids)
-    if restarted:
-        b.switch_mode(DataSourceConfig(mode=DataSourceMode.SIMULATION), config)
-        simulator = b.simulator
-    elif simulator is not None and "turbulenceIntensity" in given:
-        simulator.wind_model.turbulence_intensity = config.turbulenceIntensity
-    wind_speed = config.baseWindSpeed if "baseWindSpeed" in given else None
-    if simulator is not None and wind_speed is not None:
-        # WMOM-20260718-01 fix：base wind speed 之前在此被丟掉（只套 turbulence），導致 Settings 改風速對跑著的
-        # sim 完全無反應。改用 wind override，讓「改風速 → farm 基準風速改變 → 發電對應」成立（各機組仍由
-        # turbulence / wake 在此基準上變化）。返回自動日變風況請用 Wind Control 的 `auto` profile
-        # （/api/config/wind/clear）。只在這次給了風速時套：以前只改湍流就把自動風況換成固定的 10 m/s，重建風場時
-        # 反而沒套、畫面說改成 12 m/s 實際照自動的風跑（WMOM-20261223-02）
-        simulator.wind_model.set_override(wind_speed=wind_speed)
-    return {"status": "ok", "turbineCount": config.turbineCount, "baseWindSpeed": wind_speed, "restarted": restarted}
+    if wind is not None and config.turbineCount == len(b.turbine_ids):
+        if "baseWindSpeed" in given:
+            # WMOM-20260718-01 fix：base wind speed 之前在此被丟掉（只套 turbulence），導致 Settings 改風速對
+            # 跑著的 sim 完全無反應。改用 wind override，讓「改風速 → farm 基準風速改變 → 發電對應」成立（各機組仍由
+            # turbulence / wake 在此基準上變化）。返回自動日變風況請用 Wind Control 的 `auto` profile
+            # （/api/config/wind/clear）。沒給風速就不碰：以前只改湍流也把自動風況換成固定的 10 m/s
+            wind.set_override(wind_speed=wind_speed)
+        if "turbulenceIntensity" in given:
+            wind.turbulence_intensity = config.turbulenceIntensity
+        return {"status": "ok", "turbineCount": config.turbineCount, "baseWindSpeed": wind_speed,
+                "restarted": False}
+
+    # Turbine count changed — full restart required。沒給的照現在的；重建出來的風場本來是自動風況、預設的湍流
+    if wind is not None:
+        now = {"turbulenceIntensity": wind.turbulence_intensity, "timeStep": b.live_time_step}
+        config = config.model_copy(update={key: value for key, value in now.items() if key not in given})
+    if wind_speed is not None:
+        config = config.model_copy(update={"baseWindSpeed": wind_speed})
+    b.switch_mode(DataSourceConfig(mode=DataSourceMode.SIMULATION), config)
+    if wind_speed is not None and b.simulator is not None:
+        # 以前這裡沒有再套一次：回應說改成 12 m/s，風場實際照自動的風跑
+        b.simulator.wind_model.set_override(wind_speed=wind_speed)
+    return {"status": "ok", "turbineCount": config.turbineCount, "baseWindSpeed": wind_speed, "restarted": True}
 
 
 @router.get(
@@ -376,7 +389,7 @@ async def import_wind_series(req: WindSeriesImportRequest):
     hub = req.hubHeightM
     if hub is None and req.heightM is not None and sim is not None and sim.turbines:
         # 各機組輪轂高度不同時取第一台（同一座風場通常是同一型）
-        hub = float(next(iter(sim.turbines.values())).spec.hub_height)
+        hub = float(sim.turbine_spec.hub_height)
     if req.heightM is not None and hub is None:
         raise HTTPException(422, "給了量測高度，但不知道輪轂高度：請給 hubHeightM，或先啟動即時模擬")
     try:

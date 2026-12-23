@@ -300,12 +300,9 @@ class WindFarmSimulator:
             # 又 start() 新 thread 造成舊 thread 洩漏。批次端點本就可能跑數分鐘，這裡多等可接受。
             if self._thread is not None:
                 self._thread.join()
-            pending_spec = self._pending_spec
-            if pending_spec is not None:
-                # 停之前剛要求、還沒輪到下一步的換機型：現在就套（迴圈已經停了）。留給批次的第一步套的話，批次後
-                # 還原的是套用之前留的狀態，即時風場會回到舊的機型（WMOM-20261223-02）
-                self._pending_spec = None
-                self._apply_turbine_spec_now(*pending_spec)
+            # 停之前剛要求、還沒輪到下一步的換機型：現在就套（迴圈已經停了）。留給批次的第一步套的話，批次後
+            # 還原的是套用之前留的狀態，即時風場會回到舊的機型（WMOM-20261223-02）
+            self._apply_waiting_spec()
         return was_running
 
     def restore_live_loop(self, was_running: bool, time_step: float = 1.0) -> None:
@@ -344,8 +341,8 @@ class WindFarmSimulator:
         要看「現在是什麼機型」（記進 session、再改其中一個欄位）用它，不要讀某一台機組的 ``spec``：換機型之後到
         下一步之前，機組上還是舊的那一組（WMOM-20261223-02）。
         """
-        pending_spec = self._pending_spec
-        return pending_spec[0] if pending_spec is not None else next(iter(self.turbines.values())).spec
+        waiting = self._pending_spec
+        return waiting[0] if waiting is not None else next(iter(self.turbines.values())).spec
 
     def apply_turbine_spec(self, spec: "TurbineSpec", rebuild: bool = False) -> None:
         """整座風場套用一組機型參數：每台機組的規格、風場電網的額定電壓與頻率（WMOM-20261202-01）、尾流的轉子直徑
@@ -369,6 +366,18 @@ class WindFarmSimulator:
             return
         self._apply_turbine_spec_now(spec, rebuild)
 
+    def _apply_waiting_spec(self) -> None:
+        """套上等著的換機型（見 ``apply_turbine_spec``）；沒有就不做事。
+
+        先套、再清掉：中間有人讀 ``turbine_spec`` 時要讀到新的機型。套的時候又來了新的要求就留著，下一步再套。
+        """
+        waiting = self._pending_spec
+        if waiting is None:
+            return
+        self._apply_turbine_spec_now(*waiting)
+        if self._pending_spec is waiting:
+            self._pending_spec = None
+
     def _apply_turbine_spec_now(self, spec: "TurbineSpec", rebuild: bool) -> None:
         for model in self.turbines.values():
             if rebuild or model.spec != spec:
@@ -378,11 +387,7 @@ class WindFarmSimulator:
 
     def _run_one_step(self, sim_time: datetime, time_step: float):
         """Execute one physics timestep for all turbines. Returns readings list."""
-        pending_spec = self._pending_spec
-        if pending_spec is not None:
-            # 即時模擬在跑時要求的換規格：在一步的開頭、同一個執行緒上套（見 apply_turbine_spec）
-            self._pending_spec = None
-            self._apply_turbine_spec_now(*pending_spec)
+        self._apply_waiting_spec()   # 即時模擬在跑時要求的換規格：在一步的開頭、同一個執行緒上套
         if not self._bulk_running:
             # 即時模擬的風場事件（批次的風場事件由 generate_bulk 依排程套用）：要在讀風向與電網之前
             self._apply_live_farm_events(sim_time, time_step)

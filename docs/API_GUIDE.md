@@ -376,6 +376,24 @@ while True:
 
 ### Simulation Control
 
+#### POST `/api/config/simulation`
+
+Change the running live simulation. Send only what you want to change (WMOM-20261223-02):
+
+```python
+requests.post("http://localhost:8100/api/config/simulation", json={"baseWindSpeed": 8.5})
+# turbineCount, baseWindSpeed (m/s), turbulenceIntensity, timeStep (seconds per simulation step)
+```
+
+- A field left out keeps its current value. (Until 2026-12-23 it fell back to a default: changing only the wind
+  speed rebuilt a 13-turbine farm with 14 turbines, changing only the turbulence fixed the wind at 10 m/s.)
+- `baseWindSpeed` sets a manual wind speed. The answer's `baseWindSpeed` is the one in force, `null` = automatic wind.
+- Another `turbineCount` starts the farm anew (`"restarted": true`) with the wind speed, turbulence and time step in
+  force; a manual wind direction or temperature, a profile and a measured series are dropped. The count is for this
+  run only: the farm's own count (`GET /api/farms`) applies again at its next start. A farm with coordinates answers
+  another count with 409. `timeStep` takes effect only when the farm starts anew.
+- If the farm is not running yet, this starts it: its own count, automatic wind and a turbulence of 0.1 unless given.
+
 #### POST `/api/config/wind`
 
 Set wind profile.
@@ -439,8 +457,7 @@ for the Z72, 690 V for the other presets. `GET /api/config/grid` reports them as
 
 > **Input checks (WMOM-20261210-06).** The settings endpoints check their input, and nothing changes when a check
 > fails (the live simulation keeps running, no batch starts, wind / grid / time scale / turbine spec stay as they were).
-> - Pydantic bodies → 422: `POST /api/config/simulation` (`turbineCount` 1–100 — left out, the farm keeps the
->   count it has; a farm with coordinates answers another count with 409 — `baseWindSpeed` 0–50 m/s,
+> - Pydantic bodies → 422: `POST /api/config/simulation` (`turbineCount` 1–100, `baseWindSpeed` 0–50 m/s,
 >   `turbulenceIntensity` 0–0.5, `timeStep` (0, 60]); `POST /api/config/wind` (`windSpeed` 0–50, `windDirection`
 >   0–360, `ambientTemp` −50–60, `turbulence` 0–0.5, `profile` one of the names above); `POST /api/config/grid`
 >   (`profile` one of the names above; a manual `frequencyHz` within ±20 % of the nominal frequency and `voltageV`
@@ -507,22 +524,34 @@ requests.post(f"{base}/api/farms", headers=headers, json={
 # Or WGS84 latitude / longitude. With "turbine_id" in every entry the order does not matter.
 requests.patch(f"{base}/api/farms/demo-row", headers=headers, json={
     "layout": {"positions": [
-        {"turbine_id": "WT001", "lat": 24.1000, "lon": 120.4000},
-        {"turbine_id": "WT002", "lat": 24.1036, "lon": 120.4000},
-        {"turbine_id": "WT003", "lat": 24.1072, "lon": 120.4000},
+        {"turbine_id": "WT001", "lat": 20.0000, "lon": 125.0000},
+        {"turbine_id": "WT002", "lat": 20.0036, "lon": 125.0000},
+        {"turbine_id": "WT003", "lat": 20.0072, "lon": 125.0000},
     ]},
 })
 requests.patch(f"{base}/api/farms/demo-row", headers=headers, json={"layout": {}})   # back to the built-in one
+
+# Start the farm; the first time, with 7 days of history that follow its coordinates
+requests.post(f"{base}/api/farms/demo-row/activate", headers=headers, json={"backfill_days": 7})
 ```
 
+- Metres are metres on the ground: TWD97 and UTM coordinates will do, Web Mercator (EPSG:3857) will not (at 24° N it
+  makes every distance 9.5 % too long).
 - 400, and nothing is stored: an unknown field, metres and degrees in one list, a value that is not a number, more
   than 100 turbines, a farm more than 50 km across, a number of entries other than the farm's turbine count, or two
   turbines closer than one rotor diameter. (Until 2026-12-23 `layout` took anything and nobody read it. A farm that
   still holds such a value starts with the built-in arrangement, and the server log says why.)
 - A change takes effect the next time the farm's simulation starts (activate the farm again, select the live
-  simulation again, or restart the server), like the time zone and the turbine type. The running farm stays as it is.
+  simulation again, or restart the server), like the time zone and the turbine type. The running farm stays as it is,
+  and data it already has is not computed again.
+- `backfill_days` of `activate` (0 up to the days raw readings are kept) fills in history first, like
+  `POST /api/operations/backfill`, whose status the answer has under `backfill`. A farm runs as soon as it is
+  activated, and history cannot be put in front of data it already has: a new farm needs it with its first activation.
 - The turbine count of a farm with coordinates is fixed: `POST /api/config/simulation` with another `turbineCount`
   → 409. `POST /api/config/turbine-spec` with a rotor that does not fit between two turbines → 400.
+- `POST /api/farms`, `PATCH /api/farms/{farm_id}` and `activate` refuse fields they do not know (400); they used to
+  drop them without a word. `PATCH` takes a whole farm as `GET /api/farms/{farm_id}` returns it, with your changes;
+  `farm_id` and `turbine_count` cannot change (400).
 - Sessions record what they ran with: `rotor_diameter_m`, and `config.positions_m` as `[[east, north], ...]` in
   metres (`null` = built-in arrangement).
 - Every logged-in user can read the coordinates (`GET /api/farms`). They are not in `/api/ext/v1`, scenario packs
