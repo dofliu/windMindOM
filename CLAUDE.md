@@ -32,6 +32,7 @@
 | [`docs/architecture/windMindOM-architecture.md`](docs/architecture/windMindOM-architecture.md) | **一張圖看全貌** + 8 張細節圖（EPIC-DS 資料流與盲測邊界 / monitoring 內部 / 模組分層 / 工單狀態機 / 簽核 / repo 關係 / 儲存結構 / 時程與現況）；2026-10-22 更新 | **第一次接觸 / 對外 demo / partner 對接** |
 | [`docs/architecture/research-framework.md`](docs/architecture/research-framework.md) | **仿真運維風場研究架構圖**（2026-11-26 定稿）：仿真風場、對外 API、運維閉環、出發前準備卡、自動評分的關係與建置順序 | **了解現行主線 EPIC-SF 時先看** |
 | [`docs/architecture/turbine-type-profile.md`](docs/architecture/turbine-type-profile.md) | **機型設定檔的設計**（2026-12-02，DEC-20261202-02）：換機型時要換什麼、Z72 專屬的東西在哪裡、分階段的做法、新機型要準備的材料 | **要支援 Z72 以外的機型、或動到機型專屬的資料時** |
+| [`docs/architecture/3d-interface-evaluation.md`](docs/architecture/3d-interface-evaluation.md) | **3D 風場介面的整合評估**（2026-12-23，DEC-20261223-01 **提議中**）：3D 頁和 windMindOM 怎麼合成一個入口、開發 / 運維 / 研究三種模式、哪些研究結果還不能用、分階段 | **要做 3D 介面，或要用尾流 / 控制 / 策略 / 成本的結果做研究時** |
 | [`docs/deploy/long_term_deployment.md`](docs/deploy/long_term_deployment.md) | **在另一台電腦長期運轉的部署流程**（2026-12-07，DEC-20261207-01）：Windows＋NSSM / Docker Compose / Linux systemd、第一次設定、驗收、備份與還原、升級；範本在 `deploys/` | **要部署、動到啟動設定 / 資料位置 / 前端的後端位址時** |
 | [`docs/test-reports/2026-12-10-full-functional-test/README.md`](docs/test-reports/2026-12-10-full-functional-test/README.md) | **最近一次完整功能測試**（2026-12-10，WMOM-20261210-01）：自動化測試、API 170 個案例、操作介面的流程步驟（34 步）與示範影片、即時介面、長時間運轉、備份還原的結果與 14 個發現；測試程式在 `harness/` | **想知道哪些功能驗證過、有哪些已知問題、要錄示範影片或再跑一次長跑時** |
 | [`docs/product/PRODUCT_VISION.md`](docs/product/PRODUCT_VISION.md) | 產品願景、ICP（運維廠商）、5 大功能、商業模式、競品 | 對齊產品方向時 |
