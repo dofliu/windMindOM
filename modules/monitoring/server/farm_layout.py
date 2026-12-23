@@ -4,7 +4,7 @@
 尾流模型用的公尺座標::
 
     {"positions": [{"x_m": 0, "y_m": 0}, {"x_m": 0, "y_m": 600}]}             # 公尺：x 向東、y 向北，原點任意
-    {"positions": [{"lat": 24.10, "lon": 120.40}, {"lat": 24.11, "lon": 120.40}]}   # WGS84 經緯度
+    {"positions": [{"lat": 20.00, "lon": 125.00}, {"lat": 20.01, "lon": 125.00}]}   # WGS84 經緯度
 
 每一台一筆、整份用同一種座標；依 WT001、WT002…的順序，或每一筆都帶 ``turbine_id``（順序不拘）。``{}``＝沒有座標，
 尾流用內建排列（``wind_field.builtin_farm_layout``）。
@@ -177,7 +177,7 @@ def _checked_row(item: object, index: int, keys: Tuple[str, str]) -> Row:
     """檢查一筆座標。"""
     where = f"layout.positions 第 {index} 筆"
     if not isinstance(item, Mapping):
-        raise InputError(f"{where}必須是物件，例如 {{\"x_m\": 0, \"y_m\": 600}} 或 {{\"lat\": 24.1, \"lon\": 120.4}}"
+        raise InputError(f"{where}必須是物件，例如 {{\"x_m\": 0, \"y_m\": 600}} 或 {{\"lat\": 20.0, \"lon\": 125.0}}"
                          f"（收到 {shown(item)}）")
     given = set(item) - {"turbine_id"}
     if given != set(keys):

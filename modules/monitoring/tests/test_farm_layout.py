@@ -127,7 +127,7 @@ def _arc(lat: float) -> Tuple[float, float]:
             math.radians(1.0) * a * (1.0 - e2) / w ** 3)
 
 
-@pytest.mark.parametrize("lat, lon", [(24.0, 120.0), (-41.0, 174.0), (57.0, -3.0), (0.0, 0.0), (10.0, 180.0)])
+@pytest.mark.parametrize("lat, lon", [(20.0, 125.0), (-41.0, 174.0), (57.0, -3.0), (0.0, 0.0), (10.0, 180.0)])
 def test_degrees_become_east_and_north_metres(lat: float, lon: float) -> None:
     """東是 +x、北是 +y，距離和用曲率半徑算的差不到萬分之五；跨過 180° 經線也一樣。"""
     east, north = _arc(lat)
@@ -154,8 +154,8 @@ def test_degrees_become_east_and_north_metres(lat: float, lon: float) -> None:
     ({"positions": [[0, 0]]}, "第 1 筆必須是物件"),
     ({"positions": [{"x_m": 0}]}, "第 1 筆要有 x_m 和 y_m"),
     ({"positions": [{}]}, "第 1 筆要有 x_m 和 y_m"),
-    ({"positions": [{"lat": 24.0}]}, "第 1 筆要有 lat 和 lon"),
-    ({"positions": [{"lat": 24.0, "lon": 120.0}, {"x_m": 0, "y_m": 0}]}, "第 2 筆要有 lat 和 lon"),
+    ({"positions": [{"lat": 20.0}]}, "第 1 筆要有 lat 和 lon"),
+    ({"positions": [{"lat": 20.0, "lon": 125.0}, {"x_m": 0, "y_m": 0}]}, "第 2 筆要有 lat 和 lon"),
     ({"positions": [{"x_m": 0, "y_m": 0, "name": "A1"}]}, "第 1 筆要有 x_m 和 y_m，另外只能有 turbine_id"),
     ({"positions": [{"x_m": "0", "y_m": 0}]}, "x_m 必須是數字"),
     ({"positions": [{"x_m": True, "y_m": 0}]}, "x_m 必須是數字"),
@@ -163,16 +163,16 @@ def test_degrees_become_east_and_north_metres(lat: float, lon: float) -> None:
     ({"positions": [{"x_m": float("nan"), "y_m": 0}]}, "x_m 必須是數字"),
     ({"positions": [{"x_m": 10 ** 400, "y_m": 0}]}, "x_m 必須是數字"),
     ({"positions": [{"x_m": 1e9, "y_m": 0}]}, "x_m 必須在"),
-    ({"positions": [{"lat": 120.0, "lon": 24.0}]}, "lat 必須在"),
-    ({"positions": [{"lat": 24.0, "lon": 181.0}]}, "lon 必須在"),
+    ({"positions": [{"lat": 125.0, "lon": 20.0}]}, "lat 必須在"),
+    ({"positions": [{"lat": 20.0, "lon": 181.0}]}, "lon 必須在"),
     ({"positions": [{"lat": 90.0000001, "lon": 0.0}]}, "在 −90 到 90 之間（收到 90.0000001）"),   # 看得出超過
     ({"positions": [{"turbine_id": "WT001", "x_m": 0, "y_m": 0}, {"x_m": 500, "y_m": 0}]}, "WT001 到 WT002 各一筆"),
     ({"positions": [{"turbine_id": "WT001", "x_m": 0, "y_m": 0},
                     {"turbine_id": "WT001", "x_m": 500, "y_m": 0}]}, "WT001 到 WT002 各一筆"),
     ({"positions": [{"turbine_id": 1, "x_m": 0, "y_m": 0}]}, "WT001 到 WT001 各一筆"),
     ({"positions": [{"x_m": 0, "y_m": 0}, {"x_m": 0, "y_m": MAX_FARM_EXTENT_M + 1}]}, "WT001 和 WT002 相距 50.001 km"),
-    ({"positions": [{"lat": 24.0, "lon": 120.0}, {"lat": 24.0, "lon": 12.0}]}, "一座風場最多 50 km"),
-    ({"positions": [{"lat": 24.0, "lon": 120.0}, {"lat": -24.0, "lon": -60.0}]}, "一座風場最多 50 km"),   # 地球另一面
+    ({"positions": [{"lat": 20.0, "lon": 125.0}, {"lat": 20.0, "lon": 12.0}]}, "一座風場最多 50 km"),
+    ({"positions": [{"lat": 20.0, "lon": 125.0}, {"lat": -20.0, "lon": -55.0}]}, "一座風場最多 50 km"),   # 地球另一面
 ])
 def test_bad_layouts_are_refused_with_a_reason(raw: object, message: str) -> None:
     with pytest.raises(InputError, match=message):
@@ -222,8 +222,8 @@ def test_the_downwind_turbine_is_the_one_in_the_wake(second: Tuple[float, float]
                                                      in_wake: int) -> None:
     """從經緯度一路到尾流的方位：北就是北、東就是東。"""
     d_lat, d_lon = second[0] * 0.1, second[1] * 0.1   # 約 500 m
-    layout = parse_layout({"positions": [{"lat": 24.0, "lon": 120.0},
-                                         {"lat": 24.0 + d_lat, "lon": 120.0 + d_lon}]})
+    layout = parse_layout({"positions": [{"lat": 20.0, "lon": 125.0},
+                                         {"lat": 20.0 + d_lat, "lon": 125.0 + d_lon}]})
     assert layout is not None
     deficits = _mean_deficits(WindFarmSimulator(turbine_count=2, positions=layout.positions), wind_from)
     assert deficits[in_wake] > 0.1 and deficits[1 - in_wake] == 0.0
@@ -539,7 +539,7 @@ def test_unusable_coordinates_never_stop_the_farm(broker: DataBroker, tmp_path: 
 
 
 def test_the_first_start_uses_the_farms_own_turbine_count(registry: FarmRegistry) -> None:
-    """``/api/config/datasource`` 起即時模擬時不帶機組數：以前固定 14 台，三台的風場會變 14 台、座標也用不上。"""
+    """``/api/config/datasource`` 起即時模擬時不帶機組數：伺服器剛啟動時以前是 14 台，三台的風場會變 14 台、座標也用不上。"""
     registry.create_farm("site", "Site", turbine_count=3, layout=_layout(ROW))
     registry.set_active_farm("site")
     for viewed_first in (False, True):
@@ -655,7 +655,7 @@ def client(broker: DataBroker, registry: FarmRegistry, monkeypatch: pytest.Monke
     return _app_on(broker, registry, monkeypatch)
 
 
-DEGREES = {"positions": [{"lat": 24.0, "lon": 120.0}, {"lat": 24.0, "lon": 120.01}]}
+DEGREES = {"positions": [{"lat": 20.0, "lon": 125.0}, {"lat": 20.0, "lon": 125.01}]}
 
 
 def test_a_farm_can_be_created_with_coordinates(client: TestClient, registry: FarmRegistry) -> None:
@@ -664,7 +664,7 @@ def test_a_farm_can_be_created_with_coordinates(client: TestClient, registry: Fa
     assert created.status_code == 200, created.text
     farm = created.json()["farm"]
     assert farm["turbine_count"] == 2, "沒給機組數＝座標的筆數"
-    assert farm["layout"]["positions"][1] == {"turbine_id": "WT002", "lat": 24.0, "lon": 120.01}
+    assert farm["layout"]["positions"][1] == {"turbine_id": "WT002", "lat": 20.0, "lon": 125.01}
     assert client.get("/api/farms/two").json()["layout"] == farm["layout"] == registry.get_farm("two").layout
     assert client.post("/api/farms", json={**body, "farm_id": "same", "turbine_count": 2}).status_code == 200
 

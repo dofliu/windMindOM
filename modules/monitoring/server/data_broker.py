@@ -370,7 +370,8 @@ class DataBroker:
         self._active_farm_id = farm_id
         db_path = str(self.farm_registry.get_farm_db_path(farm_id))
         self.storage = Storage(db_path=db_path)
-        # 沒有另外指定機組數的啟動（/api/config/datasource）照這座風場的台數：以前一律 14 台（WMOM-20261223-02）
+        # 沒有另外指定機組數的啟動（/api/config/datasource）照這座風場的台數：以前用上一次啟動的台數，伺服器剛啟動
+        # 時是 14 台（WMOM-20261223-02）
         self._sim_config = SimulationConfig(turbineCount=self.farm_turbine_count())
 
     def switch_farm(self, farm_id: str, backfill_days: float = 0.0) -> bool:
