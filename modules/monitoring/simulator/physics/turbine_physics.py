@@ -602,7 +602,8 @@ class TurbinePhysicsModel:
         # 起動或發電被風太小打斷、還在 PRE-PRODUCTION / START PRODUCTION 等風（WMOM-20261207-03）：狀態碼照手冊是
         # 4 / 5，但不發電、也不是真的在起動——風場總覽把它算待機（engine._scada_to_output）。被打斷時設、併網或
         # 離開 4 / 5 時清（_enter_state）；不看每一步的瞬間風速，風在切入附近時才不會一下待機一下運轉。風夠了、
-        # 轉子還轉不到併網轉速（3.0–3.3 m/s）也一樣算等風——手冊 p.62：轉不到就留在起動位置等風
+        # 轉子還轉不到併網轉速（3.0–3.3 m/s）也一樣算等風——手冊 p.62：轉不到就留在起動位置等風。PRE-PRODUCTION 要
+        # 對風、但風還不夠開始轉時也設，開始對風時清（WMOM-20261220-01）
         self.waiting_for_wind = False
         self._reset_wind_averages()
         self._restart_wait_timer = 0.0
@@ -757,9 +758,13 @@ class TurbinePhysicsModel:
         elif grid_trip is not None and self.tur_state in (4, 5, 6, 8):
             self._request_stop("normal", "grid_protection", relay=grid_trip)
 
+        # PRE-PRODUCTION 對風中（機艙還沒對準）葉片還在順槳附近（76°）、機艙不對風，轉子不轉起來——和 STANDBY 一樣；
+        # 對準了才照起動的路加速（WMOM-20261220-01）。轉速模型不看葉片角度，以前 4 只停 3 秒看不出來，現在對風要
+        # 幾分鐘，不擋的話轉子在 4 就空轉到運轉轉速。偏差在死區內的起動和以前逐位元相同
+        rotor_starting = is_starting and not (self.tur_state == 4 and not self.yaw.angle_ok)
         aero_rotor_speed = self.rotor_model.step(
             self.rotor_speed, effective_wind_speed, s.cut_in_speed,
-            is_producing, is_starting, dt
+            is_producing, rotor_starting, dt
         )
         aero_rotor_speed += fault_physics["rotor_speed_bias"] * dt
 
@@ -977,7 +982,9 @@ class TurbinePhysicsModel:
         else:
             cnv_dc_vtg = 0.0
 
-        yaw_out = self.yaw.step(wind_direction, is_producing, dt)
+        # 自動偏航從 PRE-PRODUCTION 起就開（手冊 §6.8.1.1「yaw control is switched to AUTO YAW」）：起動中、
+        # 等風中（4 / 5）也對風，風速條件不夠時不開始轉（WMOM-20261220-01；以前只在發電時偏航）
+        yaw_out = self.yaw.step(wind_direction, self.tur_state in (4, 5, 6), dt, wind_ok=self._yaw_wind_ok)
         # The yaw controller follows wind vane 1. A drifting vane 1 (yaw_sensor_drift)
         # therefore turns the nacelle until vane 1 reads ~0: the rotor is physically
         # misaligned by −drift, vane 1 still shows only the controller residual, and
@@ -1409,6 +1416,24 @@ class TurbinePhysicsModel:
         self._wind_avg_10min = _RollingMean(self.spec.cut_out_avg_window_s)
         self._wind_avg_gust = _RollingMean(self.spec.cut_out_gust_window_s)
         self._storm_stop = False
+        # 自動偏航的起動條件用的 5 秒 / 60 秒平均風速（手冊 p.46，WMOM-20261220-01）
+        self._wind_avg_5s = _RollingMean(5.0)
+        self._wind_avg_60s = _RollingMean(60.0)
+        self._yaw_wind_ok = False
+
+    def _update_yaw_wind(self, wind_speed: float, dt: float) -> None:
+        """更新自動偏航的風速條件：5 秒平均 ≥ 3.5 m/s 且 60 秒平均 ≥ 3.0 m/s（手冊 p.46、Appendix D）。
+
+        和切出判定一樣用本步的有效風速；平均還沒累積滿一個窗長時用已有的部分。
+
+        Args:
+            wind_speed: 本步有效風速（m/s）。
+            dt: 時間步長（秒）。
+        """
+        avg_5s = self._wind_avg_5s.add(wind_speed, dt)
+        avg_60s = self._wind_avg_60s.add(wind_speed, dt)
+        self._yaw_wind_ok = (avg_5s >= YawModel.AUTO_YAW_MIN_WIND_5S
+                             and avg_60s >= YawModel.AUTO_YAW_MIN_WIND_60S)
 
     def _update_storm_stop(self, wind_speed: float, dt: float) -> None:
         """更新暴風停機旗標（手冊事件 201）：10 分鐘平均 > 切出風速或 3 秒平均 > 陣風上限時成立，
@@ -1436,6 +1461,7 @@ class TurbinePhysicsModel:
         s = self.spec
         st = self.tur_state
         self._update_storm_stop(wind_speed, dt)
+        self._update_yaw_wind(wind_speed, dt)
         # 上限不再看瞬間風速：暴風停機（平均風速）期間不可啟動 / 重啟（WMOM-20261021-10）
         wind_ok = s.cut_in_speed <= wind_speed and not self._storm_stop
         strong_wind = wind_speed >= s.cut_in_speed + 0.6
@@ -1521,12 +1547,20 @@ class TurbinePhysicsModel:
                 self._enter_state(2)
         elif st == 4:
             # Z72 Pre-Production: converter to standby, yaw to auto。進 START PRODUCTION 要「Wind speed OK」
-            # （手冊 §6.8.1.1）；風太小時在這裡等、計時重來，不停機（WMOM-20261207-03）
+            # （手冊 §6.8.1.1）；風太小時在這裡等、計時重來，不停機（WMOM-20261207-03）。也要「Yaw angle OK」：
+            # 「When the rotor is aligned upwind, the Start Production state is entered」（p.61）——偏差超出死區時
+            # 先對風、對準了才進（WMOM-20261220-01）
             if not wind_ok:
                 self._state_timer = 0.0
                 self.waiting_for_wind = True
-            elif self._state_timer >= 3.0:
+            elif self._state_timer >= 3.0 and self.yaw.angle_ok:
                 self._enter_state(5)
+            elif self.yaw.is_yawing:
+                # 開始對風了＝起動在走，不再算等風（開始轉之後轉到對準為止，不會一下等風一下起動）
+                self.waiting_for_wind = False
+            elif not self.yaw.angle_ok and not self._yaw_wind_ok and not self.yaw.is_unwinding:
+                # 要對風、但風還不夠開始轉（手冊 p.46）：也是等風，風場總覽算待機。解纜不看風速、機艙在轉，不算
+                self.waiting_for_wind = True
         elif st == 5:
             # Z72 Start Production: blades to startup (30°), then to work when rotor > 3.5 rpm。風太小、轉不到
             # 3.5 rpm 時「葉片留在起動位置，等風大到可以起動」（手冊 p.61–62）：不停機，計時重來、葉片回到起動位置

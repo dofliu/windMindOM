@@ -43,6 +43,9 @@ STATE_NORMAL_STOP = 9
 def _spin_up_to_production(seed: int = 1, V: float = 10.0, settle_steps: int = 200):
     """Helper：將 turbine 帶到穩定 production 狀態。"""
     m = TurbinePhysicsModel(seed=seed)
+    # 機艙先對準風：風向和預設機艙方向（270°）差 90° 時起動前要先對風約 3 分鐘（WMOM-20261220-01），
+    # 這裡測的不是起動
+    m.yaw.yaw_angle = 180.0
     for _ in range(settle_steps):
         m.step(wind_speed=V, wind_direction=180.0, ambient_temp=15.0, dt=1.0)
     assert m.tur_state == STATE_PRODUCTION, (
@@ -364,12 +367,12 @@ class TestYawRateLimit:
         target = 290.0  # 20° 偏移，超過 dead_band=15
         # 跑 activation_delay = 60 s 才會啟動 yawing
         for _ in range(70):
-            y.step(wind_direction=target, is_producing=True, dt=1.0)
+            y.step(wind_direction=target, auto_yaw=True, dt=1.0)
         # 開始 yawing 後 30 s
         max_step = 0.0
         prev = y.yaw_angle
         for _ in range(30):
-            out = y.step(wind_direction=target, is_producing=True, dt=1.0)
+            out = y.step(wind_direction=target, auto_yaw=True, dt=1.0)
             if out["is_yawing"] > 0:
                 step = abs((y.yaw_angle - prev + 540) % 360 - 180)
                 max_step = max(max_step, step)
@@ -385,7 +388,7 @@ class TestYawRateLimit:
         y.yaw_angle = 270.0
         # error = 5° < dead_band = 15°
         for _ in range(120):
-            out = y.step(wind_direction=275.0, is_producing=True, dt=1.0)
+            out = y.step(wind_direction=275.0, auto_yaw=True, dt=1.0)
         assert out["is_yawing"] == 0.0
         # yaw 角應紋風不動
         assert abs(y.yaw_angle - 270.0) < 0.1

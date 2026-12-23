@@ -145,6 +145,8 @@ class TestEnergyConservation:
     def test_electrical_output_never_exceeds_aero(self):
         """全模擬：P_elec（converter 出口）絕不超過 P_aero（aero disk）。"""
         m = TurbinePhysicsModel(seed=7)
+        # 機艙先對準風：和預設機艙方向（270°）差 90° 時起動前要先對風約 3 分鐘（WMOM-20261220-01），量測窗會落在起動中
+        m.yaw.yaw_angle = 180.0
         # 跑長一點讓 controller 完全穩定
         for _ in range(180):
             m.step(wind_speed=10.0, wind_direction=180.0, ambient_temp=15.0, dt=1.0)
@@ -252,6 +254,8 @@ class TestAngularMomentum:
     def test_direct_drive_rotor_equals_generator(self):
         """Direct-drive (ratio=1) → rotor_speed ≈ gen_speed。"""
         m = TurbinePhysicsModel(seed=11)
+        # 機艙先對準風：和預設機艙方向（270°）差 90° 時起動前要先對風約 3 分鐘（WMOM-20261220-01），量測窗會落在起動中
+        m.yaw.yaw_angle = 180.0
         for _ in range(180):
             m.step(wind_speed=10.0, wind_direction=180.0, ambient_temp=15.0, dt=1.0)
         # 取最後 30 秒平均，避免瞬間 transient

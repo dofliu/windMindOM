@@ -199,6 +199,9 @@ def test_repeated_protection_trips_block_with_a039_until_operator_reset(fault: s
     assert limit is not None
     trips_before_block = limit + 1        # 一小時內第 (上限 + 1) 次跳機時封鎖
     model = TurbinePhysicsModel(seed=7)
+    # 機艙先對準風：和預設機艙方向（270°）差 90° 時 PRE-PRODUCTION 要先對風（WMOM-20261220-01），超速故障的
+    # 轉子在那段時間就被帶到超速、批次子步時連硬體超速 320 一起跳——這裡測的是每小時重啟上限，不是起動對風
+    model.yaw.yaw_angle = 180.0
     model.active_faults = [{"scenario_id": fault, "severity": 1.0}]
     events: List[Tuple[str, int]] = []
     for _ in range(int(3600 / DT)):
