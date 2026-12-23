@@ -64,8 +64,13 @@ main 在 `e974c05` 的 CI（2026-12-21，[run 50711965230](https://github.com/do
 `code-reviewer`（repo 的審查代理）看了整份 diff：0 個必須改、0 個建議改、1 個可以改——§4 原本寫改壞的前兩種「就是改過的那幾行抓到的」，第二種其實沒改的幾行
 也抓得到，已改。它在自己的複本上重做了固定延後與改壞 `AuthGate` 的三種方式，結果相同；也沒有在同一個檔裡找到其他靠先後碰運氣的檢查。
 
-## 7. 下次怎麼接手
+## 7. 合併
 
-- 這一項做完了，沒有要接的。
-- 還開著的 [PR 287](https://github.com/dofliu/windMindOM/pull/287)（WMOM-20261220-01）本來就和 main 衝突，衝突的正是 `ISSUES.md` 與 `STATUS.yaml`；這次又改了
-  這兩個檔的統計數字，它解衝突時要重新數一次。
+- [PR 289](https://github.com/dofliu/windMindOM/pull/289) 第一次的 CI 全過（前端 1661、後端 3618 passed），但自動合併失敗：CI 跑的時候
+  [PR 287](https://github.com/dofliu/windMindOM/pull/287)（WMOM-20261220-01）先合進 main，兩邊都改了 `ISSUES.md` 與 `STATUS.yaml`。把 main 合進來解掉。
+- main 上這兩個檔在合併 PR 287 時兩邊都留了下來：`STATUS.yaml` 的 `last_updated`、`next_milestone`、`open`、`done` 各有兩份，`ISSUES.md` 的統計表有兩個 total
+  （222、229，實際是 230）。一起合成一份，兩邊的內容都留著；逐條重新數：open 11 / in_progress 2 / deferred 2 / done 216 = 231。
+
+## 8. 下次怎麼接手
+
+這一項做完了，沒有要接的。
