@@ -17,10 +17,12 @@
 | in_progress | 2 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 214 |
-| **total** | **229** |
+| done | 215 |
+| **total** | **230** |
 
-最後更新：2026-12-23（**WMOM-20261223-01 done**（評估，DEC-20261223-01 提議中、等劉老師決定）：3D 風場頁和 windMindOM 可以整合，建議在現有系統前面做 3D 入口、先不另外做一個新的系統介面，見 `docs/architecture/3d-interface-evaluation.md`；新開 -02 ～ -08（尾流座標、尾流對控制的反應、內建風況、離岸成本模型、非 Z72 機型的疲勞參考值、額定以下葉片角不影響發電量、即時狀態欄洩漏答案））
+最後更新：2026-12-23（**WMOM-20261223-09 done**：偶爾失敗的前端測試 `AuthGate.test.tsx`——畫面出現了、掛上的次數還沒加上去就檢查，改成等它；只改測試。open 11 / in_progress 2 / deferred 2 / done 215 = 230。詳見 `work-logs/2026-12/2026-12-23-authgate-flaky-test.md`）。
+
+前次最後更新：2026-12-23（**WMOM-20261223-01 done**（評估，DEC-20261223-01 提議中、等劉老師決定）：3D 風場頁和 windMindOM 可以整合，建議在現有系統前面做 3D 入口、先不另外做一個新的系統介面，見 `docs/architecture/3d-interface-evaluation.md`；新開 -02 ～ -08（尾流座標、尾流對控制的反應、內建風況、離岸成本模型、非 Z72 機型的疲勞參考值、額定以下葉片角不影響發電量、即時狀態欄洩漏答案））
 
 前次最後更新：2026-12-20（**WMOM-20261207-03 done**（DEC-20261220-01）：風小時不停機，照手冊的起停順序——STANDBY 在原地等風、不因風小退回 SHUTDOWN；PRE-PRODUCTION / START PRODUCTION 風小時在原地等（葉片在起動位置 30°）；發電中風小時回到 START PRODUCTION 等風（6 → 5），不跑正常停機（手冊 §6.8.1.1、p.61–62）。重現的每台每小時狀態轉換 61 / 74 / 19 / 6 → 4 / 7 / 4 / 3 次（平均 2.5 / 3.0 / 3.5 / 4.0 m/s），發電量沒有變少；範例資料包 03 事件 291 → 109 筆、標準答案不變。新開 **WMOM-20261220-01**（起動中自動偏航，low）。open 4 / in_progress 2 / deferred 2 / done 213 = 221。詳見 `work-logs/2026-12/2026-12-20-low-wind-states.md`）。
 
@@ -2895,6 +2897,24 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Owner**: -
 - **Source**: WMOM-20261223-01 的評估。`data_broker.py:97-103` 用故障引擎的 `tripped` 決定 `status`，`answer_access.hide_answers` 沒有處理這一欄，所以一般員工也看得到。實測：同樣是事件碼 242，感測器真的斷線顯示 FAULT，接點鬆動的干擾顯示 IDLE；暴風停機也是 IDLE。故障跳機後自動重啟、正在發電的機組仍然是 FAULT（主軸承磨耗、11 m/s：1,329–1,448 秒之間在發電，狀態一直是 FAULT）。
 - **Description**: `status` 與風場總覽的故障台數改由 PLC 看得到的鎖存跳機碼與運轉狀態決定，真故障和干擾看起來一樣。歷史存的是運轉狀態、對外 API 沒有這個欄位，都不受影響。即時訊息順便帶停機原因（現在只有 `GET /api/control/{id}/status` 逐台問得到，非主管只給 `scenario_pack.stop_reason` 認得的）。3D 風場的顏色與轉動要等這一項修好才上線。
+- **Depends on**: -
+
+---
+
+## 📌 2026-12-23 session 新增 issue（偶爾失敗的前端測試）
+
+### WMOM-20261223-09 — 前端測試 `AuthGate.test.tsx` 偶爾失敗：畫面出現了，掛上的次數還沒加上去
+
+- **Status**: done（2026-12-23。三個直接檢查「掛上幾次」的地方改成 `await waitFor(...)`，原因寫在 `Shell` 的說明；檢查 0 次的三行不變。只改測試，`AuthGate` / `useAuth` 沒有動。驗證：把 `useEffect` 固定延後，改之前每次都失敗、正好是第 131 與 212 行，改之後都過；同樣的負載下混著跑，改之前 3000 次失敗 45 次、改之後 0 次；整個測試檔同時 20 份跑 160 次沒有失敗；故意改壞 `AuthGate` 的三種方式照樣抓得到。前端 1661 個測試、`tsc`、build 都過）
+- **Milestone**: -（CI）
+- **Priority**: medium
+- **Estimate**: 1 小時
+- **Owner**: Claude
+- **Source**: main 在 `e974c05` 的 CI（2026-12-21）前端失敗：`登入之後才掛畫面；登出回登入頁、畫面卸載` 第 131 行 `expect(shellMounts).toBe(1)` 得到 0；之後前端沒有動過，`f4360e9` 的 CI 是過的。`claude/*` 的 PR 要 CI 全綠才會自動合併，碰到一次就擋住一個 PR。
+- **Description**: 測試裡代替 App 畫面的 `Shell` 在 `useEffect` 裡把次數加一。React 提交畫面之後先讓出、下一輪才跑 `useEffect`；`findByTestId` 看到畫面就回來，通常 `useEffect` 已經跑完，但沒有保證，機器忙的時候會反過來。功能沒有問題。把直接檢查次數的地方改成等它。
+- **Deliverable**:
+  - `frontend/components/__tests__/AuthGate.test.tsx`
+- **Reference**: `work-logs/2026-12/2026-12-23-authgate-flaky-test.md`
 - **Depends on**: -
 
 ---
