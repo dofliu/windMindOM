@@ -94,6 +94,8 @@ class TestRegion2CubicLaw:
         results = {}
         for V in (5.0, 10.0):
             mp = TurbinePhysicsModel(seed=43)
+            # 機艙先對準風：和預設機艙方向（270°）差 90° 時起動前要先對風約 3 分鐘（WMOM-20261220-01），量測窗會落在起動中
+            mp.yaw.yaw_angle = 180.0
             for _ in range(180):
                 mp.step(wind_speed=V, wind_direction=180.0,
                         ambient_temp=15.0, dt=1.0)

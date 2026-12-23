@@ -214,7 +214,7 @@ python grade_event_answers.py --events packs/ --event-answers my_event_answers.j
 
 `examples/rag_starter_kit/baseline_event_answers.py` 每題只查事件清單：用資料包的 `alarm_catalog.json` 找到這個碼在 Appendix C 的那一頁，回答就是那一條的原因與處置；第 2 層沿用 `baseline_assistant.py`（看警報文字的關鍵字猜元件）。
 
-在七個範例資料包上（62 題、26 個事件碼；手冊答案目前是草稿，確認後數字會變）：
+在七個範例資料包上（61 題、26 個事件碼；手冊答案目前是草稿，確認後數字會變。2026-12-21 起 05 少一次偏航逾時跳機，62 → 61 題）：
 
 | | 基準 |
 |---|---|
@@ -222,7 +222,7 @@ python grade_event_answers.py --events packs/ --event-answers my_event_answers.j
 | Appendix C 以外的要點 | 0 % |
 | 意思、處置、復位都有 | 約 3 % |
 | 找到的頁相關的比例 | 100 % |
-| 找到的頁全在 Appendix C | 62 題全部 |
+| 找到的頁全在 Appendix C | 61 題全部 |
 | 第 2 層 | 同 `baseline_assistant.py`：偵測率 73.9 %、元件 60.9 %（合約 §8 的基準） |
 
 它找到的頁都對，但每題平均九個要點只找到兩個：判定條件與設定值在 Appendix D，機組的反應、復位與重啟的程序、安全規定、功能描述在手冊的其他章節。**要超越的就是這個：答案要從整本手冊找。**

@@ -76,7 +76,7 @@ def test_yaw_model_seeded_determinism():
         model = YawModel(seed=seed)
         model.cable_windup = 3.0  # 預先製造大 cable twist，觸發 unwind 分支
         wind_dirs = [270.0, 270.0, 90.0, 90.0, 90.0, 90.0, 90.0, 90.0, 90.0, 90.0]
-        return [model.step(wind_direction=wd, is_producing=True, dt=1.0) for wd in wind_dirs]
+        return [model.step(wind_direction=wd, auto_yaw=True, dt=1.0) for wd in wind_dirs]
 
     out_a = _run(seed=42)
     out_b = _run(seed=42)

@@ -189,6 +189,9 @@ class TestHealthBaseline:
         Layer 5 用 paired-simulation（同 seed baseline vs faulty），不依賴此 lookup。
         """
         m = TurbinePhysicsModel(seed=21)
+        # 機艙先對準風：和預設機艙方向（270°）差 90° 時起動前要先對風約 3 分鐘（WMOM-20261220-01），
+        # 180 秒的暖機會還沒併網
+        m.yaw.yaw_angle = 180.0
         for _ in range(180):
             m.step(wind_speed=11.0, wind_direction=180.0,
                    ambient_temp=15.0, dt=1.0)

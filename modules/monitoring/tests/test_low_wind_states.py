@@ -114,6 +114,9 @@ def test_low_wind_in_pre_production_waits_there() -> None:
 def test_low_wind_in_start_production_keeps_blades_at_startup_position() -> None:
     """START PRODUCTION 時風變小：葉片留在起動位置（30°）等風（手冊 p.61–62），不停機。"""
     model = TurbinePhysicsModel(seed=3)
+    # 機艙先對準風：差 90° 時 PRE-PRODUCTION 會先對風約 3 分鐘（WMOM-20261220-01），這段期間轉子已經被風
+    # 帶著轉，一進 START PRODUCTION 就很快併網，等不到「起動到一半」
+    model.yaw.yaw_angle = 180.0
     _run_until(model, GOOD_WIND, START_PRODUCTION)
     for _ in range(10):                     # 起動到一半（葉片已經往工作位置走）
         _step(model, GOOD_WIND)

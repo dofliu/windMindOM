@@ -53,7 +53,7 @@
   "raw_rows": 8640,
   "stats_rows": 148,
   "partial_windows": 8,
-  "events": 150,
+  "events": 142,
   "events_dropped": 0
  },
  "files": {
@@ -66,17 +66,17 @@
    "bytes": 101937
   },
   "timeseries_raw.parquet": {
-   "sha256": "ed723e18b67070f5aeadb9d295ae426c0ff0a284fa359ad876ec11de444d8bee",
-   "bytes": 1074669
+   "sha256": "4e792844e031bd61f28132378bc2e43506db0bcd57df10c9d1e2cf6e5a0c9ac2",
+   "bytes": 1077350
   },
   "stats_10min.parquet": {
-   "sha256": "291155f87006eff3dcf9585d9edd09a8c86424c8a225ab070ead296d18799fec",
-   "bytes": 343455
+   "sha256": "84043f7c4b4b2340a26899ebcd3a845aeefa781a9e534a75c8fed6bb15403b08",
+   "bytes": 344057
   },
   "events.jsonl": {
-   "sha256": "5b98347acc64eff170dcd9dcd838511a6bfbe4d5032c5db1f8fcdff3f010003c",
-   "bytes": 47285
+   "sha256": "9aed79bd2cfd47868bb30775c90a75ed5ca6a6e20b76068f134ef23f505c3585",
+   "bytes": 44809
   }
  },
- "exported_at": "2026-12-06T15:26:12.613254Z"
+ "exported_at": "2026-12-21T03:35:27.354785Z"
 }
