@@ -4,6 +4,8 @@
 > 對應決策：[`decision_log.md`](decision_log.md) DEC-20260502-06
 > 相關文件：[`MVP_ARCHITECTURE.md`](MVP_ARCHITECTURE.md) / [`ROADMAP.md`](ROADMAP.md)
 
+> **2026-12-23 再加一個方向（[DEC-20261223-01](decision_log.md)）**：在 windMindOM 前面做 3D 入口，分開發 / 運維 / 研究三種模式，研究用的引擎接在同一個後端，不另外做一個新系統。評估與分階段見 [`3d-interface-evaluation.md`](../architecture/3d-interface-evaluation.md)。3D 入口本身還沒動工；第一步（尾流照風場的座標算，WMOM-20261223-02）做完了。
+>
 > **2026-11-25 重新定位（[DEC-20261125-01](decision_log.md)）**：windMindOM 現在的定位是**仿真運維風場**——一座像真實風場一樣持續運轉的模擬風場，資料循環保存，可設定故障與耗損，工單 / 定檢 / 可用率連動，成本計算沿用，並提供對外資料 API 給外部的 RAG 運維助理做測試驗證。出發前助理保留，作為工單上的準備卡。
 >
 > 本文的五個模組都留用；運維廠商的商業定位、ICP 與商業時程保留為歷史。現行主線 EPIC-SF 見 [`ROADMAP.md`](ROADMAP.md) 末「現行主線（2026-11-25 起）」。

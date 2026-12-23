@@ -239,6 +239,7 @@ _TAGS: List[ScadaTag] = [
              "WMET", "REAL32", "%", "Wake Velocity Deficit",
              "尾流風速赤字",
              0, 70),
+    # 側向位移的範圍是 Z72 的；參考點在 3 倍轉子直徑處，換成大機型時跟著直徑放大（WMOM-20261223-02）
     ScadaTag("WMET_WakeMndr", "WMET.Z72PLC__UI_Loc_WMET_Analogue_WakeMndr",
              "WMET", "REAL32", "m", "Wake Meander Lateral Offset @ 3D",
              "尾流蜿蜒側向位移(3D 參考)",

@@ -17,7 +17,9 @@ from server.models import (
     DataSourceConfig, SimulationConfig, FarmStatus,
 )
 from server.storage import Storage, reading_timestamp
-from server.farm_registry import FarmRegistry
+from server.farm_layout import FarmLayout, positions_record, stored_layout, usable_layout
+from server.farm_registry import FarmConfig, FarmRegistry
+from server.input_checks import InputError
 from server.live_archive import ArchiveIndexError, LiveArchive, day_start
 from server.live_history import LiveHistory
 from server.memory_release import release_free_memory
@@ -35,6 +37,7 @@ if TYPE_CHECKING:
     from server.opc_adapter import OPCDAAdapter
     from simulator.modbus_server import ModbusSimServer
     from simulator.physics.turbine_physics import TurbineSpec
+    from simulator.physics.wind_field import TurbinePosition
     from simulator.wind_series import MeasuredWindPlayback
 
 
@@ -360,16 +363,23 @@ class DataBroker:
         self._lifecycle_lock = threading.RLock()
 
     def _init_farm_storage(self):
-        """Point storage at the active farm's database."""
+        """Point storage at the active farm's database, and the simulation config at its turbine count."""
         farm_id = self._active_farm_id or self.farm_registry.get_active_farm_id()
         if not farm_id:
             farm_id = self.farm_registry.ensure_default_farm()
         self._active_farm_id = farm_id
         db_path = str(self.farm_registry.get_farm_db_path(farm_id))
         self.storage = Storage(db_path=db_path)
+        # 沒有另外指定機組數的啟動（/api/config/datasource）照這座風場的台數：以前用上一次啟動的台數，伺服器剛啟動
+        # 時是 14 台（WMOM-20261223-02）
+        self._sim_config = SimulationConfig(turbineCount=self.farm_turbine_count())
 
-    def switch_farm(self, farm_id: str) -> bool:
-        """Switch the active wind farm. Stops current simulator, swaps DB, restarts."""
+    def switch_farm(self, farm_id: str, backfill_days: float = 0.0) -> bool:
+        """Switch the active wind farm. Stops current simulator, swaps DB, restarts.
+
+        ``backfill_days``＞0：那座風場從頭開始時先補出這麼多天的歷史（見 ``start``）。啟用風場就會開始運轉，之後
+        才要補歷史已經補不了（Live 的歷史不往回），所以要在這裡一起給。
+        """
         farm = self.farm_registry.get_farm(farm_id)
         if not farm:
             return False
@@ -382,10 +392,9 @@ class DataBroker:
             self._active_farm_id = farm_id
             self._init_farm_storage()
 
-            self._sim_config = SimulationConfig(turbineCount=farm.turbine_count)
             # 規格在 Live 迴圈起跑前套上（機組＋風場電網的額定值，WMOM-20261202-01）：起跑後才套的話前面那幾步用的是
             # 預設規格；session 也才記得到實際的機型。start 沒給規格時會自己讀這座風場存的（_active_farm_spec）
-            self.start()
+            self.start(backfill_days=backfill_days)
 
         return True
 
@@ -393,13 +402,18 @@ class DataBroker:
     def active_farm_id(self) -> Optional[str]:
         return self._active_farm_id
 
+    def _current_farm(self) -> Optional[FarmConfig]:
+        """目前的風場；伺服器剛開機、還沒起任何來源時是登錄裡啟用中的那一座——第一次啟動用的就是它。"""
+        farm_id = self._active_farm_id or self.farm_registry.get_active_farm_id()
+        return self.farm_registry.get_farm(farm_id) if farm_id else None
+
     def _active_farm_timezone(self) -> str:
         """目前風場的時區（模擬的日夜 / 季節循環用，WMOM-20261021-11）；查不到風場時用預設值。
 
         Returns:
             IANA 時區名稱。
         """
-        farm = self.farm_registry.get_farm(self._active_farm_id) if self._active_farm_id else None
+        farm = self._current_farm()
         if farm is None:
             return DEFAULT_SITE_TIMEZONE
         try:
@@ -417,7 +431,7 @@ class DataBroker:
         建模擬器的每一條路都要用它：只有某幾條路帶規格的話，改機組數量或重選模擬來源就會把 V90 的風場
         悄悄建回 Z72。
         """
-        farm = self.farm_registry.get_farm(self._active_farm_id) if self._active_farm_id else None
+        farm = self._current_farm()
         if farm is None or not farm.turbine_spec:
             return None
         from simulator.physics.turbine_physics import TurbineSpec
@@ -426,6 +440,39 @@ class DataBroker:
         except Exception as exc:  # noqa: BLE001  存的規格壞掉不該讓整個模擬起不來
             print(f"[DataBroker] 風場 {farm.farm_id} 存的機型參數讀不出來，改用預設：{exc}")
             return None
+
+    def active_farm_layout(self) -> Optional[FarmLayout]:
+        """目前風場的機組座標（WMOM-20261223-02）；沒有存、或存的用不上時回 None（尾流用內建排列）。"""
+        farm = self._current_farm()
+        return usable_layout(farm.layout, farm.turbine_count) if farm is not None else None
+
+    def _positions_for(self, turbine_count: int) -> Optional[Tuple["TurbinePosition", ...]]:
+        """建模擬器用的機組座標；None＝內建排列（風場有存、這次卻用不上時印出原因）。"""
+        farm = self._current_farm()
+        if farm is None:
+            return None
+        try:
+            layout = stored_layout(farm.layout, farm.turbine_count)
+        except InputError as exc:  # 不讓整個模擬起不來
+            print(f"[DataBroker] 風場 {farm.farm_id} 存的座標用不上，尾流改用內建的排列：{exc}")
+            return None
+        if layout is None:
+            return None
+        if len(layout.positions) != turbine_count:  # 啟動時另外指定了別的台數
+            print(f"[DataBroker] 風場有 {len(layout.positions)} 台機組的座標、這次起 {turbine_count} 台，"
+                  "尾流改用內建的排列")
+            return None
+        return layout.positions
+
+    def farm_turbine_count(self) -> int:
+        """目前風場的機組數；查不到風場、或存的不到 1 台（以前建風場時不檢查）時是預設值。"""
+        farm = self._current_farm()
+        return farm.turbine_count if farm is not None and farm.turbine_count >= 1 else SimulationConfig().turbineCount
+
+    @property
+    def live_time_step(self) -> float:
+        """即時模擬一步是幾秒。"""
+        return self._sim_config.timeStep
 
     def start(self, config: Optional[DataSourceConfig] = None,
               sim_config: Optional[SimulationConfig] = None,
@@ -442,13 +489,16 @@ class DataBroker:
         ``turbine_spec``：風場的機組規格，Live 迴圈起跑前套上（回填一起跑就是全速，起跑後才套的話前面那段會用預設規格）。
         """
         with self._lifecycle_lock:
-            if sim_config:
-                self._sim_config = sim_config
             if config:
                 self.mode = config.mode
 
             if self._active_farm_id is None:
                 self._init_farm_storage()
+            if sim_config:
+                self._sim_config = sim_config
+            elif self.active_farm_layout() is not None:
+                # 有座標的風場台數固定：存座標之前在設定頁改過的台數不沿用，不然這次啟動用不上座標
+                self._sim_config = self._sim_config.model_copy(update={"turbineCount": self.farm_turbine_count()})
 
             if self.mode == DataSourceMode.SIMULATION:
                 # 先設來源種類再起迴圈：Live 執行緒第一步的事件就要用模擬時鐘（live_clock 看這個欄位）
@@ -590,22 +640,25 @@ class DataBroker:
             base_wind_speed=self._sim_config.baseWindSpeed,
             turbulence_intensity=self._sim_config.turbulenceIntensity,
             site_timezone=self._active_farm_timezone(),
+            positions=self._positions_for(self._sim_config.turbineCount),
         )
 
-        # Create a new session：記這座風場實際的機型（WMOM-20261202-01；原本一律記成 Z72-2000-MV）。
-        # 還原的存檔裡機組帶著別的規格（執行期改過、沒存回風場）時，下面的 apply_turbine_spec 會套回這一組
+        # Create a new session：記這座風場實際的機型（WMOM-20261202-01；原本一律記成 Z72-2000-MV）；沒有存機型的風場
+        # 是預設的 Z72。還原的存檔裡機組帶著別的規格（執行期改過、沒存回風場）時，下面的 apply_turbine_spec 會套回這一組
         from simulator.physics.turbine_physics import TurbineSpec, session_model_name
         session_spec = turbine_spec if turbine_spec is not None else TurbineSpec()
         self._session_id = self.storage.create_session(
             data_source="simulation",
             turbine_count=self._sim_config.turbineCount,
             rated_power_kw=session_spec.rated_power_kw,
+            rotor_diameter_m=session_spec.rotor_diameter,
             model_name=session_model_name(session_spec),
             config={
                 "baseWindSpeed": self._sim_config.baseWindSpeed,
                 "turbulenceIntensity": self._sim_config.turbulenceIntensity,
                 "timeStep": self._sim_config.timeStep,
                 "site_timezone": self.simulator.wind_model.site_timezone_name,
+                "positions_m": positions_record(self.simulator.farm_positions),
             },
         )
         print(f"[DataBroker] Created session #{self._session_id}")
@@ -621,8 +674,7 @@ class DataBroker:
                     print(f"[DataBroker] 還原即時模擬的狀態時出錯，從頭開始：{exc}")
                     self._reset_resume_state()
             self.simulator.on_checkpoint(self._write_live_checkpoint)
-        if turbine_spec is not None:
-            self.simulator.apply_turbine_spec(turbine_spec)
+        self.simulator.apply_turbine_spec(session_spec)
         self.backfill_note = None
         self._backfill_resumed = False
         if run_loop and not self.live_restored:

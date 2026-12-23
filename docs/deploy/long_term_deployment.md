@@ -354,7 +354,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now windmindom
   最後排了 24 張，見 §10）。工單依優先級再依先後做，T1 跳機與定檢都是一般優先級。
 - **風場事件**（電網電壓驟降、頻率偏移、風向急變）預設關；要讓外部系統練習分辨「電網擾動」與「機組故障」時打開。
 - **歷史回填**：想要一開始就有幾天的歷史，在這裡補（14 台約 65–70 倍速，補 7 天約 2.5 小時），
-  或第一次啟動前在 `.env` 設 `WMOM_BACKFILL_DAYS`。
+  或第一次啟動前在 `.env` 設 `WMOM_BACKFILL_DAYS`。要照自己場址的座標算尾流的話，歷史在建那座風場的時候一起補（§6.5）。
 - **實測風況**：有風場的實測風速 CSV 可以匯入，風場就照實測序列運轉。
 
 ### 6.4 時間倍率保持 1
@@ -362,6 +362,44 @@ sudo systemctl daemon-reload && sudo systemctl enable --now windmindom
 即時模擬的時間倍率預設是 1（1 模擬秒 / 實際秒），長期運轉時**不要改**（畫面上沒有這個設定，只有
 `POST /api/config/simulation/time-scale`）。調大之後模擬時鐘會跑到實際時間前面、調回 1 也不會退回來——
 工單、事件的時間會一直是「未來」；倍率也存在即時模擬的存檔裡，重啟之後還是那個倍率。要補歷史用回填，不要用加速。
+
+### 6.5 （選用）照自己場址的座標算尾流
+
+模擬器的尾流預設用內建的兩排排列。要照自己場址的座標算，**用座標另建一座風場**，機組數就是座標的筆數。目前沒有輸入座標的
+畫面，把下面的程式存成檔案（例：`new_farm.py`），改好座標再執行（會問密碼，所以不要一行一行貼進 Python）：
+
+```python
+import getpass, json, urllib.error, urllib.request
+
+BASE = "http://localhost:8100"
+
+def call(method, path, body, token=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(BASE + path, json.dumps(body).encode(), headers, method=method)
+    try:
+        return json.load(urllib.request.urlopen(request))
+    except urllib.error.HTTPError as error:
+        raise SystemExit(f"{path} 沒有套用（{error.code}）：{error.read().decode()}")
+
+token = call("POST", "/api/auth/login", {"username": "admin", "password": getpass.getpass()})["access_token"]
+positions = [                       # 一台一筆，照 WT001、WT002……的順序；公尺（x_m 往東、y_m 往北）或 {"lat": ..., "lon": ...}
+    {"x_m": 0, "y_m": 0},
+    {"x_m": 0, "y_m": 400},
+]
+farm = {"name": "我的場址", "farm_id": "my-site", "preset": "z72_2mw", "layout": {"positions": positions}}
+call("POST", "/api/farms", farm, token)
+answer = call("POST", "/api/farms/my-site/activate", {"backfill_days": 7}, token)   # 補 7 天的歷史；不要歷史就寫 0
+print(answer["status"], answer.get("backfill"))
+```
+
+- 執行完，服務跑的就是新的風場，重啟之後也是。原來那座停下來、資料都留著；兩座的資料分開，用畫面上的風場選單切換。
+- **歷史要在第一次啟用時一起補**：風場一啟用就開始跑，有了資料就不能再往前補。
+- **原來的風場也可以設座標**：`PATCH /api/farms/<風場>` 的 `layout`，筆數要等於它的機組數（一開始的那座是
+  `default_z72_2mw`，14 台）。重啟服務之後的資料才照座標算，之前的不會重算。
+- 座標登入的人都看得到（`GET /api/farms`），不會出現在對外 API 與資料包。格式和會被擋下的情況見
+  [`docs/API_GUIDE.md`](../API_GUIDE.md) 的「Turbine coordinates」。
 
 ---
 

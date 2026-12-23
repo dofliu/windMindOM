@@ -8,6 +8,7 @@ from modules.auth.dependencies import require_authenticated, require_role
 from modules.auth.roles import Role
 from server import batch_state
 from server.batch_state import reject_during_batch
+from server.farm_layout import check_spacing, positions_record
 from server.input_checks import (InputError, check_bulk_duration_and_step, check_grid_override, check_spec,
                                  check_spec_fields, check_time_scale)
 from server.models import (DataSourceConfig, SimulationConfigRequest, DataSourceMode, WindOverrideRequest,
@@ -202,7 +203,10 @@ async def set_simulation(config: SimulationConfigRequest):
     """Update simulation parameters. Only restarts if turbine count changed.
 
     機組數 1–100、風速 0–50 m/s、湍流強度 0–0.5，範圍外回 422（WMOM-20261210-06：以前 ``turbineCount=-1`` 回 500、
-    即時模擬停掉）。
+    即時模擬停掉）。沒給的欄位維持現在的，改機組數重建風場時也是；風場還沒在跑時是這座風場的機組數、自動風況、
+    預設的湍流。風場設了機組座標時機組數由座標決定，改成別的數字回 409、什麼都不改（WMOM-20261223-02）。
+
+    回應的 ``baseWindSpeed`` 是現在手動設定的風速（null＝自動風況）。
     """
     b = get_broker()
 
@@ -218,34 +222,49 @@ async def set_simulation(config: SimulationConfigRequest):
             "（會悄悄切換資料來源）。請先到「選擇資料來源」切回即時模擬。",
         )
 
-    # Only restart if turbine count actually changed
-    current_count = len(b.turbine_ids) if b.simulator else 0
-    if b.simulator and b.simulator.is_running and config.turbineCount == current_count:
-        # WMOM-20260718-01 fix：base wind speed 之前在此被丟掉（只套 turbulence），
-        # 導致 Settings 改風速對跑著的 sim 完全無反應。改用 wind override 一併套用
-        # base wind + turbulence，讓「改風速 → farm 基準風速改變 → 發電對應」成立
-        # （各機組仍由 turbulence / wake 在此基準上變化）。返回自動日變風況請用
-        # Wind Control 的 `auto` profile（/api/config/wind/clear）。
-        b.simulator.wind_model.set_override(
-            wind_speed=config.baseWindSpeed,
-            turbulence=config.turbulenceIntensity,
+    given = config.model_fields_set
+    wind = b.simulator.wind_model if b.simulator is not None and b.simulator.is_running else None
+    layout = b.active_farm_layout()
+    if "turbineCount" not in given:
+        # 設定頁只改風況時不帶機組數。以前沒帶就當成 14 台：13 台的風場改個風速，整座風場重建成 14 台
+        count = len(b.turbine_ids) if wind is not None else b.farm_turbine_count()
+        config = config.model_copy(update={"turbineCount": count})
+    elif layout is not None and config.turbineCount != len(layout.positions):
+        raise HTTPException(
+            409,
+            f"這座風場設了 {len(layout.positions)} 台機組的座標，機組數不能改成 {config.turbineCount}。"
+            "要不同台數的風場，請另建一座。",
         )
-        return {
-            "status": "ok",
-            "turbineCount": config.turbineCount,
-            "baseWindSpeed": config.baseWindSpeed,
-            "restarted": False,
-        }
+    wind_speed: Optional[float]   # 手動設定的風速；None＝自動風況
+    if "baseWindSpeed" in given:
+        wind_speed = config.baseWindSpeed
+    else:
+        wind_speed = wind.get_status()["override_wind_speed"] if wind is not None else None
 
-    # Turbine count changed — full restart required
-    ds_config = DataSourceConfig(mode=DataSourceMode.SIMULATION)
-    b.switch_mode(ds_config, config)
-    return {
-        "status": "ok",
-        "turbineCount": config.turbineCount,
-        "baseWindSpeed": config.baseWindSpeed,
-        "restarted": True,
-    }
+    # Only restart if turbine count actually changed
+    if wind is not None and config.turbineCount == len(b.turbine_ids):
+        if "baseWindSpeed" in given:
+            # WMOM-20260718-01 fix：base wind speed 之前在此被丟掉（只套 turbulence），導致 Settings 改風速對
+            # 跑著的 sim 完全無反應。改用 wind override，讓「改風速 → farm 基準風速改變 → 發電對應」成立（各機組仍由
+            # turbulence / wake 在此基準上變化）。返回自動日變風況請用 Wind Control 的 `auto` profile
+            # （/api/config/wind/clear）。沒給風速就不碰：以前只改湍流也把自動風況換成固定的 10 m/s
+            wind.set_override(wind_speed=wind_speed)
+        if "turbulenceIntensity" in given:
+            wind.turbulence_intensity = config.turbulenceIntensity
+        return {"status": "ok", "turbineCount": config.turbineCount, "baseWindSpeed": wind_speed,
+                "restarted": False}
+
+    # Turbine count changed — full restart required。沒給的照現在的；重建出來的風場本來是自動風況、預設的湍流
+    if wind is not None:
+        now = {"turbulenceIntensity": wind.turbulence_intensity, "timeStep": b.live_time_step}
+        config = config.model_copy(update={key: value for key, value in now.items() if key not in given})
+    if wind_speed is not None:
+        config = config.model_copy(update={"baseWindSpeed": wind_speed})
+    b.switch_mode(DataSourceConfig(mode=DataSourceMode.SIMULATION), config)
+    if wind_speed is not None and b.simulator is not None:
+        # 以前這裡沒有再套一次：回應說改成 12 m/s，風場實際照自動的風跑
+        b.simulator.wind_model.set_override(wind_speed=wind_speed)
+    return {"status": "ok", "turbineCount": config.turbineCount, "baseWindSpeed": wind_speed, "restarted": True}
 
 
 @router.get(
@@ -370,7 +389,7 @@ async def import_wind_series(req: WindSeriesImportRequest):
     hub = req.hubHeightM
     if hub is None and req.heightM is not None and sim is not None and sim.turbines:
         # 各機組輪轂高度不同時取第一台（同一座風場通常是同一型）
-        hub = float(next(iter(sim.turbines.values())).spec.hub_height)
+        hub = float(sim.turbine_spec.hub_height)
     if req.heightM is not None and hub is None:
         raise HTTPException(422, "給了量測高度，但不知道輪轂高度：請給 hubHeightM，或先啟動即時模擬")
     try:
@@ -562,17 +581,16 @@ def _generate_bulk_in_slot(body: dict, duration: float, step: float) -> dict:
 
     if scenario_name:
         # 把當下機型的額定功率釘進情境 session——情境是凍結資料集，容量因數的分母應反映「生成當時的
-        # 機型」而非日後查詢時 simulator 的 spec（見 scenarios.py A0 摘要）。取第一台機組的 spec；
-        # 取不到則留 None，由摘要端點兜底預設。
-        _models = list(b.simulator.turbines.values())
-        scenario_rated_kw: Optional[float] = (
-            getattr(getattr(_models[0], "spec", None), "rated_power_kw", None)
-            if _models else None
-        )
+        # 機型」而非日後查詢時 simulator 的 spec（見 scenarios.py A0 摘要）。取不到則留 None，由摘要端點兜底預設。
+        # 剛換、還沒輪到 Live 下一步套的機型也算：這個批次就是用它跑的（WMOM-20261223-02）。轉子直徑與機組座標
+        # （尾流照它們算）一樣記生成當時的
+        _spec = b.simulator.turbine_spec if b.simulator.turbines else None
+        scenario_rated_kw: Optional[float] = getattr(_spec, "rated_power_kw", None)
         scenario_id: Optional[int] = b.storage.create_session(
             data_source="simulation",  # 情境資料一律模擬產生；情境判別靠 config.kind
             turbine_count=len(b.simulator.turbines),
             rated_power_kw=scenario_rated_kw,
+            rotor_diameter_m=getattr(_spec, "rotor_diameter", None),
             config={
                 "kind": b.storage.SCENARIO_KIND,
                 "name": scenario_name,
@@ -582,6 +600,8 @@ def _generate_bulk_in_slot(body: dict, duration: float, step: float) -> dict:
                 "wind_profile_applied": _applied_wind_profile(b.simulator.wind_model.get_status()),
                 # 日夜 / 季節循環所用的風場時區：情境可重現的必要資訊（WMOM-20261021-11）
                 "site_timezone": b.simulator.wind_model.site_timezone_name,
+                # 尾流用的機組座標（WMOM-20261223-02；None＝內建排列）。只給主管看，資料包 / 回放不輸出
+                "positions_m": positions_record(b.simulator.farm_positions),
                 # 本情境的事件帶 session_id（WMOM-20261021-04）：調閱 / 摘要以 session 隔離，
                 # 不再靠模擬時間窗比對（舊情境沒有此鍵 → 退回時間窗）
                 "events_session_isolated": True,
@@ -897,10 +917,7 @@ async def get_turbine_spec():
     b = get_broker()
     if not b.simulator or not b.simulator.turbines:
         raise HTTPException(400, "Simulator not running")
-    # Return spec from first turbine (all share same spec)
-    first_tid = list(b.simulator.turbines.keys())[0]
-    model = b.simulator.turbines[first_tid]
-    return model.spec.to_dict()
+    return b.simulator.turbine_spec.to_dict()   # all turbines share the same spec
 
 
 @router.post(
@@ -937,17 +954,20 @@ async def set_turbine_spec(spec_dict: dict):
             raise HTTPException(404, f"Unknown preset: {preset_name}. Available: {list(TURBINE_PRESETS.keys())}")
         new_spec = TURBINE_PRESETS[preset_name]
     else:
-        # Get current spec and merge updates
-        first_model = list(b.simulator.turbines.values())[0]
-        current = first_model.spec.to_dict()
+        # Get current spec and merge updates（剛換、還沒套上的那一組也算：接著再改一個欄位時不能蓋掉它）
+        current = b.simulator.turbine_spec.to_dict()
         try:
             current.update(check_spec_fields(spec_dict, partial=True))
             new_spec = TurbineSpec.from_dict(current)
             check_spec(new_spec)
         except InputError as exc:
             raise HTTPException(400, str(exc)) from exc
+    try:  # 風場有座標時，這個機型的轉子要放得下（WMOM-20261223-02）
+        check_spacing(b.simulator.farm_positions, new_spec.rotor_diameter)
+    except InputError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
-    # Apply to all turbines (and the farm grid's nominal voltage / frequency)
+    # Apply to all turbines (and the farm grid's nominal voltage / frequency, and the wake's rotor diameter)
     b.simulator.apply_turbine_spec(new_spec, rebuild=True)
 
     # Create a new session to separate data from different turbine models
@@ -957,9 +977,12 @@ async def set_turbine_spec(spec_dict: dict):
         data_source="simulation",
         turbine_count=len(b.turbine_ids),
         rated_power_kw=new_spec.rated_power_kw,
-        rotor_diameter_m=new_spec.rotor_diameter_m,
+        # rotor_diameter_m 是別名：內建機型沒填、部分更新時還是舊的，記真的那一個
+        rotor_diameter_m=new_spec.rotor_diameter,
         model_name=session_model_name(new_spec),
-        config=new_spec.to_dict(),
+        # 時區和座標照啟動時那樣記：對外 API 的 /farm 從目前這個 session 讀時區，少了它換機型之後會變成 null
+        config={**new_spec.to_dict(), "site_timezone": b.simulator.wind_model.site_timezone_name,
+                "positions_m": positions_record(b.simulator.farm_positions)},
     )
 
     return {"status": "ok", "spec": new_spec.to_dict(), "session_id": b._session_id}

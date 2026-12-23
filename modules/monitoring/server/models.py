@@ -1,4 +1,5 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.config import JsonDict
 from datetime import datetime
 from enum import Enum
 from typing import Optional, List, Dict
@@ -177,12 +178,23 @@ class SimulationConfig(BaseModel):
     timeStep: float = Field(1.0, gt=0, le=60, allow_inf_nan=False)
 
 
+def _without_defaults(schema: JsonDict) -> None:
+    """拿掉 JSON schema 裡各欄位的預設值（給 ``json_schema_extra``）。"""
+    properties = schema.get("properties")
+    for field in properties.values() if isinstance(properties, dict) else ():
+        if isinstance(field, dict):
+            field.pop("default", None)
+
+
 class SimulationConfigRequest(SimulationConfig):
     """``POST /api/config/simulation`` 的內容：機組數 1–100（設定頁的範圍）。
 
     上限只放在這裡：伺服器以風場的機組數建 :class:`SimulationConfig`，以前用 API 建的機組數較多的風場照樣啟動得了。
+    沒給的欄位路由不套用（看 ``model_fields_set``），API 文件（OpenAPI）就不寫預設值——寫了會讓人以為沒給是 14 台。
     """
-    turbineCount: int = Field(14, ge=1, le=MAX_TURBINES)
+    model_config = ConfigDict(json_schema_extra=_without_defaults)
+
+    turbineCount: int = Field(14, ge=1, le=MAX_TURBINES, description="Left out: the farm keeps the count it has.")
 
 
 class WindOverrideRequest(BaseModel):

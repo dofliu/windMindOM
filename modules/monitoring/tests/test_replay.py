@@ -655,11 +655,12 @@ def test_farm_cannot_be_switched_during_a_running_evaluation(generated: Dict[str
 
     class _Broker:
         active_farm_id = "farm-a"
+        backfill_max_days = 30
 
         def __init__(self) -> None:
             self.storage = storage
 
-        def switch_farm(self, farm_id: str) -> bool:
+        def switch_farm(self, farm_id: str, backfill_days: float = 0.0) -> bool:
             switched.append(farm_id)
             return False  # 測試只看守門：之後的 404 表示已放行到切換
 

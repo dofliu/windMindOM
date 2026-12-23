@@ -886,7 +886,7 @@ accelerated 模式 stop() 響應性收尾（PR #158 merged）；session #1：WMO
   無 psycopg2 依賴，decision_log 無任何 postgres 決策），需先拍板「M6 是否真的選 PostgreSQL
   backend」才能動工，非 0.5 天小題，詳見 ISSUES.md 該 issue 條目
 - [ ] **WMOM-20260519-01** — `add_return` 超量退料 domain guard（需會計語意決策）
-- [ ] **WMOM-20260513-01** — UI 改版 v2（placeholder — 等劉老師補新設計交接書）
+- [ ] **WMOM-20260513-01** — UI 改版 v2（placeholder — 等劉老師補新設計交接書；2026-12-23 起新介面的方向以 3D 入口 DEC-20261223-01 為準）
 
 ### 客戶接觸（持續）
 
