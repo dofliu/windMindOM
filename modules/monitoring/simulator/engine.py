@@ -6,7 +6,7 @@ import math
 import threading
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Dict, List, Callable, Optional, Set
+from typing import TYPE_CHECKING, Dict, List, Callable, Optional, Sequence, Set, Tuple
 from collections import deque
 
 import numpy as np
@@ -18,7 +18,8 @@ from wind_model import WindEnvironmentModel
 from simulator.grid_model import GridEnvironmentModel
 from simulator.physics import TurbinePhysicsModel, FaultEngine
 from simulator.physics.fault_engine import FAULT_SCENARIOS, ActiveFault, TestPlanStep
-from simulator.physics.wind_field import TurbulenceGenerator, PerTurbineWind
+from simulator.physics.wind_field import (PerTurbineWind, TurbinePosition, TurbulenceGenerator,
+                                          builtin_farm_layout)
 from simulator.modbus_server import ModbusSimServer
 from simulator.bulk_events import STATE_CHANGE, BulkEvent
 from simulator.farm_event_generator import FarmEventGenerator, LiveFarmEvent, grid_override
@@ -98,8 +99,10 @@ class WindFarmSimulator:
 
     def __init__(self, turbine_count: int = 14, base_wind_speed: float = 10.0,
                  turbulence_intensity: float = 0.1,
-                 site_timezone: str = DEFAULT_SITE_TIMEZONE):
+                 site_timezone: str = DEFAULT_SITE_TIMEZONE,
+                 positions: Optional[Sequence[TurbinePosition]] = None):
         # site_timezone：風場時區，日夜 / 季節循環依風場當地時刻（WMOM-20261021-11）
+        # positions：機組座標（公尺，WT001 起），尾流與陣風照它算；沒給＝內建排列（WMOM-20261223-02）
         self.wind_model = WindEnvironmentModel(site_timezone_name=site_timezone)
         self.grid_model = GridEnvironmentModel(seed=self._GRID_MODEL_SEED)
         self.wind_model.turbulence_intensity = turbulence_intensity
@@ -116,6 +119,9 @@ class WindFarmSimulator:
         # Per-turbine wind variation and turbulence
         self._turbulence_gen = TurbulenceGenerator(seed=42)
         self._per_turbine_wind = PerTurbineWind(turbine_count, seed=99)
+        # 這座風場的座標是設定、不是會演變的狀態：不在存檔裡，還原之後重新套一次（restore_state）
+        self._farm_positions: Optional[Tuple[TurbinePosition, ...]] = (
+            tuple(positions) if positions is not None else None)
         # Previous-step yaw misalignment (rad), fed into wake-steering each step
         self._last_yaw_err_rad = np.zeros(turbine_count)
         # Optional sink for "fault caused a PLC trip" (set by generate_bulk; WMOM-20261021-03-b)
@@ -161,6 +167,7 @@ class WindFarmSimulator:
         for i in range(1, turbine_count + 1):
             tid = f"WT{i:03d}"
             self.add_turbine(tid, seed=i)
+        self._arrange_wind_field()
 
     def add_turbine(self, turbine_id: str, seed: Optional[int] = None):
         """Register a new turbine physics model with optional deterministic seed."""
@@ -206,7 +213,8 @@ class WindFarmSimulator:
     def restore_state(self, blob: bytes) -> None:
         """還原 ``checkpoint_state`` 打包的狀態。Live 迴圈必須是停的。
 
-        一小時的讀值歷史清空（走勢小圖重新累積）；callback、Modbus server、批次計數不動。
+        一小時的讀值歷史清空（走勢小圖重新累積）；callback、Modbus server、批次計數不動。機組座標以這個模擬器
+        的為準——存檔裡的尾流模型帶著存檔當時的排列，座標之後改過的話不能被它蓋回去。
 
         Args:
             blob: ``checkpoint_state()`` 的回傳值（同一版程式產生的；跨版本的相容性由
@@ -227,6 +235,25 @@ class WindFarmSimulator:
             for name in self._CHECKPOINT_FIELDS:
                 setattr(self, name, state[name])
             self.history = {tid: deque(maxlen=self.history_maxlen) for tid in self.turbines}
+            self._arrange_wind_field()
+
+    @property
+    def farm_positions(self) -> Optional[Tuple[TurbinePosition, ...]]:
+        """這座風場的機組座標（公尺，WT001 起）；沒有座標、用內建排列時是 None。"""
+        return self._farm_positions
+
+    def _arrange_wind_field(self) -> None:
+        """把尾流與陣風的機組位置、轉子直徑排成這座風場的（WMOM-20261223-02）。
+
+        有座標就照座標，沒有就用內建排列（大小跟著轉子直徑）；轉子直徑取機組現在的規格。只在沒有別的執行緒
+        同時推進模擬時呼叫：建構、還原存檔、Live 迴圈自己在一步的開頭換機型。
+        """
+        models = list(self.turbines.values())
+        if not models:
+            return
+        diameter = models[0].spec.rotor_diameter  # 一座風場一個機型（apply_turbine_spec）
+        self._per_turbine_wind.set_arrangement(
+            self._farm_positions or builtin_farm_layout(len(models), diameter), diameter)
 
     def start(self, time_step: float = 1.0):
         """Start the simulation loop in a background thread at the given timestep."""
@@ -273,6 +300,12 @@ class WindFarmSimulator:
             # 又 start() 新 thread 造成舊 thread 洩漏。批次端點本就可能跑數分鐘，這裡多等可接受。
             if self._thread is not None:
                 self._thread.join()
+            pending_spec = self._pending_spec
+            if pending_spec is not None:
+                # 停之前剛要求、還沒輪到下一步的換機型：現在就套（迴圈已經停了）。留給批次的第一步套的話，批次後
+                # 還原的是套用之前留的狀態，即時風場會回到舊的機型（WMOM-20261223-02）
+                self._pending_spec = None
+                self._apply_turbine_spec_now(*pending_spec)
         return was_running
 
     def restore_live_loop(self, was_running: bool, time_step: float = 1.0) -> None:
@@ -304,11 +337,23 @@ class WindFarmSimulator:
             self._checkpoint_requested = True
         self.wind_model.time_scale = value
 
+    @property
+    def turbine_spec(self) -> "TurbineSpec":
+        """這座風場的機型；剛要求、還沒輪到 Live 迴圈下一步套的也算（``apply_turbine_spec``）。
+
+        要看「現在是什麼機型」（記進 session、再改其中一個欄位）用它，不要讀某一台機組的 ``spec``：換機型之後到
+        下一步之前，機組上還是舊的那一組（WMOM-20261223-02）。
+        """
+        pending_spec = self._pending_spec
+        return pending_spec[0] if pending_spec is not None else next(iter(self.turbines.values())).spec
+
     def apply_turbine_spec(self, spec: "TurbineSpec", rebuild: bool = False) -> None:
-        """整座風場套用一組機型參數：每台機組的規格，加上風場電網的額定電壓與頻率（WMOM-20261202-01）。
+        """整座風場套用一組機型參數：每台機組的規格、風場電網的額定電壓與頻率（WMOM-20261202-01）、尾流的轉子直徑
+        （WMOM-20261223-02）。
 
         一座風場一個機型。電網的額定值要跟著機型——電網模型原本固定是 Z72 的 60 Hz / 3500 V，額定 690 V 的
-        機型一併網就被判成過電壓（475＋021）。要換整座風場的規格一律走這裡，不要自己逐台 ``update_spec``。
+        機型一併網就被判成過電壓（475＋021）；尾流的寬度與衰減以轉子直徑為單位，原本固定是 Z72 的 70.65 m。
+        要換整座風場的規格一律走這裡，不要自己逐台 ``update_spec``。
 
         即時模擬的迴圈在跑時不在呼叫的執行緒上動手：記下來，由迴圈在下一步的開頭套（``_run_one_step``）。
         機組的額定電壓與電網的額定值要在同一步換——分開換的話，中間那一步機組會看到另一個機型的電網電壓
@@ -329,6 +374,7 @@ class WindFarmSimulator:
             if rebuild or model.spec != spec:
                 model.update_spec(spec)
         self.grid_model.set_nominal(spec.grid_frequency_nominal, spec.nominal_voltage)
+        self._arrange_wind_field()
 
     def _run_one_step(self, sim_time: datetime, time_step: float):
         """Execute one physics timestep for all turbines. Returns readings list."""

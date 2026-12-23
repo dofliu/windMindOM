@@ -13,6 +13,7 @@ import React, { useEffect, useState } from 'react';
 import { type AppSettings, DataSourceType } from '../types';
 import { Btn, Card, Field, Input, PageHeader, Select, StatusPill } from './ui';
 import { useTheme } from '../theme/ThemeProvider';
+import type { SaveResult } from '../hooks/useSettings';
 import type { SourceMode } from '../hooks/useSourceGate';
 import { authFetch } from '../services/authClient';
 import { responseErrorText } from '../utils/responseError';
@@ -53,7 +54,8 @@ const GRID_PROFILES = [
 
 interface SettingsPageProps {
   settings: AppSettings;
-  onSave: (settings: AppSettings) => void;
+  /** 儲存；模擬參數與資料源要送後端，可能被擋下（沒有回傳＝存好了）。 */
+  onSave: (settings: AppSettings) => Promise<SaveResult> | void;
   lang?: 'en' | 'zh';
   /**
    * 顯不顯示風況 / 電網控制（並輪詢它們的狀態）。風況與電網的設定是模擬器的旋鈕，後端在要求登入時只給
@@ -123,7 +125,8 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
   const u = (en: string, zh: string) => (lang === 'zh' ? zh : en);
 
   const [formData, setFormData] = useState<AppSettings>(settings);
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'success'>('idle');
+  const [saveMsg, setSaveMsg] = useState<Notice | null>(null);
+  const [saving, setSaving] = useState(false);
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
   // 目前實際來源種類（WMOM-20260720-06 / DEC-20260720-01）：風況/電網/機組是「即時模擬」的即時
   // 調整，只在 simulation 來源下有作用。view/live/情境下應停用（情境風況於生成時就固定）。
@@ -374,7 +377,7 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
     setTimeout(() => setSpecMsg(null), 3000);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     // 防守（review Must-fix）：gate 只藏 UI，不擋「編輯到一半、來源在背景被別處切走（5 秒輪詢抓到
     // → liveTuningBlocked 翻真 → Section 隱藏）後，formData 仍留著剛才的 stale 編輯值」被儲存夾帶
@@ -383,9 +386,21 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
     // 時斷現場 SCADA）。註：只在送出當下還原，formData 本身保留使用者編輯值，來源切回即時模擬時
     // 編輯不遺失。
     const payload = liveTuningBlocked ? { ...formData, simulation: settings.simulation } : formData;
-    onSave(payload);
-    setSaveStatus('success');
-    setTimeout(() => setSaveStatus('idle'), 2000);
+    setSaving(true); // 等後端回來之前不能再按：改機組數會重建模擬器，重送就重建兩次
+    const result = await onSave(payload);
+    setSaving(false);
+    if (result && !result.ok) {
+      // 留著不自動消失：以前不管後端有沒有套用都顯示「已儲存」
+      setSaveMsg(
+        result.reason === null
+          ? unreachable()
+          : { text: u('Not applied: ', '沒有套用：') + result.reason, error: true },
+      );
+      return;
+    }
+    const saved = applied(u('Saved!', '已儲存'));
+    setSaveMsg(saved);
+    setTimeout(() => setSaveMsg((now) => (now === saved ? null : now)), 2000);
   };
 
   const isSim = formData.dataSource === DataSourceType.SIMULATION;
@@ -413,13 +428,22 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ settings, onSave, lang = 'z
         )}
         actions={
           <>
-            {saveStatus === 'success' && <StatusPill tone="ok">{u('Saved!', '已儲存')}</StatusPill>}
-            <Btn type="submit" variant="primary" ariaLabel={u('Save settings', '儲存設定')}>
+            {saveMsg && !saveMsg.error && <StatusPill tone="ok">{saveMsg.text}</StatusPill>}
+            <Btn type="submit" variant="primary" loading={saving} ariaLabel={u('Save settings', '儲存設定')}>
               {u('Save settings', '儲存設定')}
             </Btn>
           </>
         }
       />
+
+      {/* 沒有套用的原因：一整句話，放不進標題列的標籤 */}
+      {saveMsg?.error && (
+        <Card tone="warn" style={{ marginBottom: 14 }}>
+          <div role="alert" style={{ fontWeight: 600, color: C.warn }}>
+            {saveMsg.text}
+          </div>
+        </Card>
+      )}
 
       {/* Backend warning */}
       {apiConnected === false && (

@@ -28,6 +28,7 @@ from simulator.physics.vibration_spectral import SpectralVibrationModel
 from simulator.physics.fatigue_model import FatigueModel, FatigueSpec
 from simulator.physics.plc_protection import PlcProtection
 from simulator.physics.protection_relay import ProtectionRelaySet, RelaySettings, RelayTrip
+from simulator.physics.wind_field import REFERENCE_ROTOR_DIAMETER_M
 
 # 各葉片變槳的健康誤差（WMOM-20261021-12）：零點校正誤差 σ、伺服死區與編碼器雜訊；起動（狀態 5）/
 # 緊急順槳（狀態 7）的追蹤誤差較大，其餘狀態用小的值。健康機組葉片間差異須遠小於手冊的 1° 設定值
@@ -711,8 +712,10 @@ class TurbinePhysicsModel:
         s = self.spec
         self._local_ti_multiplier = max(0.0, float(local_ti_multiplier))
         self._wake_deficit = max(0.0, min(0.70, float(wake_deficit)))
-        self._wake_meander_offset_m = max(-80.0, min(80.0, float(wake_meander_offset_m)))
-        self._wake_yaw_deflection_m = max(-80.0, min(80.0, float(wake_yaw_deflection_m)))
+        # 3 倍轉子直徑處的側向位移：上限也跟著轉子直徑（Z72 是 80 m，WMOM-20261223-02）
+        offset_limit = 80.0 * (s.rotor_diameter / REFERENCE_ROTOR_DIAMETER_M)
+        self._wake_meander_offset_m = max(-offset_limit, min(offset_limit, float(wake_meander_offset_m)))
+        self._wake_yaw_deflection_m = max(-offset_limit, min(offset_limit, float(wake_yaw_deflection_m)))
         # Wake-added TI fraction from upstream sources (Crespo-Hernández, #103)
         self._wake_added_ti = max(0.0, min(0.40, float(wake_added_ti)))
         # Atmospheric stability: farm-level α base + per-turbine permanent offset (#99)

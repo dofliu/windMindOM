@@ -439,7 +439,8 @@ for the Z72, 690 V for the other presets. `GET /api/config/grid` reports them as
 
 > **Input checks (WMOM-20261210-06).** The settings endpoints check their input, and nothing changes when a check
 > fails (the live simulation keeps running, no batch starts, wind / grid / time scale / turbine spec stay as they were).
-> - Pydantic bodies → 422: `POST /api/config/simulation` (`turbineCount` 1–100, `baseWindSpeed` 0–50 m/s,
+> - Pydantic bodies → 422: `POST /api/config/simulation` (`turbineCount` 1–100 — left out, the farm keeps the
+>   count it has; a farm with coordinates answers another count with 409 — `baseWindSpeed` 0–50 m/s,
 >   `turbulenceIntensity` 0–0.5, `timeStep` (0, 60]); `POST /api/config/wind` (`windSpeed` 0–50, `windDirection`
 >   0–360, `ambientTemp` −50–60, `turbulence` 0–0.5, `profile` one of the names above); `POST /api/config/grid`
 >   (`profile` one of the names above; a manual `frequencyHz` within ±20 % of the nominal frequency and `voltageV`
@@ -487,6 +488,45 @@ for the Z72, 690 V for the other presets. `GET /api/config/grid` reports them as
 > WMOM-20261210-07: it returned 500 on every call and the frontend never used it. To back up a whole
 > farm use `tools/backup_data.py`; for one turbine's readings over a time range use
 > `GET /api/export/history`; external systems page through `/api/ext/v1`.
+
+#### Turbine coordinates: `layout` of POST `/api/farms` and PATCH `/api/farms/{farm_id}` (WMOM-20261223-02)
+
+The simulator's wake (and the order in which gusts reach the turbines) follows the farm's own coordinates and the
+turbine type's rotor diameter. A farm without coordinates uses a built-in arrangement: two staggered rows,
+7.08 rotor diameters between turbines in a row and 4.95 between the rows (500 m and 350 m for the Z72).
+
+```python
+base, headers = "http://localhost:8100", {"Authorization": f"Bearer {token}"}   # supervisor or admin
+
+# Metres: x_m points east, y_m points north, any origin. One entry per turbine, in the order WT001, WT002, ...
+requests.post(f"{base}/api/farms", headers=headers, json={
+    "name": "Demo row", "farm_id": "demo-row",
+    "layout": {"positions": [{"x_m": 0, "y_m": 0}, {"x_m": 0, "y_m": 400}, {"x_m": 0, "y_m": 800}]},
+})   # turbine_count may be left out: it is the number of positions
+
+# Or WGS84 latitude / longitude. With "turbine_id" in every entry the order does not matter.
+requests.patch(f"{base}/api/farms/demo-row", headers=headers, json={
+    "layout": {"positions": [
+        {"turbine_id": "WT001", "lat": 24.1000, "lon": 120.4000},
+        {"turbine_id": "WT002", "lat": 24.1036, "lon": 120.4000},
+        {"turbine_id": "WT003", "lat": 24.1072, "lon": 120.4000},
+    ]},
+})
+requests.patch(f"{base}/api/farms/demo-row", headers=headers, json={"layout": {}})   # back to the built-in one
+```
+
+- 400, and nothing is stored: an unknown field, metres and degrees in one list, a value that is not a number, more
+  than 100 turbines, a farm more than 50 km across, a number of entries other than the farm's turbine count, or two
+  turbines closer than one rotor diameter. (Until 2026-12-23 `layout` took anything and nobody read it. A farm that
+  still holds such a value starts with the built-in arrangement, and the server log says why.)
+- A change takes effect the next time the farm's simulation starts (activate the farm again, select the live
+  simulation again, or restart the server), like the time zone and the turbine type. The running farm stays as it is.
+- The turbine count of a farm with coordinates is fixed: `POST /api/config/simulation` with another `turbineCount`
+  → 409. `POST /api/config/turbine-spec` with a rotor that does not fit between two turbines → 400.
+- Sessions record what they ran with: `rotor_diameter_m`, and `config.positions_m` as `[[east, north], ...]` in
+  metres (`null` = built-in arrangement).
+- Every logged-in user can read the coordinates (`GET /api/farms`). They are not in `/api/ext/v1`, scenario packs
+  or replays.
 
 #### POST `/api/faults/inject`
 

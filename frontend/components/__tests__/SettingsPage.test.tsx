@@ -318,6 +318,53 @@ describe('SettingsPage 系統設定面板', () => {
     expect(screen.getByText('已儲存')).toBeInTheDocument();
   });
 
+  it('後端沒有套用 → 顯示原因、不顯示「已儲存」；連不上時說連不上；下次存成功就收掉', async () => {
+    const { onSave } = await renderSettings(makeSettings(DataSourceType.SIMULATION));
+    const save = () =>
+      act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '儲存設定' }));
+      });
+    onSave.mockResolvedValue({ ok: false, reason: '這座風場設了 3 台機組的座標' });
+    await save();
+    expect(screen.getByRole('alert')).toHaveTextContent('沒有套用：這座風場設了 3 台機組的座標');
+    expect(screen.queryByText('已儲存')).not.toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(screen.getByRole('alert')).toBeInTheDocument(); // 不會自己消失
+
+    onSave.mockResolvedValue({ ok: false, reason: null });
+    await save();
+    expect(screen.getByRole('alert')).toHaveTextContent('無法連線');
+
+    onSave.mockResolvedValue({ ok: true });
+    await save();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('已儲存')).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(screen.queryByText('已儲存')).not.toBeInTheDocument();
+  });
+
+  it('等後端答覆的時候不能再按一次儲存', async () => {
+    const { onSave } = await renderSettings(makeSettings(DataSourceType.SIMULATION));
+    let answer!: (result: { ok: true }) => void;
+    onSave.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const button = screen.getByRole('button', { name: '儲存設定' });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(button).toBeDisabled();
+    expect(screen.queryByText('已儲存')).not.toBeInTheDocument();
+    await act(async () => {
+      answer({ ok: true });
+    });
+    expect(button).toBeEnabled();
+    expect(screen.getByText('已儲存')).toBeInTheDocument();
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
   // ── backend down ───────────────────────────────────────────────────────
 
   it('wind GET reject → apiConnected false → 顯示「無法連線到後端 API」warn card', async () => {

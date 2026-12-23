@@ -318,6 +318,7 @@ class FarmRegistry:
         """Create a new wind farm project with its own database directory.
 
         ``timezone``：風場 IANA 時區（None / 空字串＝預設 Asia/Taipei）；無效名稱 raise ``ValueError``。
+        ``layout``：機組座標（格式見 :mod:`server.farm_layout`，由呼叫端先檢查）；None / 空的＝沒有座標。
         ``farm_id`` 要符合 :data:`FARM_ID_PATTERN`、不是 Windows 的裝置名稱，否則 raise ``ValueError``
         （WMOM-20261210-03：它是 ``farms/`` 底下的資料夾名稱）；和已有的風場只差大小寫（或相同）raise
         :class:`FarmIdConflict`——不分大小寫的檔案系統上兩座風場會是同一個資料夾。
@@ -393,7 +394,7 @@ class FarmRegistry:
         return [FarmConfig.from_row(r) for r in rows]
 
     def update_farm(self, farm_id: str, **kwargs) -> Optional[FarmConfig]:
-        """Update farm metadata. Accepts: name, location, description, turbine_spec, wind_profile, grid_profile, is_offshore, timezone."""
+        """Update farm metadata. Accepts: name, location, description, turbine_spec, wind_profile, grid_profile, layout, is_offshore, timezone."""
         farm = self.get_farm(farm_id)
         if not farm:
             return None

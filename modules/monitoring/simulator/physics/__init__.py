@@ -29,7 +29,7 @@ from simulator.physics.vibration_model import VibrationModel
 from simulator.physics.yaw_model import YawModel
 from simulator.physics.wind_field import (
     TurbulenceGenerator, WindDirectionModel, PerTurbineWind,
-    WindEventPropagation, WindEvent, TurbinePosition, default_farm_layout,
+    WindEventPropagation, WindEvent, TurbinePosition, builtin_farm_layout, default_farm_layout,
 )
 from simulator.physics.drivetrain_model import DrivetrainModel, DrivetrainSpec
 from simulator.physics.cooling_model import CoolingSystem, CoolingSpec
@@ -50,5 +50,5 @@ __all__ = [
     "FatigueModel", "FatigueSpec",
     "VibrationModel", "YawModel",
     "TurbulenceGenerator", "WindDirectionModel", "PerTurbineWind",
-    "WindEventPropagation", "WindEvent", "TurbinePosition", "default_farm_layout",
+    "WindEventPropagation", "WindEvent", "TurbinePosition", "builtin_farm_layout", "default_farm_layout",
 ]

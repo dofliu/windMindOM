@@ -273,6 +273,19 @@ def check_time_scale(body: Mapping[str, object]) -> float:
     return _bounded("time_scale", body["time_scale"], (low, False, high))
 
 
+def check_backfill_days(body: Mapping[str, object], max_days: int) -> float:
+    """啟用風場時先補幾天的歷史（``backfill_days``）；沒給是 0（不補）。
+
+    Args:
+        body: 請求的內容。
+        max_days: 最多幾天（原始讀值的保留天數：補得更多也會被保留期刪掉）。
+
+    Raises:
+        InputError: 不是數字、小於 0 或超過上限。
+    """
+    return _bounded("backfill_days", body.get("backfill_days", 0), (0.0, False, float(max_days)))
+
+
 def check_grid_override(frequency_hz: Optional[float], voltage_v: Optional[float],
                         nominal_frequency_hz: float, nominal_voltage_v: float) -> None:
     """手動的電網頻率與電壓：頻率在額定值 ±20 %、電壓 0 到額定值的 2 倍（額定值跟著機型）。

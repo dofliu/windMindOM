@@ -16,7 +16,7 @@ Separate from wind_model.py (which handles profiles/overrides).
 
 import math
 import numpy as np
-from typing import Optional, List, Tuple
+from typing import Optional, List, Sequence, Tuple
 from dataclasses import dataclass
 
 
@@ -145,11 +145,16 @@ class TurbulencePocket:
     fall_time: float         # seconds to ramp down
 
 
-def default_farm_layout(count: int = 14, spacing_m: float = 500.0) -> List[TurbinePosition]:
+# 內建排列的一排裡相鄰兩台的間距，和它依據的轉子直徑（Z72）：約 7 倍轉子直徑
+BUILTIN_SPACING_M = 500.0
+REFERENCE_ROTOR_DIAMETER_M = 70.65
+
+
+def default_farm_layout(count: int = 14, spacing_m: float = BUILTIN_SPACING_M) -> List[TurbinePosition]:
     """Generate a default wind farm layout.
 
-    Uses a staggered 2-row grid typical for offshore/flat terrain farms.
-    Row spacing is ~7D (rotor diameters), column spacing is ~5D.
+    Uses a staggered 2-row grid typical for offshore/flat terrain farms. With the default spacing and the
+    Z72 rotor, turbines are ~7D apart within a row and the two rows are ~5D apart.
     """
     positions = []
     cols = (count + 1) // 2
@@ -160,6 +165,19 @@ def default_farm_layout(count: int = 14, spacing_m: float = 500.0) -> List[Turbi
         y = row * spacing_m * 0.7
         positions.append(TurbinePosition(x=x, y=y))
     return positions
+
+
+def builtin_farm_layout(count: int, rotor_diameter: float) -> List[TurbinePosition]:
+    """沒有座標的風場用的內建排列：間距以轉子直徑為單位（一排裡約 7 倍、排距約 5 倍，WMOM-20261223-02）。
+
+    換成大機型時排列跟著放大，尾流損失維持同一個樣子——500 m 的間距對 167 m 的轉子只有 3 倍直徑，不是一座
+    風場會有的排法。Z72 的倍率剛好是 1，位置和原本的一模一樣。
+
+    Args:
+        count: 機組數。
+        rotor_diameter: 轉子直徑（公尺）。
+    """
+    return default_farm_layout(count, BUILTIN_SPACING_M * (rotor_diameter / REFERENCE_ROTOR_DIAMETER_M))
 
 
 # ─── Wind Event Propagation ─────────────────────────────────────────────
@@ -191,11 +209,14 @@ class WindEventPropagation:
     """
 
     def __init__(self, positions: List[TurbinePosition], seed: int = 0):
-        self._positions = positions
         self._rng = np.random.RandomState(seed)
         self._active_events: List[WindEvent] = []
         self._sim_time = 0.0
+        self.set_positions(positions)
 
+    def set_positions(self, positions: Sequence[TurbinePosition]) -> None:
+        """換成另一組機組位置。進行中的事件照舊——到達時間每一步都依現在的位置重算。"""
+        self._positions = list(positions)
         # Pre-compute position arrays
         self._x = np.array([p.x for p in positions])
         self._y = np.array([p.y for p in positions])
@@ -359,9 +380,9 @@ class PerTurbineWind:
 
     def __init__(self, turbine_count: int, seed: int = 0,
                  positions: Optional[List[TurbinePosition]] = None,
-                 spacing_m: float = 500.0,
+                 spacing_m: float = BUILTIN_SPACING_M,
                  wind_shear_exponent: float = 0.2,
-                 rotor_diameter: float = 70.65):
+                 rotor_diameter: float = REFERENCE_ROTOR_DIAMETER_M):
         self._rng = np.random.RandomState(seed)
         self._count = turbine_count
         self.wind_shear_exponent = wind_shear_exponent
@@ -414,6 +435,25 @@ class PerTurbineWind:
         self._current_speed_deltas = np.zeros(turbine_count)
         self._current_dir_deltas = np.zeros(turbine_count)
         self._current_direction = 270.0
+
+    def set_arrangement(self, positions: Sequence[TurbinePosition], rotor_diameter: float) -> None:
+        """換機組位置與轉子直徑（WMOM-20261223-02）。
+
+        只換幾何：不抽亂數，尾流的擺動、進行中的陣風與亂流團都照舊。同樣的位置與直徑再套一次，輸出不變。
+
+        Args:
+            positions: 每台機組的位置，依機組順序。
+            rotor_diameter: 轉子直徑（公尺）。
+
+        Raises:
+            ValueError: 位置的數量和機組數不同。
+        """
+        if len(positions) != self._count:
+            raise ValueError(f"機組位置有 {len(positions)} 筆，機組有 {self._count} 台")
+        self._positions = list(positions)
+        self._rotor_diameter = rotor_diameter
+        self._meander_ref_distance_m = 3.0 * rotor_diameter  # 3D reference
+        self._propagation.set_positions(self._positions)
 
     def step(self, farm_wind: float, wind_direction: float,
              turbulence_intensity: float, dt: float,

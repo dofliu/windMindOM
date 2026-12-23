@@ -1,7 +1,7 @@
 # 2026-12-23 — 評估：3D 風場介面和 windMindOM 能不能整合（WMOM-20261223-01）
 
 - **Issue**：WMOM-20261223-01（done）；新開 WMOM-20261223-02 ～ -08（open，評估時確認的問題）
-- **決定**：DEC-20261223-01（**提議中**，等劉老師決定；決定之前不動工）
+- **決定**：DEC-20261223-01（寫的時候是提議中；同一天劉老師同意：「可以，方向就照建議，開始改尾流計算」，接著做的見 [`2026-12-23-wake-from-farm-coordinates.md`](2026-12-23-wake-from-farm-coordinates.md)）
 - **分支**：`claude/quirky-brahmagupta-896nn5`（從 main `e974c05`）
 - **劉老師**：「請你幫我評估一下目前我們的專案，是否有機會跟我上傳的這個⋯⋯系統做整合變成一個新的介面⋯⋯或者是另外再做一個新的系統介面出來。」
 - **交付**：[`docs/architecture/3d-interface-evaluation.md`](../../docs/architecture/3d-interface-evaluation.md)。只有文件，沒有動程式。

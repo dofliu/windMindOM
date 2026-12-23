@@ -442,7 +442,7 @@ File: `simulator/physics/wind_field.py`
 Status: **upgraded** (previously static offsets, now full spatial propagation)
 
 Implemented:
-- wind farm layout model with turbine positions (staggered 2-row grid)
+- wind farm layout model with turbine positions: the farm's own coordinates (`layout`, WMOM-20261223-02, DEC-20261223-02), or a built-in staggered 2-row grid whose spacing scales with the rotor diameter (7.08 D in a row, 4.95 D between rows — 500 m / 350 m for the Z72). The wake's rotor diameter follows the turbine type; before, every farm used the 500 m grid and the Z72's 70.65 m
 - gust front propagation across turbines with time delay
 - wind speed ramp propagation (gradual increase/decrease wave)
 - wind direction shift propagation
@@ -525,6 +525,7 @@ Bug fixes:
 
 Still missing:
 - curled-wake model for skewed inflow (yaw-deflection is handled via Bastankhah linear form; curled-wake adds counter-rotating vortex pair detail)
+- wake response to control (WMOM-20261223-03): a yawed healthy turbine loses no power, the wake is deflected to the wrong side, and a stopped or curtailed turbine keeps a full wake — do not use the live farm for wake-steering or derating studies yet
 
 ## 3. Not Yet Modeled
 

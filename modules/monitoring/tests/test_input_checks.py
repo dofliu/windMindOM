@@ -90,6 +90,9 @@ class _Broker:
     def switch_mode(self, ds_config: object, sim_config: SimulationConfig) -> None:
         self.rebuilds.append(sim_config)
 
+    def active_farm_layout(self) -> None:
+        """這座風場沒有設機組座標。"""
+
 
 @pytest.fixture
 def broker(tmp_path: Path) -> _Broker:
