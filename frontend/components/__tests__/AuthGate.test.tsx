@@ -26,7 +26,12 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 let shellMounts = 0;
 
-/** 代替 App 的畫面：記下掛了幾次。 */
+/**
+ * 代替 App 的畫面：記下掛了幾次。
+ *
+ * 次數在 `useEffect` 裡加，比畫面晚一步才跑：`findByTestId` 看到畫面就回來，機器忙的時候次數還沒加上去。
+ * 所以掛上之後要用 `waitFor` 等次數，不要直接檢查（WMOM-20261223-09）。
+ */
 function Shell() {
   const auth = useAuth();
   useEffect(() => {
@@ -128,7 +133,7 @@ describe('AuthGate', () => {
     await screen.findByText('登入 windMindOM');
     await signIn();
     expect(await screen.findByTestId('shell')).toHaveTextContent('shell:陳工程師');
-    expect(shellMounts).toBe(1);
+    await waitFor(() => expect(shellMounts).toBe(1));
     expect(requested).toEqual(['/api/auth/mode', '/api/auth/login']);
 
     fireEvent.click(screen.getByRole('button', { name: 'sign-out' }));
@@ -209,7 +214,7 @@ describe('AuthGate', () => {
     });
     renderGate();
     expect(await screen.findByTestId('shell')).toHaveTextContent('shell:陳工程師');
-    expect(shellMounts).toBe(1);
+    await waitFor(() => expect(shellMounts).toBe(1));
 
     storeSession('token-b', { id: 'acc-2', name: '王主管', role: 'supervisor' });
     act(() => {
@@ -218,7 +223,7 @@ describe('AuthGate', () => {
     });
 
     expect(await screen.findByTestId('shell')).toHaveTextContent('shell:王主管');
-    expect(shellMounts).toBe(2);
+    await waitFor(() => expect(shellMounts).toBe(2));
   });
 
   it('不要求登入：直接掛畫面（沒有登入頁）', async () => {
