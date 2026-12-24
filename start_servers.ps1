@@ -1,4 +1,4 @@
-# Set encoding to UTF8 to prevent any output encoding issues
+﻿# Set encoding to UTF8 to prevent any output encoding issues
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
 # Get project root path
@@ -27,28 +27,34 @@ if (Test-Path $EnvPath) {
     }
 }
 
-# 2. 自動清理佔用的埠號
+# 2. 埠號被佔用時，問過再關掉佔用的程式
+# 注意：變數不要叫 $pid——PowerShell 不分大小寫，$PID 是唯讀的內建變數（這個視窗自己的程序），關掉的會是自己。
 function Clear-Port ($Port) {
-    # 查找特定 Listening 埠號的連線資訊
-    $netstatOutput = netstat -ano
-    $found = $false
-    foreach ($line in $netstatOutput) {
+    $ownerIds = @()
+    foreach ($line in (netstat -ano)) {
         if ($line -match "LISTENING" -and $line -match ":$Port\s+") {
-            $parts = $line.Trim() -split "\s+"
-            $pid = $parts[-1]
-            if ($pid -and $pid -ne "0") {
-                Write-Host "偵測到埠號 $Port 已被佔用 (PID: $pid)，正在強制終止該程序..." -ForegroundColor Yellow
-                Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
-                $found = $true
+            $ownerId = ($line.Trim() -split "\s+")[-1]
+            if ($ownerId -and $ownerId -ne "0" -and $ownerIds -notcontains $ownerId) {
+                $ownerIds += $ownerId
             }
         }
     }
-    if ($found) {
+    foreach ($ownerId in $ownerIds) {
+        $ownerName = (Get-Process -Id $ownerId -ErrorAction SilentlyContinue).ProcessName
+        Write-Host "埠號 $Port 已被佔用：${ownerName}（PID ${ownerId}）。它可能是正在運轉的風場。" -ForegroundColor Yellow
+        $answer = Read-Host "要強制關掉它嗎？(y/N)"
+        if ($answer -ne "y") {
+            Write-Host "沒有關掉它，也沒有啟動 windMindOM。" -ForegroundColor Yellow
+            exit 1
+        }
+        Stop-Process -Id $ownerId -Force -ErrorAction SilentlyContinue
+    }
+    if ($ownerIds.Count -gt 0) {
         Start-Sleep -Seconds 1
     }
 }
 
-Write-Host "正在檢查並釋放埠號..." -ForegroundColor Gray
+Write-Host "正在檢查埠號..." -ForegroundColor Gray
 Clear-Port $BackendPort
 Clear-Port $FrontendPort
 

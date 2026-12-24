@@ -17,10 +17,12 @@
 | in_progress | 3 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 217 |
-| **total** | **235** |
+| done | 218 |
+| **total** | **236** |
 
-最後更新：2026-12-23（**WMOM-20261223-02 done**（DEC-20261223-02）：即時風場的尾流照風場自己的座標與機型的轉子直徑算。風場可以存座標（`layout`，公尺或經緯度，下一次啟動生效）；沒有座標的照舊用內建排列、間距改以轉子直徑為單位，Z72 逐位元不變、範例資料包不用重建。13 台 Z72 陸域場址西風 10 m/s 少發 22.9 % → 5.8 %；IEA 740-10-MW 參考風場的年發電量 +1.44 % / +0.96 %。劉老師同意 DEC-20261223-01 的方向（windMindOM 前面做 3D 入口，課堂版留在 claude.ai）。新開 **WMOM-20261223-10**（自然陣風的方向與提早結束，low）；審查時確認的三個舊問題開 **-11**（風場的文字與 profile 欄位沒檢查，`NaN` 會讓風場清單讀不到）、**-12**（切換風場和產生情境同時送到會寫錯風場）、**-13**（設定頁從 OPC DA 換回模擬沒有送出去），都是 low。-08 另一個工作階段在做，改 in_progress。open 13 / in_progress 3 / deferred 2 / done 217 = 235。詳見 `work-logs/2026-12/2026-12-23-wake-from-farm-coordinates.md`）。
+最後更新：2026-12-24（**WMOM-20261224-01 done**：啟動說明的示範帳號密碼與角色改正（都是 `demo1234`）；`start_servers.ps1` 埠被佔用時會關掉自己的視窗，改成問過再關佔用的程式；加尾流測試程式 `tools/wake_test.py`。open 13 / in_progress 3 / deferred 2 / done 218 = 236。詳見 `work-logs/2026-12/2026-12-24-startup-fixes.md`）。
+
+前次最後更新：2026-12-23（**WMOM-20261223-02 done**（DEC-20261223-02）：即時風場的尾流照風場自己的座標與機型的轉子直徑算。風場可以存座標（`layout`，公尺或經緯度，下一次啟動生效）；沒有座標的照舊用內建排列、間距改以轉子直徑為單位，Z72 逐位元不變、範例資料包不用重建。13 台 Z72 陸域場址西風 10 m/s 少發 22.9 % → 5.8 %；IEA 740-10-MW 參考風場的年發電量 +1.44 % / +0.96 %。劉老師同意 DEC-20261223-01 的方向（windMindOM 前面做 3D 入口，課堂版留在 claude.ai）。新開 **WMOM-20261223-10**（自然陣風的方向與提早結束，low）；審查時確認的三個舊問題開 **-11**（風場的文字與 profile 欄位沒檢查，`NaN` 會讓風場清單讀不到）、**-12**（切換風場和產生情境同時送到會寫錯風場）、**-13**（設定頁從 OPC DA 換回模擬沒有送出去），都是 low。-08 另一個工作階段在做，改 in_progress。open 13 / in_progress 3 / deferred 2 / done 217 = 235。詳見 `work-logs/2026-12/2026-12-23-wake-from-farm-coordinates.md`）。
 
 前次最後更新：2026-12-23（**WMOM-20261223-09 done**：偶爾失敗的前端測試 `AuthGate.test.tsx`——畫面出現了、掛上的次數還沒加上去就檢查，改成等它；只改測試。open 11 / in_progress 2 / deferred 2 / done 216 = 231。詳見 `work-logs/2026-12/2026-12-23-authgate-flaky-test.md`）。
 
@@ -2984,6 +2986,27 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Owner**: -
 - **Source**: WMOM-20261223-02 的審查，以前就有。資料源選 OPC DA 儲存之後，即時模擬停掉；再選回「物理模擬」儲存，頁面說「已儲存」、標題列寫「模擬」，後端還停在 OPC DA。要到「選擇資料來源」選即時模擬才會回來。
 - **Description**: 換回物理模擬要請後端切回即時模擬（`POST /api/source/select`）。注意：即時模擬本來就在跑時不能重送——沒開重啟續跑的伺服器會讓風場從頭開始（WMOM-20261217-01）。同一頁還有一個小問題可以一起修：基準風速與湍流強度顯示的是這個瀏覽器上次存的，不是風場現在的（機組數在 -02 已經改成顯示現在的）；風場在自動風況時應該看得出來。
+- **Depends on**: -
+
+---
+
+## 📌 2026-12-24 session 新增 issue（老師要自己啟動測試）
+
+### WMOM-20261224-01 — 啟動說明的示範密碼是錯的、一鍵啟動腳本會關掉自己的視窗
+
+- **Status**: done（2026-12-24。說明改成程式裡的密碼與角色；腳本改名變數、存成有 BOM 的 UTF-8、關掉佔用埠的程式之前先問；加 `tools/wake_test.py` 與測試。腳本在真的 Windows 上還沒跑過）
+- **Milestone**: -
+- **Priority**: medium
+- **Estimate**: 1 小時
+- **Owner**: Claude
+- **Source**: 劉老師 2026-12-24 問怎麼自己啟動測試，照文件走一遍時找到的。
+- **Description**:
+  1. `README.md` 與 `docs/STARTUP_GUIDE.md` 寫密碼是 `carol123` 這類，程式裡四個示範帳號都是 `demo1234`；`carol`、`owner` 的角色也寫錯（實際是總務與系統管理員）。說明還寫開發模式的兩行已經在 `.env` 裡，範本其實沒有。
+  2. `start_servers.ps1` 用 `$pid` 當變數，那是 PowerShell 唯讀的內建變數（自己的程序），埠被佔用時關掉的是自己的視窗。檔案沒有 BOM，Windows PowerShell 5.1 會用系統編碼讀中文。變數改對之後它會真的強制關掉佔用埠的程式，可能是正在運轉的風場，所以改成先問。
+  3. 比較順風與橫風時尾流的小程式放進 repo。
+- **Deliverable**:
+  - `README.md`、`docs/STARTUP_GUIDE.md`、`start_servers.ps1`、`tools/wake_test.py`、`tests/test_startup_files.py`
+- **Reference**: `work-logs/2026-12/2026-12-24-startup-fixes.md`
 - **Depends on**: -
 
 ---

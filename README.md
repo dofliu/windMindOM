@@ -67,13 +67,13 @@ npm run dev
 
 開 [http://localhost:3100](http://localhost:3100)。
 
-> **登入方式**：前端已實作真登入頁（JWT），dev 模式預設帳號：
+> **登入方式**：開發模式（`WMOM_DEV_MODE=true`）不登入也能用；要用帳號時有四個示範帳號，密碼都是 `demo1234`：
 > | 帳號 | 密碼 | 角色 |
 > |------|------|------|
-> | `alice` | `alice123` | EMPLOYEE（現場工程師） |
-> | `bob` | `bob123` | LEADER（班長） |
-> | `carol` | `carol123` | SUPERVISOR（主管） |
-> | `owner` | `owner123` | TREASURY（業主代表） |
+> | `alice` | `demo1234` | EMPLOYEE（現場工程師） |
+> | `bob` | `demo1234` | LEADER（班長） |
+> | `carol` | `demo1234` | TREASURY（總務 / 庫管） |
+> | `owner` | `demo1234` | ADMIN（系統管理員，看得到只給主管的畫面） |
 >
 > 生產環境需設 `WMOM_JWT_SECRET` 環境變數，未設會 raise（安全預設）。
 

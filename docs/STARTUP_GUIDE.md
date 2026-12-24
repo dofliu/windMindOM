@@ -9,7 +9,8 @@
 
 ## ⚡ 一鍵啟動 (推薦)
 
-我們提供了一個 PowerShell 腳本，會自動清理目前被佔用的埠號（預設為 `8100` 與 `3100`），並分別在獨立的新視窗中啟動後端與前端服務。
+我們提供了一個 PowerShell 腳本，分別在獨立的新視窗中啟動後端與前端服務。埠號（預設 `8100` 與 `3100`）被佔用時，會先列出是哪個程式、問過才關掉它。
+第一次使用前，先照下面「手動啟動步驟」建好 `.env`、裝好 Python 與 Node.js 的依賴。
 
 ### 使用步驟：
 1. 以系統管理員或一般使用者開啟 PowerShell。
@@ -34,7 +35,7 @@
 ```powershell
 copy .env.example .env
 ```
-確保含有以下開發測試必備設定（預設已在 `.env` 中開啟）：
+再加上這兩行開發測試的設定（`.env.example` 裡沒有）：
 ```ini
 WMOM_DEV_MODE=true
 WMOM_JWT_SECRET=super_secret_dev_key_for_wind_mind_om
@@ -71,21 +72,36 @@ WMOM_JWT_SECRET=super_secret_dev_key_for_wind_mind_om
 
 ## 🔑 測試登入帳號
 
-系統目前已強制啟用真驗證（JWT + RBAC），在開發測試模式下可直接使用以下帳密登入：
+開發模式（`.env` 有 `WMOM_DEV_MODE=true`）不登入也能用。要用帳號測試時有四個示範帳號，**密碼都是 `demo1234`**：
 
 | 帳號 (Username) | 密碼 (Password) | 角色 (Role) | 用途說明 |
 | :--- | :--- | :--- | :--- |
-| `alice` | `alice123` | EMPLOYEE | 現場工程師 (Field Engineer) |
-| `bob` | `bob123` | LEADER | 班長 (Work Order Dispatcher) |
-| `carol` | `carol123` | SUPERVISOR | 運維主管 (Sign-off Manager) |
-| `owner` | `owner123` | TREASURY | 業主代表 (Financial Rep) |
+| `alice` | `demo1234` | EMPLOYEE | 現場工程師 (Field Engineer) |
+| `bob` | `demo1234` | LEADER | 班長 (Work Order Dispatcher) |
+| `carol` | `demo1234` | TREASURY | 總務 / 庫管 |
+| `owner` | `demo1234` | ADMIN | 系統管理員，看得到只給主管的畫面 |
+
+沒有設 `WMOM_DEV_MODE=true` 時沒有這些帳號。
+
+---
+
+## 🌬 測試尾流
+
+伺服器開著時，另開一個終端機，在專案根目錄執行（約一分鐘）：
+
+```powershell
+python tools/wake_test.py
+```
+
+它會另建一座 5 台排成東西向一排的風場，比較西風（沿著整排吹）和北風（橫著吹）：西風時後面四台的風速約少 15–18 %，
+北風時都是 0 %。原來的風場資料不會動到；測完用畫面左下的風場選單切回去。要換成自己的場址，改檔案開頭的 `POSITIONS`。
 
 ---
 
 ## ⚙ 疑難排解 (Troubleshooting)
 
 ### 1. 埠號衝突 (Address already in use / Port in use)
-若啟動時提示埠號已佔用，可使用一鍵啟動腳本 `./start_servers.ps1` 自動清理，或者在 PowerShell 中執行以下命令手動強制關閉程序：
+若啟動時提示埠號已佔用，可使用一鍵啟動腳本 `./start_servers.ps1`（問過才關掉佔用的程式），或者在 PowerShell 中執行以下命令手動強制關閉程序：
 * **找出佔用埠號的 PID**（以 8100 為例）：
   ```powershell
   netstat -ano | findstr 8100
