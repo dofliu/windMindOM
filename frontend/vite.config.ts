@@ -22,6 +22,11 @@ export default defineConfig(({ mode }) => {
             target: backendUrl,
             changeOrigin: true,
           },
+          // 3D 頁（WMOM-20261229-01）：要和前端同一個來源，前端才能操作內嵌框裡的頁面
+          '/farm3d': {
+            target: backendUrl,
+            changeOrigin: true,
+          },
           '/ws': {
             target: wsUrl,
             ws: true,

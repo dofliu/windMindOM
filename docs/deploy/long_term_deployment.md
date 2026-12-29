@@ -401,6 +401,32 @@ print(answer["status"], answer.get("backfill"))
 - 座標登入的人都看得到（`GET /api/farms`），不會出現在對外 API 與資料包。格式和會被擋下的情況見
   [`docs/API_GUIDE.md`](../API_GUIDE.md) 的「Turbine coordinates」。
 
+### 6.6 （選用）3D 風場入口
+
+登入之後的第一個畫面可以是 3D 的風場（側欄「3D 風場」）。3D 頁的檔案不在 repo 裡，要在這台電腦匯入一次：
+
+1. 從 claude.ai 下載 3D 頁的檔案（`index.html` 和它旁邊的資料檔），放在一個資料夾，或整包 zip。
+2. 執行匯入（會下載三個程式庫並核對內容；這台電腦沒有外網時，先在別台下載好，用 `--lib-dir` 指定）：
+
+   ```powershell
+   cd C:\windMindOM
+   .\.venv\Scripts\python tools\import_farm3d_page.py D:\下載\3D頁
+   ```
+
+   整理好的檔案放在 `<FARM_DATA_DIR>/farm3d_page`（要放別處時在 `.env` 設 `FARM3D_DIR`）。有密碼的資料檔不會複製。
+   Docker：檔案先放進 `./backups/3d`，再 `docker compose exec backend python tools/import_farm3d_page.py /backup/3d`。
+3. 瀏覽器重新整理，側欄出現「3D 風場」。伺服器不用重啟。
+4. 目前的風場不是 3D 頁的那個場址時，畫面會說明；主管在那裡按「建立並切換過去」。**要歷史資料就在這一步選**
+   （7 或 30 天），風場開始跑之後就不能再往前補。原來的風場停下來、資料都留著。
+
+三種模式：**運維**是現在這座風場即時的樣子；**開發**是 3D 頁自己的建造流程；**研究**是 3D 頁自己的尾流研究，用的是它附的
+示範風況，不是這座風場的資料。
+
+- 看的那台電腦要有一般的顯示功能，瀏覽器開著硬體加速；看的時候不需要外網。
+- 換了新版的 3D 頁、或升級後畫面說「用舊版的匯入工具整理的」：再執行一次第 2 步。
+- 備份不含這個資料夾：3D 頁的原始檔自己留著，換電腦時重新匯入。
+- 3D 頁的檔案要登入才拿得到，內容（場址座標、地景）登入的人都看得到。
+
 ---
 
 ## 7. 驗收清單
@@ -415,7 +441,8 @@ print(answer["status"], answer.get("backfill"))
 | 4 | 不登入連即時資料的 WebSocket（下面的指令） | 約 5 秒後印出 `關閉碼 4401`（正式模式擋住；沒擋的話會一直收到讀值，WMOM-20261210-02） |
 | 5 | 帶金鑰打 `/api/ext/v1/status`（下面的指令） | 200，`other_endpoints_require_login: true` |
 | 6 | 部署的電腦重開機，等 2 分鐘 | 服務自己起來；風場總覽接著跑，log 有 `resumed from checkpoint` |
-| 7 | 隔天看 `C:\windMindOM-data\farms\<風場>\live_archive\` | 開始出現每日的 `.parquet`（熱資料天數過了之後） |
+| 7 | （有匯入 3D 頁時）側欄「3D 風場」 | 機組在轉，上方的風場時間往前走；點機組看得到讀值 |
+| 8 | 隔天看 `C:\windMindOM-data\farms\<風場>\live_archive\` | 開始出現每日的 `.parquet`（熱資料天數過了之後） |
 
 第 4 項：在另一台電腦的瀏覽器開 `http://<IP>:8100`（停在登入頁、不要登入；https 的網頁連不了 `ws://`），按 F12 →「Console」貼上：
 
@@ -586,6 +613,8 @@ WMOM-20261207-01（2026-12-07）：14 台 Z72、正式部署的設定（強制�
 | 管理員忘記密碼 | `manage_users.py set-password admin`（在部署的電腦上執行） |
 | 網頁一直轉圈、資料不動 | 看 `/api/health` 的 `sourceActive`；false 就看 log 的 `自動啟動即時模擬失敗` |
 | 打開是空白頁 / 404 | 沒建前端：`frontend` 裡 `npm run build`，確認 `.env` 有 `WMOM_FRONTEND_DIST=frontend/dist`，重啟服務 |
+| 3D 畫面說「網站沒有把 /farm3d 轉給後端」 | 用 nginx 提供前端、設定檔是舊的：照 `deploys/nginx/windmindom.conf` 加上 `location /farm3d/` 那一段，重新載入 nginx |
+| 3D 畫面很頓或載入太久 | 瀏覽器的硬體加速沒開（Chrome：設定 → 系統 → 使用圖形加速功能）；或這台電腦的顯示功能不夠，改用風場總覽 |
 | 電腦睡著或關機很久 | 6 小時內：重啟後全速補跑，資料連續。超過 6 小時：時鐘直接跳到現在，中間沒有資料（之後照常） |
 | 埠 8100 被占用 | log 有 `Port 8100 appears to be in use`：`netstat -ano \| findstr :8100` 找到 PID 關掉，或 `.env` 改 `BACKEND_PORT` |
 | 磁碟快滿 | 先清 log 與舊備份；不夠就把 `WMOM_RAW_RETENTION_DAYS` 調小（例：90）重啟，下一次保留期整理就刪掉較舊的日檔 |
