@@ -45,6 +45,22 @@ describe('SourceSelectPage', () => {
     expect(screen.queryByText('調閱過去情境')).not.toBeInTheDocument();
   });
 
+  it('有匯入 3D 頁時可以先看 3D，不送出來源的選擇；沒有匯入就沒有這個按鈕（WMOM-20261229-01）', () => {
+    const onSelect = vi.fn();
+    const onBrowse3D = vi.fn();
+    render(
+      <ThemeProvider>
+        <SourceSelectPage onSelect={onSelect} onBrowse3D={onBrowse3D} />
+      </ThemeProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '先看 3D 畫面' }));
+    expect(onBrowse3D).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+    cleanup();
+    renderPage(onSelect);
+    expect(screen.queryByRole('button', { name: '先看 3D 畫面' })).not.toBeInTheDocument();
+  });
+
   it('點「調閱過去情境」→ onSelect("observe")', async () => {
     const onSelect = vi.fn();
     renderPage(onSelect);

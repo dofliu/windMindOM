@@ -11,7 +11,7 @@
  * useMaintenanceData / useI18n / useSettings）以及 Modal 流程都保留原本連線。
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMockTurbineData } from './hooks/useMockTurbineData';
 import { useRealtimeData } from './hooks/useRealtimeData';
 import { useMaintenanceData } from './hooks/useMaintenanceData';
@@ -52,6 +52,7 @@ import { Btn, Sidebar, type NavItem } from './components/ui';
 import { dataSourceLabel, parseActiveFarm, type ActiveFarmLite } from './utils/farmHeader';
 import { sourceCardToMode } from './utils/sourceMode';
 import { useSourceGate, type SourceMode, type SelectResult } from './hooks/useSourceGate';
+import { useFarm3DStatus } from './hooks/useFarm3DStatus';
 import { authFetch } from './services/authClient';
 import { ScenarioMountProvider, useScenarioMount } from './contexts/ScenarioMountContext';
 import { type ScenarioMountRequest } from './components/ScenarioDetail';
@@ -59,7 +60,11 @@ import { wtIdToTurbineIndex } from './utils/turbineNaming';
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8100';
 
+// 3D 入口（WMOM-20261229-01）：用到才下載
+const Farm3DView = React.lazy(() => import('./components/farm3d/Farm3DView'));
+
 type ViewId =
+  | 'farm3d'
   | 'overview'
   | 'turbine'
   | 'maintenance'
@@ -75,6 +80,7 @@ type ViewId =
   | 'settings';
 
 const PRIMARY_NAV: NavItem[] = [
+  { id: 'farm3d', iconId: 'farm3d', labelEn: '3D Farm', labelZh: '3D 風場' },
   { id: 'overview', iconId: 'overview', labelEn: 'Farm Overview', labelZh: '風場總覽' },
   { id: 'turbine', iconId: 'turbine', labelEn: 'Turbine Detail', labelZh: '風機細節' },
   { id: 'maintenance', iconId: 'maintenance', labelEn: 'Maintenance', labelZh: '維護中心' },
@@ -160,6 +166,24 @@ const AppShell: React.FC = () => {
   const [view, setView] = useState<ViewId>('overview');
   const [selectedTurbine, setSelectedTurbine] = useState<TurbineData | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // ── 3D 入口（WMOM-20261229-01）──
+  // 有匯入 3D 頁、不是 Demo 資料時才有；寬螢幕第一次打開就是它，手機與沒有 3D 頁的部署照舊是風場總覽。
+  // 打開過就留著（切到別頁只是藏起來），回來不用重新載入。
+  const importedPage = useFarm3DStatus(auth.isAuthenticated);
+  const farm3dStatus = useMock ? null : importedPage;
+  const [farm3dOpened, setFarm3dOpened] = useState(false);
+  const [browsing3d, setBrowsing3d] = useState(false); // 還沒選資料來源就先看 3D（開發 / 研究）
+  const firstScreenChosen = useRef(false);
+  useEffect(() => {
+    if (view === 'farm3d') setFarm3dOpened(true);
+    if (view !== 'overview') firstScreenChosen.current = true;
+  }, [view]);
+  useEffect(() => {
+    if (!farm3dStatus || firstScreenChosen.current || window.innerWidth < 768) return;
+    firstScreenChosen.current = true;
+    setView('farm3d');
+  }, [farm3dStatus]);
   // `TurbineDetail` header『安排檢查』鈕深連結（WMOM-20260925-05）：帶入的
   // turbine_id 只在下一次 `view === 'workflow'` mount 時讀一次（見 WorkflowPage
   // `initialInspectionTurbineId` prop docstring），故不需要在切走後清空。
@@ -253,7 +277,8 @@ const AppShell: React.FC = () => {
     // id→mode 抽到 utils/sourceMode 的純函式（可測 + 涵蓋全 4 卡）：'scenario' 卡→scenario（simulator
     // 供批次、不自由跑，DEC-20260720-01 PR B）、simulation→simulation（自由跑）、observe→view、live→live。
     const mode: SourceMode = sourceCardToMode(id);
-    const targetView: ViewId = id === 'scenario' || id === 'observe' ? 'scenario' : 'overview';
+    const liveView: ViewId = farm3dStatus && window.innerWidth >= 768 ? 'farm3d' : 'overview';
+    const targetView: ViewId = id === 'scenario' || id === 'observe' ? 'scenario' : liveView;
     const result = await selectMode(mode);
     if (result.ok) setView(targetView);
     return result; // 交回 SourceSelectPage 顯示失敗回饋（如 403）
@@ -276,7 +301,9 @@ const AppShell: React.FC = () => {
   const handleNavSelect = useCallback(
     (id: string, opts?: { inspectionTurbineId?: string }) => {
       const next = id as ViewId;
+      firstScreenChosen.current = true;
       setView(next);
+      if (next !== 'farm3d') setBrowsing3d(false); // 其他頁面要先選資料來源
       if (next === 'turbine') {
         if (!selectedTurbine && effectiveTurbines.length > 0) {
           setSelectedTurbine(effectiveTurbines[0]);
@@ -302,6 +329,17 @@ const AppShell: React.FC = () => {
       setInspectionDeepLinkTurbineId(opts?.inspectionTurbineId);
     },
     [selectedTurbine, effectiveTurbines, scenarioMount],
+  );
+
+  // 3D 畫面上點「風機細節」：用機組編號（WT003）找到那一台
+  const handleOpenTurbineById = useCallback(
+    (turbineId: string) => {
+      const match = turbines.find(t => t.id === wtIdToTurbineIndex(turbineId));
+      if (!match) return;
+      setBrowsing3d(false);
+      handleSelectTurbine(match);
+    },
+    [turbines, handleSelectTurbine],
   );
 
   // 把 selectedTurbine 同步到目前有效資料源的最新版本——情境掛載中須比對
@@ -368,8 +406,8 @@ const AppShell: React.FC = () => {
 
   // 選單依登入的角色收起來（WMOM-20261210-05：以前員工看得到全部 13 個，成本模型點進去 403）
   const primaryNav: NavItem[] = useMemo(
-    () => PRIMARY_NAV.filter(n => canSeeView(n.id, role)),
-    [role],
+    () => PRIMARY_NAV.filter(n => canSeeView(n.id, role) && (n.id !== 'farm3d' || farm3dStatus !== null)),
+    [role, farm3dStatus],
   );
   const secondaryNav: NavItem[] = useMemo(
     () =>
@@ -379,7 +417,7 @@ const AppShell: React.FC = () => {
     [faultCount, role],
   );
   // 換成看不到這一頁的角色（不要求登入的伺服器上，在主管的頁面時改用員工帳號登入）→ 回總覽
-  const viewAllowed = canSeeView(view, role);
+  const viewAllowed = canSeeView(view, role) && (view !== 'farm3d' || farm3dStatus !== null);
   useEffect(() => {
     if (!viewAllowed) setView('overview');
   }, [viewAllowed]);
@@ -389,6 +427,8 @@ const AppShell: React.FC = () => {
     // 看不到的頁面連一次都不掛（掛上就會送它的 API）；上面的 effect 會換回總覽
     if (!viewAllowed) return null;
     switch (view) {
+      case 'farm3d':
+        return null; // 在 <main> 裡另外掛著（切走時只藏起來）
       case 'overview':
         return (
           <FarmOverview
@@ -503,7 +543,7 @@ const AppShell: React.FC = () => {
       </div>
     );
   }
-  if (!sourceActive) {
+  if (!sourceActive && !browsing3d) {
     return (
       <>
         <SourceSelectPage
@@ -511,6 +551,14 @@ const AppShell: React.FC = () => {
           onSelect={handleSelectSource}
           onToggleLang={() => setLang(lang === 'zh' ? 'en' : 'zh')}
           showScenarioCards={canSeeView('scenario', role)}
+          onBrowse3D={
+            farm3dStatus
+              ? () => {
+                  setView('farm3d');
+                  setBrowsing3d(true);
+                }
+              : undefined
+          }
         />
         {auth.loginOpen && (
           <LoginPage
@@ -559,7 +607,7 @@ const AppShell: React.FC = () => {
         style={{
           flex: 1,
           minWidth: 0,
-          padding: '28px 36px',
+          padding: view === 'farm3d' ? 0 : '28px 36px',
         }}
       >
         {/* Mobile menu toggle */}
@@ -588,7 +636,7 @@ const AppShell: React.FC = () => {
         `}</style>
 
         {/* Farm context strip（#3 狀態可見性：header 顯示當前風場 + 資料來源） */}
-        {activeFarm && (
+        {activeFarm && view !== 'farm3d' && (
           <div
             aria-label={lang === 'zh' ? '當前風場' : 'Active farm'}
             style={{
@@ -613,6 +661,26 @@ const AppShell: React.FC = () => {
           </div>
         )}
 
+        {farm3dOpened && farm3dStatus && (
+          <React.Suspense fallback={null}>
+            <Farm3DView
+              lang={lang}
+              active={view === 'farm3d'}
+              status={farm3dStatus}
+              farmName={activeFarm?.name ?? ''}
+              initialMode={browsing3d ? 'dev' : 'om'}
+              canCreateFarm={canSeeAnswers(role)}
+              panels={
+                canSeeView('operations', role)
+                  ? [{ id: 'operations', label: lang === 'zh' ? '營運' : 'Operations', node: <OperationsPage lang={lang} /> }]
+                  : []
+              }
+              onOpenTurbine={handleOpenTurbineById}
+              onOpenOrders={() => handleNavSelect('workflow')}
+              onOpenOverview={() => handleNavSelect('overview')}
+            />
+          </React.Suspense>
+        )}
         {renderContent()}
       </main>
 

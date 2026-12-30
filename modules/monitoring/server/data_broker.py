@@ -425,6 +425,10 @@ class DataBroker:
             return DEFAULT_SITE_TIMEZONE
         return farm.timezone
 
+    def active_farm_timezone(self) -> str:
+        """目前風場的時區（IANA 名稱）；查不到風場、或存的名稱在本機無效時是預設值。"""
+        return self._active_farm_timezone()
+
     def _active_farm_spec(self) -> Optional["TurbineSpec"]:
         """目前風場存的機型參數（WMOM-20261202-01）；風場沒有存、或存的讀不出來時回 None（＝預設的 Z72）。
 

@@ -28,6 +28,9 @@ from simulator.physics.wind_field import TurbinePosition
 # 有上限——風場模型在那之前一直留著它
 MAX_FARM_EXTENT_M: float = 50_000.0
 
+# 兩份座標的「同一個位置」：四捨五入與換算的誤差遠小於它，相鄰機組的間距遠大於它（:func:`same_layout`）
+SAME_PLACE_M: float = 50.0
+
 _METRES: Tuple[str, str] = ("x_m", "y_m")
 _DEGREES: Tuple[str, str] = ("lat", "lon")
 # 絕對值的上限；公尺座標的 10,000 km 夠放 TWD97、UTM 這類平面座標的數字。帶分帶號的東距（例如 CGCS2000 的 4,050 萬）
@@ -158,6 +161,25 @@ def check_spacing(positions: Optional[Sequence[TurbinePosition]], rotor_diameter
     if nearest < rotor_diameter:
         raise InputError(f"{first} 和 {second} 只相距 {math.floor(nearest * 10) / 10:.1f} m，比轉子直徑 {rotor_diameter:g} m 還近："
                          "請檢查座標或機型")
+
+
+def same_layout(first: Optional[FarmLayout], second: Optional[FarmLayout]) -> bool:
+    """兩份座標是不是同一座風場的排列：台數一樣，以各自的重心為原點時每一台都在同一個位置（WMOM-20261229-01）。
+
+    公尺座標的原點是任意的、經緯度的以風場中心為原點，所以先各自置中再比。
+
+    Args:
+        first: 檢查過的座標；None＝沒有座標。
+        second: 同上。
+
+    Returns:
+        對得上時是 True；任一邊沒有座標時是 False。
+    """
+    if first is None or second is None or len(first.positions) != len(second.positions):
+        return False
+    a, b = (np.array([[p.x, p.y] for p in layout.positions]) for layout in (first, second))
+    apart = np.linalg.norm((a - a.mean(axis=0)) - (b - b.mean(axis=0)), axis=1)
+    return bool(apart.max() <= SAME_PLACE_M)
 
 
 def positions_record(positions: Optional[Sequence[TurbinePosition]]) -> Optional[List[List[float]]]:

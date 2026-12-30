@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 13 |
+| open | 14 |
 | in_progress | 3 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 218 |
-| **total** | **236** |
+| done | 219 |
+| **total** | **238** |
 
-最後更新：2026-12-24（**WMOM-20261224-01 done**：啟動說明的示範帳號密碼與角色改正（都是 `demo1234`）；`start_servers.ps1` 埠被佔用時會關掉自己的視窗，改成問過再關佔用的程式；加尾流測試程式 `tools/wake_test.py`。open 13 / in_progress 3 / deferred 2 / done 218 = 236。詳見 `work-logs/2026-12/2026-12-24-startup-fixes.md`）。
+最後更新：2026-12-29（**WMOM-20261229-01 done**（DEC-20261229-01）：正式的 3D 風場入口——打開就是目前的風場，每台機組照自己的轉速、葉片角、機艙方向轉，顏色是 PLC 看得到的狀態，點機組看讀值、事件碼、工單與準備卡，服務車開到施工中的那台；另有開發、研究兩種模式。3D 頁由匯入工具放在部署的電腦上，要登入、不需要外網。新開 -02（維修動畫依警報碼挑）。open 14 / in_progress 3 / deferred 2 / done 219 = 238。詳見 `work-logs/2026-12/2026-12-29-3d-entrance.md`）。
+
+前次最後更新：2026-12-24（**WMOM-20261224-01 done**：啟動說明的示範帳號密碼與角色改正（都是 `demo1234`）；`start_servers.ps1` 埠被佔用時會關掉自己的視窗，改成問過再關佔用的程式；加尾流測試程式 `tools/wake_test.py`。open 13 / in_progress 3 / deferred 2 / done 218 = 236。詳見 `work-logs/2026-12/2026-12-24-startup-fixes.md`）。
 
 前次最後更新：2026-12-23（**WMOM-20261223-02 done**（DEC-20261223-02）：即時風場的尾流照風場自己的座標與機型的轉子直徑算。風場可以存座標（`layout`，公尺或經緯度，下一次啟動生效）；沒有座標的照舊用內建排列、間距改以轉子直徑為單位，Z72 逐位元不變、範例資料包不用重建。13 台 Z72 陸域場址西風 10 m/s 少發 22.9 % → 5.8 %；IEA 740-10-MW 參考風場的年發電量 +1.44 % / +0.96 %。劉老師同意 DEC-20261223-01 的方向（windMindOM 前面做 3D 入口，課堂版留在 claude.ai）。新開 **WMOM-20261223-10**（自然陣風的方向與提早結束，low）；審查時確認的三個舊問題開 **-11**（風場的文字與 profile 欄位沒檢查，`NaN` 會讓風場清單讀不到）、**-12**（切換風場和產生情境同時送到會寫錯風場）、**-13**（設定頁從 OPC DA 換回模擬沒有送出去），都是 low。-08 另一個工作階段在做，改 in_progress。open 13 / in_progress 3 / deferred 2 / done 217 = 235。詳見 `work-logs/2026-12/2026-12-23-wake-from-farm-coordinates.md`）。
 
@@ -3007,6 +3009,35 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Deliverable**:
   - `README.md`、`docs/STARTUP_GUIDE.md`、`start_servers.ps1`、`tools/wake_test.py`、`tests/test_startup_files.py`
 - **Reference**: `work-logs/2026-12/2026-12-24-startup-fixes.md`
+
+### WMOM-20261229-01 — 3D 風場入口：開發 / 運維 / 研究三種模式（DEC-20261223-01 的第 0、1 階段）
+
+- **Status**: done（2026-12-29，DEC-20261229-01。詳見 `work-logs/2026-12/2026-12-29-3d-entrance.md`）
+- **Milestone**: 3D 入口第 0、1 階段（DEC-20261223-01）
+- **Priority**: high
+- **Estimate**: 2 天
+- **Owner**: Claude
+- **Source**: 劉老師 2026-12-29：在要用的電腦上試過，「兩個場景都很順，開始做正式的 3D 入口」。
+- **Description**: 評估文件 §8 的第 0 階段剩下的（匯入工具、3D 頁的小修改、自動檢查）和第 1 階段（打開就是即時的 3D 風場）。
+- **Acceptance**（評估 §8）：
+  - 拔掉外網打得開；連接用到的名字少一個就說明；全部機組偏 0.01° 時流體模擬的增益小於 0.1 %。
+  - 一個故障從跳機到修好，3D、工單、可用率對得上；同一個警報碼，真故障和干擾看起來一樣；電網停機的機組畫成停機；一般員工看不到故障原因和收支；連續三天以上（風場時間）3D 還跟得上。
+- **Deliverable**:
+  - `tools/import_farm3d_page.py`、`tools/check_farm3d.cjs`、`modules/monitoring/server/farm3d_page.py`、`modules/monitoring/server/routers/farm3d.py`
+  - `frontend/components/farm3d/`、`frontend/services/farm3dService.ts`、`frontend/hooks/useFarm3DStatus.ts`
+  - 部署流程 §6.6、`docs/STARTUP_GUIDE.md`「3D 風場」
+
+### WMOM-20261229-02 — 3D 的維修動畫依警報碼挑
+
+- **Status**: open
+- **Milestone**: 3D 入口（DEC-20261223-01）
+- **Priority**: low
+- **Estimate**: 1 天
+- **Owner**: -
+- **Source**: WMOM-20261229-01。評估 §8 第 1 階段列的「警報碼與維修動畫的對照表」還沒做：現在施工中的工單只讓服務車開到那台機組，不播維修過程。
+- **Description**: 3D 頁有各種零件的維修示範。工單施工中時，依工單上的**警報碼**（不是故障原因）對應一段示範，標明「處理過程為示意」；沒有對應的碼只派車。
+  對照表要涵蓋模擬器會送出的每個碼（寫「沒有示範」也算）。Z72 沒有齒輪箱，不能挑到齒輪箱的示範。
+- **Depends on**: WMOM-20261229-01
 - **Depends on**: -
 
 ---

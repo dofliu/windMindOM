@@ -571,6 +571,8 @@ def test_the_scenario_sources_are_for_supervisors(client: TestClient, monkeypatc
 REVIEWED_ANY_LOGIN_GETS: Dict[str, str] = {
     "/api/turbines": "hide_answers",
     "/api/turbines/farm-status": "各狀態的機組數與總功率",
+    "/api/farm3d/status": "3D 頁匯入了沒有、場址座標",
+    "/api/farm3d/live": "狀態只由 PLC 看得到的東西決定（scene_state；test_farm3d.py 檢查不帶答案）",
     "/api/turbines/farm-trend": "總功率與平均風速",
     "/api/turbines/{turbine_id}": "hide_answers",
     "/api/turbines/{turbine_id}/history": "visible_history_rows + visible_events",
@@ -622,6 +624,7 @@ REVIEWED_ANY_LOGIN_GETS: Dict[str, str] = {
 REVIEWED_UNGATED_GETS = {
     "/api/health", "/api/auth/mode",                              # 不用登入
     "/api/auth/me", "/api/auth/users", "/api/auth/api-keys",      # 函式參數裡驗 token / 管理員
+    "/farm3d/{name:path}",                                        # 3D 頁的檔案：強制登入時函式裡驗通行證
     "/docs", "/docs/oauth2-redirect", "/openapi.json", "/redoc",  # FastAPI 的 API 文件
 }
 

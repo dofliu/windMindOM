@@ -436,6 +436,8 @@ from server.routers.source import router as source_router  # noqa: E402
 # WMOM-20261125-02：對外唯讀 API（外部系統以 API 金鑰取可觀測資料與警報）
 from server.routers.external import router as external_router  # noqa: E402
 from server.routers.operations import router as operations_router  # noqa: E402
+# WMOM-20261229-01：3D 入口（匯入好的 3D 頁與它要的即時資料）
+from server.routers.farm3d import router as farm3d_router  # noqa: E402
 
 # WMOM-20260504-07 + -20260509-05: cost module routers (M2 cost API + ledger query)
 from modules.cost.routers import (  # noqa: E402
@@ -477,6 +479,7 @@ app.include_router(replay_router)
 app.include_router(source_router)
 app.include_router(external_router)
 app.include_router(operations_router)
+app.include_router(farm3d_router)
 app.include_router(cost_router)
 app.include_router(cost_ledger_router)
 app.include_router(workflow_router)

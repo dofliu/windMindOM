@@ -79,9 +79,17 @@ interface Props {
    * 選這兩種來源。預設顯示。
    */
   showScenarioCards?: boolean;
+  /** 不選來源、先看 3D 的開發與研究模式；沒有匯入 3D 頁時不傳（WMOM-20261229-01）。 */
+  onBrowse3D?: () => void;
 }
 
-const SourceSelectPage: React.FC<Props> = ({ lang = 'zh', onSelect, onToggleLang, showScenarioCards = true }) => {
+const SourceSelectPage: React.FC<Props> = ({
+  lang = 'zh',
+  onSelect,
+  onToggleLang,
+  showScenarioCards = true,
+  onBrowse3D,
+}) => {
   const { C } = useTheme();
   const u = (en: string, zh: string) => (lang === 'zh' ? zh : en);
   const [busy, setBusy] = useState<SourceCardId | null>(null);
@@ -185,6 +193,15 @@ const SourceSelectPage: React.FC<Props> = ({ lang = 'zh', onSelect, onToggleLang
             </Card>
           ))}
         </div>
+
+        {onBrowse3D && (
+          <div style={{ marginTop: 20, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <Btn onClick={onBrowse3D}>{u('Open the 3D view first', '先看 3D 畫面')}</Btn>
+            <span style={{ fontSize: 13, color: C.sub }}>
+              {u('Development and research modes need no data source.', '開發與研究兩種模式不用選資料來源。')}
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );

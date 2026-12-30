@@ -15,6 +15,7 @@ export const Logo: React.FC<{ color?: string; size?: number }> = ({ color = 'cur
 );
 
 export type NavIconId =
+  | 'farm3d'
   | 'overview'
   | 'turbine'
   | 'maintenance'
@@ -38,6 +39,12 @@ export const NavIcon: React.FC<{ id: NavIconId; color?: string; size?: number }>
   const common = { stroke, strokeWidth: 1.6, fill: 'none' } as const;
   const cap = { ...common, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
   const m: Record<NavIconId, React.ReactNode> = {
+    farm3d: (
+      <g {...cap}>
+        <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" />
+        <path d="M4 7.5l8 4.5 8-4.5M12 12v9" />
+      </g>
+    ),
     overview: (
       <g {...common}>
         <rect x="3" y="3" width="7" height="7" rx="1" />

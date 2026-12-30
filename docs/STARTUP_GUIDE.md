@@ -98,6 +98,19 @@ python tools/wake_test.py
 
 ---
 
+## 🧊 3D 風場
+
+3D 頁的檔案不在 repo 裡。從 claude.ai 下載 3D 頁的檔案（`index.html` 和它旁邊的資料檔），放在一個資料夾，在專案根目錄執行一次：
+
+```powershell
+python tools/import_farm3d_page.py D:\下載\3D頁
+```
+
+瀏覽器重新整理，左邊最上面就有「3D 風場」（選了資料來源之後；選之前也可以按「先看 3D 畫面」）。第一次打開運維模式時，
+照畫面上的說明按「建立並切換過去」。說明見[部署流程 §6.6](deploy/long_term_deployment.md)。
+
+---
+
 ## ⚙ 疑難排解 (Troubleshooting)
 
 ### 1. 埠號衝突 (Address already in use / Port in use)
