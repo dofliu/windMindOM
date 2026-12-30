@@ -7,7 +7,7 @@ import { workOrderApi } from '../../../services/workOrderService';
 import { ORDER_INTERVAL_MS, SCENE_INTERVAL_MS, useLiveScene } from '../useLiveScene';
 
 const scene = (more: Partial<service.SceneSnapshot> = {}, state: service.SceneState = 'run'): service.SceneSnapshot => ({
-  live: true, source: 'simulation', farm_id: 'f1', time: 't', local_time: 't',
+  live: true, source: 'simulation', farm_id: 'f1', farm_matches: true, time: 't', local_time: 't',
   turbines: [{ turbine_id: 'A', state, wind_m_s: 8, wind_from_deg: 0, power_mw: 1, rotor_rpm: 1, pitch_deg: 0, heading_deg: 0, codes: [] }],
   ...more,
 });
@@ -75,8 +75,19 @@ describe('useLiveScene', () => {
     expect(result.current.log).toEqual([]);
   });
 
+  it('換了風場，還沒讀到新的工單之前不拿舊的（機組編號會一樣）', async () => {
+    list.mockResolvedValue({ items: [{ id: 'o1' }], total: 1 } as unknown as Awaited<ReturnType<typeof workOrderApi.list>>);
+    const { result } = renderHook(() => useLiveScene(true));
+    await tick(0);
+    expect(result.current.orders).toHaveLength(1);
+    list.mockRejectedValue(new Error('讀不到'));
+    fetchScene.mockResolvedValue(scene({ farm_id: 'f2' }));
+    await tick(SCENE_INTERVAL_MS + ORDER_INTERVAL_MS);
+    expect(result.current.orders).toEqual([]);
+  });
+
   it('沒有即時的風場時不讀工單', async () => {
-    fetchScene.mockResolvedValue({ live: false, source: null, farm_id: null, time: null, local_time: null, turbines: [] });
+    fetchScene.mockResolvedValue({ live: false, source: null, farm_id: null, farm_matches: false, time: null, local_time: null, turbines: [] });
     renderHook(() => useLiveScene(true));
     await tick(10_000);
     expect(list).not.toHaveBeenCalled();

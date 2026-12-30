@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import gzip
 import json
+import os
 import sys
 import zipfile
 from pathlib import Path
@@ -35,7 +36,8 @@ FONTS = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=N
 def _page() -> str:
     """假的 3D 頁：每個要改的地方各一處，加上連接程式要的名字與資料檔的引用。"""
     body = "\n".join([patch.old for patch in tool.PATCHES] + list(tool.REQUIRED))
-    fetched = "fetch('site.txt'); fetch('locked.txt'); fetch('geo.json'); i.src = 'geo.png'; fetch('gone.txt')"
+    fetched = "fetch('site.txt'); fetch('locked.txt'); fetch('geo.json'); i.src = 'geo.png'; fetch('gone.txt'); "
+    fetched += "fetch('locked.json'); fetch('locked.bin')"
     return f"<!doctype html>\n<title>x</title>\n{FONTS}{body}\n{fetched}\nxmlns='http://www.w3.org/2000/svg'\n"
 
 
@@ -47,7 +49,8 @@ def _pack(positions: object = None) -> bytes:
 
 def _files() -> Dict[str, bytes]:
     return {"index.html": _page().encode(), "site.txt": _pack(), "locked.txt": base64.b64encode(b"\x07" * 400),
-            "geo.json": b"{}", "geo.png": b"png", "unrelated.txt": b"x", "notes.md": b"private"}
+            "geo.json": b"{}", "geo.png": b"png", "locked.json": base64.b64encode(b"\x08" * 90), "locked.bin": b"\x07" * 90,
+            "unrelated.txt": b"x", "notes.md": b"private"}
 
 
 @pytest.fixture
@@ -152,6 +155,45 @@ def test_importing_again_replaces_the_page_and_reuses_the_libraries(source: Path
     page = load_page(dest)
     assert page is not None and len(page.positions) == 1
     assert not (dest / "leftover.txt").exists()
+
+
+@pytest.mark.parametrize("failing", [1, 2])
+def test_a_page_in_use_stays_as_it_was(source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                       failing: int) -> None:
+    """換資料夾時失敗（Windows 上伺服器正在送其中的檔案）：舊的照樣能用，不留下多的資料夾。"""
+    dest = tmp_path / "data" / "farm3d_page"
+    _import(source, dest)
+    before = (dest / "page.json").read_bytes()
+    real, calls = os.replace, []
+
+    def replace(old: Path, new: Path) -> None:
+        calls.append(old)
+        if len(calls) == failing:
+            raise PermissionError("in use")
+        real(old, new)
+
+    monkeypatch.setattr(tool.os, "replace", replace)
+    with pytest.raises(PermissionError):
+        _import(source, dest)
+    assert (dest / "page.json").read_bytes() == before and load_page(dest) is not None
+    assert [p.name for p in dest.parent.iterdir()] == ["farm3d_page"]
+
+
+def test_a_zip_with_a_password_is_refused(tmp_path: Path) -> None:
+    archive = tmp_path / "page.zip"
+    with zipfile.ZipFile(archive, "w") as out:
+        for name, data in _files().items():
+            out.writestr(name, data)
+    raw = bytearray(archive.read_bytes())
+    at = raw.index(b"PK\x01\x02")
+    raw[at + 8] |= 1                      # 目錄裡第一個檔案標成有密碼
+    archive.write_bytes(raw)
+    with pytest.raises(tool.ImportProblem, match="密碼"):
+        _import(archive, tmp_path / "farm3d_page")
+
+
+def test_the_page_stays_out_of_docker_images() -> None:
+    assert "**/farm3d_page" in (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
 
 
 def test_libraries_must_match_their_checksum(source: Path, tmp_path: Path) -> None:

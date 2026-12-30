@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { SceneSnapshot, SceneState, SceneTurbine } from '../../../services/farm3dService';
-import { Farm3DDriver, farmView, meanDirection } from '../farm3dDriver';
+import { Farm3DDriver, farmSpread, fitDistance, meanDirection } from '../farm3dDriver';
 import { PACK, fakePage } from './fakePage';
 
 const turbine = (id: string, state: SceneState = 'run', more: Partial<SceneTurbine> = {}): SceneTurbine => ({
@@ -20,7 +20,7 @@ const turbine = (id: string, state: SceneState = 'run', more: Partial<SceneTurbi
 const snapshot = (local_time: string | null, turbines: SceneTurbine[]): SceneSnapshot => ({
   live: true,
   source: 'simulation',
-  farm_id: 'f1',
+  farm_id: 'f1', farm_matches: true,
   time: null,
   local_time,
   turbines,
@@ -243,14 +243,124 @@ describe('服務車', () => {
   });
 });
 
+describe('中途換模式', () => {
+  it('車開到一半換模式再回來：照樣出得了車（3D 頁不會通知那一趟到了）', async () => {
+    const { page, driver } = await liveDriver();
+    page.holdVan(); // 永遠不會到
+    driver.sendVan(0);
+    await flush();
+    driver.showDevelopment();
+    await driver.startLive('風場');
+    page.calls.length = 0;
+    driver.sendVan(1);
+    await flush();
+    expect(page.calls).toEqual(['clear', 'van:300:true']);
+  });
+
+  it('3D 頁的開始永遠不結束時，略過地圖的按鈕也會停', async () => {
+    vi.useFakeTimers();
+    try {
+      const page = fakePage();
+      page.holdStart();
+      const driver = new Farm3DDriver(page.win, PACK);
+      void driver.startLive('風場');
+      await vi.advanceTimersByTimeAsync(150);
+      driver.showDevelopment();
+      page.calls.length = 0;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(page.calls).not.toContain('skip');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('沒有即時資料可畫了', () => {
+  it('機組停下、狀態顏色拿掉、車收回去；資料回來就恢復', async () => {
+    const { page, driver } = await liveDriver();
+    driver.feed(snapshot('2026-01-05T08:30:00', [turbine('WT001'), turbine('WT002', 'trip'), turbine('WT003')]));
+    driver.sendVan(1);
+    await flush();
+    page.calls.length = 0;
+    driver.clearLive();
+    await flush();
+    expect(page.rings).toEqual({ 1: 'wait', 2: 'wait', 3: 'wait' });
+    expect(page.farms[0].LV?.map(t => t.rpm)).toEqual([0, 0, 0]);
+    expect(page.calls).toEqual(['clear']);
+    driver.feed(snapshot('2026-01-05T08:30:00', [turbine('WT001'), turbine('WT002', 'trip'), turbine('WT003')]));
+    expect(page.rings[2]).toBe('stop');
+  });
+
+  it('不在運維模式時什麼都不做', () => {
+    const page = fakePage();
+    new Farm3DDriver(page.win, PACK).clearLive();
+    expect(page.calls).toEqual([]);
+  });
+});
+
+describe('聲音', () => {
+  it('藏起來、或在運維模式時停掉（聲音的按鈕收起來了），回到開發模式恢復', async () => {
+    const page = fakePage();
+    const state: string[] = [];
+    class FakeAudio {
+      suspend = async () => void state.push('off');
+      resume = async () => void state.push('on');
+    }
+    const win = page.win as unknown as { AudioContext: new () => unknown; speechSynthesis: { cancel: () => void } };
+    win.AudioContext = FakeAudio;
+    const cancel = vi.fn();
+    win.speechSynthesis = { cancel };
+    const driver = new Farm3DDriver(page.win, PACK);
+    driver.showDevelopment();
+    new win.AudioContext(); // 有人按了聲音的按鈕
+    driver.setVisible(false);
+    expect(state.at(-1)).toBe('off');
+    expect(cancel).toHaveBeenCalled();
+    driver.setVisible(true);
+    expect(state.at(-1)).toBe('on');
+    await driver.startLive('風場');
+    expect(state.at(-1)).toBe('off');
+    driver.showDevelopment();
+    expect(state.at(-1)).toBe('on');
+  });
+});
+
 describe('鏡頭與標籤', () => {
-  it('整座風場：看向中間、從排列的側面看、距離跟著大小', () => {
-    const line = farmView([{ x: 0, z: 0 }, { x: 1000, z: 0 }, { x: 2000, z: 0 }]);
+  it('整座風場：看向中間、從排列的側面看', () => {
+    const line = farmSpread([{ x: 0, z: 0 }, { x: 1000, z: 0 }, { x: 2000, z: 0 }]);
     expect(line.center).toEqual({ x: 1000, z: 0 });
+    expect(line.far).toBe(1000);
     expect(Math.abs(Math.cos(line.side))).toBeLessThan(1e-9); // 排成東西向：從南北向看
-    expect(line.reach).toBeCloseTo(1400, 6);
-    expect(farmView([{ x: 5, z: 5 }]).reach).toBe(320);
-    expect(farmView([]).center).toEqual({ x: 0, z: 0 });
+    expect(farmSpread([]).center).toEqual({ x: 0, z: 0 });
+  });
+
+  it.each([
+    ['一排', [0, 300, 600, 900, 1800].map(x => ({ x, z: 0.4 * x }))],
+    ['兩排', [0, 400, 800, 1200].flatMap(x => [{ x, z: 0 }, { x: x + 200, z: 500 }])],
+    ['直的一排', [0, 500, 1000].map(z => ({ x: 40, z }))],
+  ])('全景看得到每一台，連標籤的位置（%s）', async (_, sites) => {
+    const page = fakePage();
+    const driver = new Farm3DDriver(page.win, { ...PACK, wt: sites.map((s, i) => ({ n: `T${i}`, ...s })) });
+    await driver.startLive('風場');
+    // 照 3D 頁的 updCam 把鏡頭擺到 flyCam 給的位置，再用標籤的算法投影
+    const [tx, ty, tz, azDeg, polDeg, d] = page.views.at(-1)!;
+    const [az, pol] = [(azDeg * Math.PI) / 180, (polDeg * Math.PI) / 180];
+    const out = [Math.sin(pol) * Math.cos(az), Math.cos(pol), Math.sin(pol) * Math.sin(az)];
+    const eye = [tx + d * out[0], ty + d * out[1], tz + d * out[2]];
+    const right = [Math.sin(az), 0, -Math.cos(az)];
+    const up = [out[1] * right[2] - out[2] * right[1], out[2] * right[0] - out[0] * right[2], out[0] * right[1] - out[1] * right[0]];
+    const seen = sites.flatMap(({ x, z }) => [0, 110].map(y => {
+      const v = [x - eye[0], y - eye[1], z - eye[2]];
+      const along = (axis: number[]) => v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2];
+      return Math.max(Math.abs(along(right)), Math.abs(along(up))) / -along(out); // 假鏡頭的投影係數是 1
+    }));
+    expect(Math.max(...seen)).toBeLessThanOrEqual(0.861);
+    expect(Math.max(...seen)).toBeGreaterThan(0.8); // 也不會離得太遠
+  });
+
+  it('只有一台時不會貼上去', () => {
+    expect(fitDistance([[5, 0, 5]], [5, 0, 5], 0, 1, [1, 1])).toBe(320);
   });
 
   it('點一台機組就飛過去；沒有那一台就不動', async () => {

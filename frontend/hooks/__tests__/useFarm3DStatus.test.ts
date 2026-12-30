@@ -14,12 +14,9 @@ beforeEach(() => void fetchStatus.mockReset().mockResolvedValue(status()));
 afterEach(() => cleanup());
 
 describe('useFarm3DStatus', () => {
-  it('匯入過就給狀態，重新查得到新的', async () => {
+  it('匯入過就給狀態', async () => {
     const { result } = renderHook(() => useFarm3DStatus(true));
-    await waitFor(() => expect(result.current.status?.farm_matches).toBe(false));
-    fetchStatus.mockResolvedValue(status({ farm_matches: true }));
-    act(() => result.current.refresh());
-    await waitFor(() => expect(result.current.status?.farm_matches).toBe(true));
+    await waitFor(() => expect(result.current?.site_pack).toBe('site.txt'));
   });
 
   it('沒有匯入、或後端沒有這個端點時是 null', async () => {
@@ -29,7 +26,7 @@ describe('useFarm3DStatus', () => {
     fetchStatus.mockRejectedValue(new Error('404'));
     rerender({ auth: true });
     await waitFor(() => expect(fetchStatus).toHaveBeenCalledTimes(2));
-    expect(result.current.status).toBeNull();
+    expect(result.current).toBeNull();
   });
 
   it('登出不重查（401 會被當成登入過期）', async () => {

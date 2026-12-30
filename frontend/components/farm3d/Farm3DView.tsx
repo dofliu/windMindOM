@@ -40,8 +40,6 @@ interface Props {
   canCreateFarm: boolean;
   /** 從 3D 直接打開的既有頁面（呼叫端已依角色挑過）。 */
   panels: Farm3DPanel[];
-  /** 目前的風場換了（重新查場址對不對得上）。 */
-  onFarmChanged: () => void;
   onOpenTurbine: (turbineId: string) => void;
   onOpenOrders: () => void;
   /** 3D 打不開時改看原本的總覽。 */
@@ -49,11 +47,15 @@ interface Props {
 }
 
 const LOAD_TIMEOUT_MS = 90_000;
+const PASS_RENEW_MS = 30 * 60_000; // 通行證一小時到期；3D 頁有些檔案用到時才載入
 const MODES: [Farm3DMode, string, string][] = [
   ['dev', 'Development', '開發'],
   ['om', 'Operations', '運維'],
   ['lab', 'Research', '研究'],
 ];
+
+/** 換一張新的通行證；換不到就用手上的（登入真的失效時，讀即時資料那邊會處理）。 */
+const renewPass = (): Promise<void> => requestPagePass().catch(() => {});
 
 const Farm3DView: React.FC<Props> = ({
   lang,
@@ -63,7 +65,6 @@ const Farm3DView: React.FC<Props> = ({
   initialMode = 'om',
   canCreateFarm,
   panels,
-  onFarmChanged,
   onOpenTurbine,
   onOpenOrders,
   onOpenOverview,
@@ -148,6 +149,8 @@ const Farm3DView: React.FC<Props> = ({
     let current = true;
     setLiveReady(false);
     const go = async () => {
+      if (mode !== 'dev') await renewPass(); // 換模式時 3D 頁才去抓周邊地理
+      if (!current) return;
       if (mode === 'dev') driver.showDevelopment();
       else if (mode === 'lab') await driver.startResearch();
       else if ((await driver.startLive(farmName)) && current) setLiveReady(true);
@@ -162,24 +165,26 @@ const Farm3DView: React.FC<Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [driver, mode]);
 
+  useEffect(() => {
+    if (!driver || !active) return;
+    const timer = window.setInterval(renewPass, PASS_RENEW_MS);
+    return () => window.clearInterval(timer);
+  }, [driver, active]);
+
   useEffect(() => driver?.setLanguage(lang), [driver, lang]);
   useEffect(() => driver?.setVisible(active), [driver, active]);
 
   // ── 即時資料 ──
   const { scene, orders, log, error } = useLiveScene(active && mode === 'om');
-  const farmId = scene?.farm_id ?? null;
-  const knownFarm = useRef<string | null>(null);
-  useEffect(() => {
-    if (!farmId) return;
-    if (knownFarm.current !== null && knownFarm.current !== farmId) onFarmChanged();
-    knownFarm.current = farmId;
-  }, [farmId, onFarmChanged]);
-
-  const showLive = liveReady && status.farm_matches && scene?.live === true;
+  // 場址對不對得上看每次讀值帶的，不看打開時查的那一次：別人切換風場時，下一次讀值就停
+  const matches = scene ? scene.farm_matches : status.farm_matches;
+  const showLive = liveReady && matches && scene?.live === true;
   const turbines = showLive ? scene.turbines : [];
   useEffect(() => {
-    if (driver && showLive && scene) driver.feed(scene);
-  }, [driver, showLive, scene]);
+    if (!driver || !liveReady) return;
+    if (showLive) driver.feed(scene);
+    else driver.clearLive();
+  }, [driver, liveReady, showLive, scene]);
   const van = showLive ? vanTarget(orders, turbines) : null;
   useEffect(() => {
     if (driver && liveReady) driver.sendVan(van);
@@ -203,10 +208,10 @@ const Farm3DView: React.FC<Props> = ({
   const totals = sceneTotals(turbines);
   const chosen = turbines.find(t => t.turbine_id === selected) ?? null;
   const panel = panels.find(p => p.id === side) ?? null;
-  const sideOpen = mode === 'om' && ((side === 'turbine' && chosen !== null) || side === 'log' || panel !== null);
+  const sideOpen = active && mode === 'om' && ((side === 'turbine' && chosen !== null) || side === 'log' || panel !== null);
 
   const paused =
-    mode !== 'om' || !liveReady || showLive || !status.farm_matches
+    mode !== 'om' || !liveReady || showLive || !matches
       ? null
       : error !== null
         ? null
@@ -248,9 +253,7 @@ const Farm3DView: React.FC<Props> = ({
             <b style={{ fontSize: 14, color: C.text }}>{farmName}</b>
             {showLive && (
               <>
-                <StatusPill tone={scene.source === 'live' ? 'ok' : 'info'}>
-                  {scene.source === 'live' ? ui('Real data', '實際資料') : ui('Simulated farm', '模擬風場')}
-                </StatusPill>
+                <StatusPill tone="info">{ui('Simulated farm', '模擬風場')}</StatusPill>
                 {figure(ui('Farm time', '風場時間'), shortTime(scene.local_time))}
                 {figure(ui('Wind', '平均風速'), totals.wind === null ? '—' : totals.wind.toFixed(1), 'm/s')}
                 {figure(ui('Power', '發電'), totals.power.toFixed(1), 'MW')}
@@ -328,7 +331,7 @@ const Farm3DView: React.FC<Props> = ({
           </div>
         )}
 
-        {mode === 'om' && !problem && driver && !status.farm_matches && (
+        {mode === 'om' && !problem && driver && !matches && (
           <SiteFarmPanel status={status} canCreate={canCreateFarm} lang={lang} onCreated={() => window.location.reload()} />
         )}
 

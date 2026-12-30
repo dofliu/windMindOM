@@ -29,6 +29,7 @@ MONITORING_ROOT = PROJECT_ROOT / "modules" / "monitoring"
 if str(MONITORING_ROOT) not in sys.path:
     sys.path.insert(0, str(MONITORING_ROOT))
 
+from modules.auth.accounts import AccountError, AccountUnavailable  # noqa: E402
 from modules.auth.tokens import create_access_token  # noqa: E402
 from server.data_broker import DataBroker  # noqa: E402
 from server.farm3d_page import MANIFEST_NAME, PAGE_FORMAT, manifest  # noqa: E402
@@ -165,12 +166,74 @@ def test_the_latched_codes_reach_the_picture_without_the_reason(client: TestClie
         model._shutdown_cause = cause
         sim.latest_data["WT001"]["scada"]["WTUR_TurSt"] = 1
         response = client.get("/api/farm3d/live")
-        assert not any(word in response.text for word in ("maintenance_lock", "bearing_overheat", "\"status\"", "cause"))
+        for word in ("maintenance_lock", "bearing_overheat", "\"status\"", "cause"):
+            assert word not in response.text
         answers.append(response.json()["turbines"][0])
     assert answers[0] == answers[1] == answers[2]
     assert answers[0]["state"] == "trip"
     assert [(c["code"], c["level"]) for c in answers[0]["codes"]] == [(262, "T1")]
     assert answers[0]["codes"][0]["text"]
+
+
+def _shown_after(client: TestClient, broker: DataBroker, wind: float, seconds: int, start: int) -> str:
+    """固定風速跑一段，回 WT001 在畫面上的狀態。"""
+    sim = broker.simulator
+    assert sim is not None
+    sim.wind_model.set_override(wind_speed=wind)
+    for i in range(seconds):
+        moment = T0 + timedelta(seconds=start + i)
+        for output in sim._run_one_step(moment, 1.0):
+            sim.latest_data[output["turbine_id"]] = output
+        sim._sim_clock = moment
+    return str(client.get("/api/farm3d/live").json()["turbines"][0]["state"])
+
+
+def test_a_storm_stop_does_not_outlive_the_storm(client: TestClient, broker: DataBroker) -> None:
+    """強風過後接著沒有風：機組還停著，但已經是在等風，不是強風停機。"""
+    assert _shown_after(client, broker, 32.0, 900, 0) == "storm"
+    assert _shown_after(client, broker, 1.0, 1200, 900) == "wait"
+
+
+@pytest.mark.parametrize("cause, trips, held, shown", [
+    ("plc:240", [], False, "wait"),          # 跳機的鎖存解除了，只是沒有風
+    ("plc:240", [240], False, "trip"),
+    ("grid_trip", [], False, "wait"),        # 電網恢復了
+    ("grid_trip", [], True, "grid"),
+    ("operator", [], False, "wait"),         # 操作員已經放行
+    ("operator", [], True, "operator"),
+    ("cut_out", [], True, "storm"),
+])
+def test_why_a_turbine_stands_still(client: TestClient, broker: DataBroker, monkeypatch: pytest.MonkeyPatch,
+                                    cause: str, trips: List[int], held: bool, shown: str) -> None:
+    """停好的機組：停機原因要現在還成立才算。"""
+    _step(broker, 2)
+    sim = broker.simulator
+    assert sim is not None
+    model = sim.turbines["WT001"]
+    model.tur_state, model._shutdown_cause = 1, cause
+    sim.latest_data["WT001"]["scada"]["WTUR_TurSt"] = 1
+    for code in trips:
+        model.plc.active_lists.apply("trip", code, "T2")
+    model.operator_stop = held and cause == "operator"
+    model._storm_stop = held and cause == "cut_out"
+    monkeypatch.setattr(type(model.relays), "grid_abnormal", property(lambda self: held and cause == "grid_trip"))
+    assert client.get("/api/farm3d/live").json()["turbines"][0]["state"] == shown
+
+
+def test_a_farm_switch_in_the_middle_of_a_read_shows_nothing(client: TestClient, broker: DataBroker,
+                                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    """讀到一半換了風場：不能把舊風場的讀值標成新風場的。"""
+    _step(broker, 2)
+    real = broker.get_all_turbines
+
+    def switching() -> object:
+        readings = real()
+        broker._active_farm_id = "other"
+        return readings
+
+    monkeypatch.setattr(broker, "get_all_turbines", switching)
+    body = client.get("/api/farm3d/live").json()
+    assert body["live"] is False and body["turbines"] == []
 
 
 def test_every_role_sees_the_same_picture(client: TestClient, broker: DataBroker,
@@ -200,7 +263,7 @@ def test_nothing_is_shown_when_there_is_no_live_farm(client: TestClient, broker:
     sim._bulk_running = True          # 正在產生情境
     assert not shown()
     sim._bulk_running = False
-    for kind in ("scenario", "view", None):
+    for kind in ("scenario", "view", "live", None):
         broker._source_kind = kind
         assert not shown(), kind
 
@@ -252,8 +315,31 @@ def test_the_page_needs_a_pass_when_login_is_enforced(client: TestClient, tmp_pa
         assert part in cookie
     assert "bearer" not in cookie and "secure" not in cookie   # 內部網路多半是 http；https 時才加
     assert client.get("/farm3d/index.html").status_code == 200
-    for token in list(ep._passes):
-        ep._passes[token] = 0.0                                # 過期
+    for token, (_, login) in list(ep._passes.items()):
+        ep._passes[token] = (0.0, login)                       # 過期
+    assert client.get("/farm3d/index.html").status_code == 401
+
+
+def test_a_pass_ends_with_the_login(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """帳號停用、重設密碼或登入到期之後，還沒到期的通行證也不能用；帳號資料庫讀不到是 503。"""
+    _write_page(tmp_path / "farm3d_page")
+    monkeypatch.setenv("WMOM_AUTH_ENFORCE", "true")
+    assert client.post("/farm3d/pass", headers=_auth("employee")).status_code == 204
+    assert client.get("/farm3d/index.html").status_code == 200
+
+    def refuse(error: Exception) -> None:
+        def check(payload: object) -> None:
+            raise error
+        monkeypatch.setattr(ep, "check_token_payload", check)
+
+    refuse(AccountError("帳號已停用"))
+    assert client.get("/farm3d/index.html").status_code == 401
+    refuse(AccountUnavailable("讀不到"))
+    assert client.get("/farm3d/index.html").status_code == 503
+    monkeypatch.setattr(ep, "check_token_payload", lambda payload: None)
+    assert client.get("/farm3d/index.html").status_code == 200
+    expired = create_access_token(subject="u", role="employee", name="n", now=1.0)
+    ep._passes[client.cookies[ep.PASS_COOKIE]] = (float("inf"), expired)
     assert client.get("/farm3d/index.html").status_code == 401
 
 
@@ -314,6 +400,7 @@ def test_status_compares_the_site_with_the_farm(client: TestClient, broker: Data
     broker.farm_registry.set_active_farm("site")
     broker._active_farm_id = "site"
     assert client.get("/api/farm3d/status").json()["farm_matches"] is True
+    assert client.get("/api/farm3d/live").json()["farm_matches"] is True, "切換風場時，和讀值一起才對得上"
 
 
 def test_same_layout() -> None:

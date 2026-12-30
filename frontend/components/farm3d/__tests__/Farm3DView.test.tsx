@@ -17,7 +17,7 @@ const turbine = (id: string, state: service.SceneState, codes: service.SceneCode
   turbine_id: id, state, wind_m_s: 9, wind_from_deg: 30, power_mw: 1.2, rotor_rpm: 17, pitch_deg: 1, heading_deg: 31, codes,
 });
 const live = (): service.SceneSnapshot => ({
-  live: true, source: 'simulation', farm_id: 'f1', time: 't1', local_time: '2026-01-05T08:30:00',
+  live: true, source: 'simulation', farm_id: 'f1', farm_matches: true, time: 't1', local_time: '2026-01-05T08:30:00',
   turbines: [turbine('WT001', 'run'), turbine('WT002', 'trip', [{ code: 42, level: 'T1', text: 'Some PLC text' }]), turbine('WT003', 'run')],
 });
 const orders = [{ id: 'o1', business_key: 'WO-1', turbine_id: 'WT002', status: 'in_progress', started_at: '2026-01-05', title: '工單標題' }];
@@ -32,7 +32,7 @@ let content: { get: () => unknown };
 type Props = React.ComponentProps<typeof Farm3DView>;
 const props = (more: Partial<Props> = {}): Props => ({
   lang: 'zh', active: true, status: status(), farmName: '示範風場', canCreateFarm: true, panels: [],
-  onFarmChanged: vi.fn(), onOpenTurbine: vi.fn(), onOpenOrders: vi.fn(), onOpenOverview: vi.fn(), ...more,
+  onOpenTurbine: vi.fn(), onOpenOrders: vi.fn(), onOpenOverview: vi.fn(), ...more,
 });
 const view = (p: Props) => <ThemeProvider><Farm3DView {...p} /></ThemeProvider>;
 
@@ -52,7 +52,7 @@ describe('運維', () => {
   it('換通行證 → 載入 → 顯示風場的數字，機組寫進 3D，施工中的工單出車', async () => {
     render(view(props()));
     expect(await screen.findByText('模擬風場')).toBeInTheDocument();
-    expect(pass).toHaveBeenCalledTimes(1);
+    expect(pass).toHaveBeenCalled();
     expect(screen.getByTitle('3D 風場')).toHaveAttribute('src', '/farm3d/index.html');
     expect(screen.getByText('01-05 08:30')).toBeInTheDocument();
     expect(screen.getByText('2/3')).toBeInTheDocument();
@@ -96,28 +96,71 @@ describe('運維', () => {
     expect(scene.mock.calls.length).toBe(read);
     rerender(view(p));
     expect(page.win.__NORENDER).toBe(false);
-    expect(pass).toHaveBeenCalledTimes(1);
+    expect(pack).toHaveBeenCalledTimes(1);
   });
 
   it('沒有即時的風場時說明原因', async () => {
-    scene.mockResolvedValue({ live: false, source: null, farm_id: null, time: null, local_time: null, turbines: [] });
+    scene.mockResolvedValue({ live: false, source: null, farm_id: null, farm_matches: true, time: null, local_time: null, turbines: [] });
     render(view(props()));
     expect(await screen.findByText(/還沒選資料來源，或正在產生情境/)).toBeInTheDocument();
   });
 
-  it('目前的風場換了就通知呼叫端重查', async () => {
+  it('別人切換到別座風場：那座的資料一筆都不畫上來，原本的也清掉', async () => {
     const p = props();
     const { rerender } = render(view(p));
     await screen.findByText('模擬風場');
-    expect(p.onFarmChanged).not.toHaveBeenCalled();
-    scene.mockResolvedValue({ ...live(), farm_id: 'f2' });
+    const other = live();
+    other.turbines.forEach(t => (t.state = 'trip'));
+    scene.mockResolvedValue({ ...other, farm_id: 'f2', farm_matches: false });
     rerender(view({ ...p, active: false }));
     rerender(view(p));
-    await waitFor(() => expect(p.onFarmChanged).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('button', { name: '建立並切換過去' })).toBeInTheDocument();
+    expect(screen.queryByText('模擬風場')).not.toBeInTheDocument();
+    expect(page.rings).toEqual({ 1: 'wait', 2: 'wait', 3: 'wait' });
+    scene.mockResolvedValue({ ...live(), farm_id: 'f1' });
+    rerender(view({ ...p, active: false }));
+    rerender(view(p));
+    expect(await screen.findByText('模擬風場')).toBeInTheDocument();
+    expect(page.rings).toEqual({ 1: 'run', 2: 'stop', 3: 'run' });
+  });
+
+  it('藏起來時右邊的頁面也收掉（它自己會一直讀資料）', async () => {
+    const p = props({ panels: [{ id: 'ops', label: '營運', node: <p>收支內容</p> }] });
+    const { rerender } = render(view(p));
+    await screen.findByText('模擬風場');
+    fireEvent.click(screen.getByRole('button', { name: '營運' }));
+    rerender(view({ ...p, active: false }));
+    expect(screen.queryByText('收支內容')).not.toBeInTheDocument();
+    rerender(view(p));
+    expect(screen.getByText('收支內容')).toBeInTheDocument();
+  });
+
+  it('換模式之前換一張新的通行證（一小時會到期）', async () => {
+    render(view(props({ initialMode: 'dev' })));
+    await waitFor(() => expect(page.calls).toContain('menu'));
+    expect(pass).toHaveBeenCalledTimes(1);
+    pass.mockRejectedValue(new Error('暫時換不到')); // 手上的那張可能還能用，照樣往下做
+    fireEvent.click(screen.getByRole('button', { name: '運維' }));
+    expect(await screen.findByText('模擬風場')).toBeInTheDocument();
+    expect(pass).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('目前的風場不是這個場址', () => {
+  beforeEach(() => void scene.mockResolvedValue({ ...live(), farm_matches: false }));
+
+  it('切換失敗時再按一次只重試切換，不會多建一座', async () => {
+    const create = vi.spyOn(service, 'createSiteFarm').mockResolvedValue('new');
+    const activate = vi.spyOn(service, 'activateFarm').mockRejectedValue(new Error('正在產生情境'));
+    render(view(props()));
+    for (const times of [1, 2]) {
+      fireEvent.click(await screen.findByRole('button', { name: '建立並切換過去' }));
+      await waitFor(() => expect(activate).toHaveBeenCalledTimes(times));
+      expect(await screen.findByRole('alert')).toHaveTextContent('正在產生情境');
+    }
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it('不把資料畫上去；主管可以建立', async () => {
     render(view(props({ status: status({ farm_matches: false }) })));
     expect(await screen.findByRole('button', { name: '建立並切換過去' })).toBeInTheDocument();

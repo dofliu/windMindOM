@@ -47,10 +47,12 @@ export interface SceneTurbine {
 }
 
 export interface SceneSnapshot {
-  /** false＝現在沒有即時的風場（沒選來源、正在產生情境、只調閱情境）。 */
+  /** false＝現在沒有即時的風場（沒選來源、正在產生情境、只調閱情境、接實際的 PLC）。 */
   live: boolean;
-  source: 'simulation' | 'live' | null;
+  source: 'simulation' | null;
   farm_id: string | null;
+  /** 這座風場就是 3D 頁的那個場址；不是的話不能畫上去。 */
+  farm_matches: boolean;
   time: string | null;
   /** 風場當地時刻，沒有時區。 */
   local_time: string | null;
@@ -106,26 +108,27 @@ export async function fetchSitePack<T>(name: string): Promise<T> {
   return decodePack<T>(await resp.text());
 }
 
-/** 建立 3D 頁那個場址的風場並切換過去（主管）。回傳新風場的 ID。 */
+/** 建立 3D 頁那個場址的風場（主管）；還沒切換過去。回傳新風場的 ID。 */
 export async function createSiteFarm(
   name: string,
   positions: Farm3DStatus['positions'],
-  backfillDays: number,
 ): Promise<string> {
-  const headers = { 'Content-Type': 'application/json' };
   const created = await authFetch(`${API_BASE}/api/farms`, {
     method: 'POST',
-    headers,
+    headers: { 'Content-Type': 'application/json' },
     // 3D 頁的場址是 Z72 陸域風場；機組數由座標決定
     body: JSON.stringify({ name, preset: 'z72_2mw', turbine_count: positions.length, layout: { positions } }),
   });
   if (!created.ok) throw await detail(created, '建立風場失敗');
-  const farmId = ((await created.json()) as { farm: { farm_id: string } }).farm.farm_id;
+  return ((await created.json()) as { farm: { farm_id: string } }).farm.farm_id;
+}
+
+/** 切換到這座風場；`backfillDays` 大於 0 時先補出歷史（只有第一次啟用時可以）。 */
+export async function activateFarm(farmId: string, backfillDays: number): Promise<void> {
   const activated = await authFetch(`${API_BASE}/api/farms/${encodeURIComponent(farmId)}/activate`, {
     method: 'POST',
-    headers,
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(backfillDays > 0 ? { backfill_days: backfillDays } : {}),
   });
   if (!activated.ok) throw await detail(activated, '風場建立了，但切換過去失敗');
-  return farmId;
 }

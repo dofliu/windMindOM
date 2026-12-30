@@ -170,8 +170,8 @@ const AppShell: React.FC = () => {
   // ── 3D 入口（WMOM-20261229-01）──
   // 有匯入 3D 頁、不是 Demo 資料時才有；寬螢幕第一次打開就是它，手機與沒有 3D 頁的部署照舊是風場總覽。
   // 打開過就留著（切到別頁只是藏起來），回來不用重新載入。
-  const farm3d = useFarm3DStatus(auth.isAuthenticated);
-  const farm3dStatus = useMock ? null : farm3d.status;
+  const importedPage = useFarm3DStatus(auth.isAuthenticated);
+  const farm3dStatus = useMock ? null : importedPage;
   const [farm3dOpened, setFarm3dOpened] = useState(false);
   const [browsing3d, setBrowsing3d] = useState(false); // 還沒選資料來源就先看 3D（開發 / 研究）
   const firstScreenChosen = useRef(false);
@@ -675,7 +675,6 @@ const AppShell: React.FC = () => {
                   ? [{ id: 'operations', label: lang === 'zh' ? '營運' : 'Operations', node: <OperationsPage lang={lang} /> }]
                   : []
               }
-              onFarmChanged={farm3d.refresh}
               onOpenTurbine={handleOpenTurbineById}
               onOpenOrders={() => handleNavSelect('workflow')}
               onOpenOverview={() => handleNavSelect('overview')}

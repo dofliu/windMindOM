@@ -4,10 +4,10 @@
  * 位置不同就不接即時資料：尾流是照風場的座標算的，把別的排列的資料畫在這個場址上會看錯。
  */
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Btn, Field, Input } from '../ui';
 import { useTheme } from '../../theme/ThemeProvider';
-import { createSiteFarm, type Farm3DStatus } from '../../services/farm3dService';
+import { activateFarm, createSiteFarm, type Farm3DStatus } from '../../services/farm3dService';
 import type { Lang } from './sceneState';
 
 interface Props {
@@ -28,12 +28,14 @@ const SiteFarmPanel: React.FC<Props> = ({ status, canCreate, lang, onCreated }) 
   const [days, setDays] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const created = useRef<string | null>(null); // 建好了、但切換失敗：再按一次只重試切換，不會多建一座
 
   const create = async () => {
     setBusy(true);
     setError('');
     try {
-      await createSiteFarm(name.trim(), status.positions, days);
+      created.current ??= await createSiteFarm(name.trim(), status.positions);
+      await activateFarm(created.current, days);
       onCreated();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

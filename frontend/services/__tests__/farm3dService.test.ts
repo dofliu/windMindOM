@@ -2,7 +2,7 @@
 
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createSiteFarm, decodePack, fetchSitePack, requestPagePass } from '../farm3dService';
+import { activateFarm, createSiteFarm, decodePack, fetchSitePack, requestPagePass } from '../farm3dService';
 
 const reply = (status: number, body: unknown = null) =>
   new Response(status === 204 ? null : typeof body === 'string' ? body : JSON.stringify(body), { status });
@@ -32,7 +32,7 @@ describe('requestPagePass', () => {
   });
 });
 
-describe('createSiteFarm', () => {
+describe('建立場址的風場', () => {
   const positions = [{ lat: 20, lon: 125 }, { lat: 20.01, lon: 125 }];
 
   it('照座標建立、再切換過去；要補歷史才帶天數', async () => {
@@ -41,18 +41,20 @@ describe('createSiteFarm', () => {
       sent.push([url.replace(/^.*\/api/, '/api'), JSON.parse(init.body as string)]);
       return reply(200, { farm: { farm_id: '場 1' } });
     }));
-    expect(await createSiteFarm('新風場', positions, 7)).toBe('場 1');
+    expect(await createSiteFarm('新風場', positions)).toBe('場 1');
+    await activateFarm('場 1', 7);
     expect(sent).toEqual([
       ['/api/farms', { name: '新風場', preset: 'z72_2mw', turbine_count: 2, layout: { positions } }],
       [`/api/farms/${encodeURIComponent('場 1')}/activate`, { backfill_days: 7 }],
     ]);
     sent.length = 0;
-    await createSiteFarm('新風場', positions, 0);
-    expect(sent[1][1]).toEqual({});
+    await activateFarm('場 1', 0);
+    expect(sent[0][1]).toEqual({});
   });
 
   it('後端說明的原因原樣給出來', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => reply(409, { detail: '正在產生情境' })));
-    await expect(createSiteFarm('x', positions, 0)).rejects.toThrow('正在產生情境');
+    await expect(createSiteFarm('x', positions)).rejects.toThrow('正在產生情境');
+    await expect(activateFarm('x', 0)).rejects.toThrow('正在產生情境');
   });
 });

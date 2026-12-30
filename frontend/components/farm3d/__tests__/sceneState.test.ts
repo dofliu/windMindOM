@@ -10,7 +10,7 @@ const turbine = (id: string, state: SceneState, codes: number[] = [], wind: numb
   codes: codes.map(code => ({ code, level: 'T1', text: null })),
 });
 const scene = (time: string, turbines: SceneTurbine[]): SceneSnapshot => ({
-  live: true, source: 'simulation', farm_id: 'f', time, local_time: time, turbines,
+  live: true, source: 'simulation', farm_id: 'f', farm_matches: true, time, local_time: time, turbines,
 });
 const order = (turbine_id: string, status: string, started_at: string | null) =>
   ({ id: `${turbine_id}-${started_at}`, turbine_id, status, started_at }) as unknown as WorkOrderResponse;

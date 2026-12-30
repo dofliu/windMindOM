@@ -137,14 +137,15 @@ PATCHES: Tuple[Patch, ...] = (
 # 真的跑不跑得起來由瀏覽器的檢查與連接程式開機時的檢查確認
 REQUIRED: Tuple[str, ...] = (
     "window.__rp = RP;", "window.__owf={", "id=\"boot\"", "id=\"rpMapSkip\"", "id=\"overlay\"", "id=\"app\"",
-    "return { start, stop, tick, hud,", "LAND, WAKE, FLOW, WK,", "return { enter, exit, frame, van, crane, clear, state,",
-    "'rpWake'",
+    "return { start, stop, tick, hud,", "LAND, WAKE, FLOW, WK,",
+    "return { enter, exit, frame, van, crane, clear, state,", "'rpWake'",
 )
 
 _FONT_LINK = re.compile(r'<link\b[^>]*href="https://fonts\.googleapis\.com/[^"]*"[^>]*>\s*')
 _EXTERNAL = re.compile(r"https?://[^\s\"'`)<>]+")
 # 頁面自己抓的資料檔：fetch('x') 與圖片的 i.src = 'x'
 _FETCHED = re.compile(r"fetch\('([\w.-]+)'|\.src = '([\w.-]+\.(?:png|jpg|webp))'")
+_IMAGES = frozenset({".png", ".jpg", ".webp"})
 
 
 def sha256(data: bytes) -> str:
@@ -214,6 +215,14 @@ def open_site_pack(data: bytes) -> Optional[Dict[str, object]]:
     return pack if isinstance(pack, dict) and isinstance(pack.get("wt"), list) else None
 
 
+def _is_plain_json(data: bytes) -> bool:
+    """內容是不是看得懂的 JSON 物件或陣列。"""
+    try:
+        return isinstance(json.loads(data), (dict, list))
+    except ValueError:
+        return False
+
+
 def site_positions(pack: Mapping[str, object]) -> List[Dict[str, float]]:
     """場址資料裡的機組座標。
 
@@ -258,6 +267,8 @@ def read_source(source: Path) -> Dict[str, bytes]:
             if len(pages) != 1:
                 raise ImportProblem(f"zip 裡要剛好有一個 {PAGE_NAME}（找到 {len(pages)} 個）")
             prefix = pages[0].filename[: -len(PAGE_NAME)]
+            if any(info.flag_bits & 0x1 for info in archive.infolist()):
+                raise ImportProblem("這個 zip 有密碼，請先解開再指定資料夾")
             for info in archive.infolist():
                 name = info.filename[len(prefix):]
                 if not info.filename.startswith(prefix) or not name or "/" in name or "\\" in name:
@@ -333,11 +344,17 @@ def collect(files: Mapping[str, bytes]) -> Tuple[Dict[str, bytes], str, List[Dic
     out: Dict[str, bytes] = {PAGE_NAME: html.encode("utf-8")}
     packs: Dict[str, Dict[str, object]] = {}
     for name in sorted(wanted & set(files)):
-        if name.lower().endswith(".txt"):
+        suffix = Path(name).suffix.lower()
+        if suffix == ".txt":
             pack = open_site_pack(files[name])
             if pack is None:
                 continue   # 有密碼的資料檔：不碰
             packs[name] = pack
+        elif suffix == ".json":
+            if not _is_plain_json(files[name]):
+                continue   # 看不懂內容的檔案一律不帶
+        elif suffix not in _IMAGES:
+            continue
         out[name] = files[name]
     if len(packs) != 1:
         raise ImportProblem(f"資料夾裡要剛好有一份公開的場址資料（找到 {len(packs)} 份）")
@@ -367,19 +384,23 @@ def write_page(dest: Path, files: Mapping[str, bytes], info: Mapping[str, object
             path.write_bytes(data)
         (staging / MANIFEST_NAME).write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
         staging.chmod(0o755)   # mkdtemp 建的是 700：伺服器可能用另一個帳號跑
-        old: Optional[Path] = None
-        if dest.exists():
-            old = Path(tempfile.mkdtemp(prefix=f".{dest.name}-old-", dir=dest.parent)) / "page"
-            os.replace(dest, old)
-        try:
+        if not dest.exists():
             os.replace(staging, dest)
-        except OSError:
-            if old is not None:
+            return
+        holder = Path(tempfile.mkdtemp(prefix=f".{dest.name}-old-", dir=dest.parent))
+        old = holder / "page"
+        try:
+            os.replace(dest, old)   # Windows 上伺服器正在送其中的檔案時會失敗；舊的還在原處
+            try:
+                os.replace(staging, dest)
+            except OSError:
                 os.replace(old, dest)   # 換不上去：把舊的放回來
-                old.parent.rmdir()
+                raise
+        except OSError:
+            if not old.exists():
+                shutil.rmtree(holder, ignore_errors=True)
             raise
-        if old is not None:
-            shutil.rmtree(old.parent, ignore_errors=True)
+        shutil.rmtree(holder, ignore_errors=True)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 

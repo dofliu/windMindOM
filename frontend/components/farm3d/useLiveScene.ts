@@ -12,6 +12,7 @@ import { sceneChanges, type SceneLogEntry } from './sceneState';
 export const SCENE_INTERVAL_MS = 2000;
 export const ORDER_INTERVAL_MS = 5000;
 const LOG_LENGTH = 100;
+const NO_ORDERS: WorkOrderResponse[] = [];
 
 export interface LiveScene {
   scene: SceneSnapshot | null;
@@ -39,7 +40,7 @@ function repeat(task: () => Promise<void>, every: number): () => void {
 
 export function useLiveScene(enabled: boolean): LiveScene {
   const [scene, setScene] = useState<SceneSnapshot | null>(null);
-  const [orders, setOrders] = useState<WorkOrderResponse[]>([]);
+  const [orders, setOrders] = useState<{ farm: string; items: WorkOrderResponse[] } | null>(null);
   const [log, setLog] = useState<SceneLogEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const last = useRef<SceneSnapshot | null>(null);
@@ -78,7 +79,7 @@ export function useLiveScene(enabled: boolean): LiveScene {
     const stop = repeat(async () => {
       try {
         const list = await workOrderApi.list({ farm_id: farmId, only_open: true, limit: 200 });
-        if (!stopped) setOrders(list.items);
+        if (!stopped) setOrders({ farm: farmId, items: list.items });
       } catch {
         /* 工單讀不到時維持上一次的；機組資料那一邊會顯示連線問題 */
       }
@@ -89,5 +90,6 @@ export function useLiveScene(enabled: boolean): LiveScene {
     };
   }, [enabled, farmId]);
 
-  return { scene, orders, log, error };
+  // 換了風場：新的還沒讀到之前是空的（兩座風場的機組編號會一樣，不能拿舊的來用）
+  return { scene, orders: orders && orders.farm === farmId ? orders.items : NO_ORDERS, log, error };
 }

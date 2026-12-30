@@ -557,6 +557,19 @@ requests.post(f"{base}/api/farms/demo-row/activate", headers=headers, json={"bac
 - Every logged-in user can read the coordinates (`GET /api/farms`). They are not in `/api/ext/v1`, scenario packs
   or replays.
 
+#### 3D entrance: GET `/api/farm3d/status`, GET `/api/farm3d/live`, `/farm3d/*` (WMOM-20261229-01)
+
+For the 3D view of the web app; every logged-in user may read them. External systems use `/api/ext/v1`.
+
+- `status`: whether a 3D page has been imported on this server (`tools/import_farm3d_page.py`), its turbine
+  coordinates, and whether the active farm is at the same place (`farm_matches`).
+- `live`: `farm_matches` as above, and one entry per turbine, in the order of the farm: wind speed and direction, power, rotor speed, pitch,
+  nacelle heading, the active PLC codes, and `state` (`run`, `alarm`, `service`, `trip`, `grid`, `storm`, `operator`,
+  `wait`). `state` comes only from what the PLC shows, never from the simulator's faults. `live: false` when no farm
+  is running or a scenario is being generated.
+- `POST /farm3d/pass` (with the login token) sets a one-hour cookie that opens the page's files under `/farm3d/`;
+  without it they answer 401. The pass ends with the login it came from (account disabled, password reset, expiry).
+
 #### POST `/api/faults/inject`
 
 Inject fault for diagnostic study.

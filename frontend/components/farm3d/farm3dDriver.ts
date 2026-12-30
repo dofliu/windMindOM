@@ -3,7 +3,7 @@
  *
  * 3D 頁是另一個專案做的單一網頁，放在內嵌框裡；它自己有一套「依紀錄回放」的功能，沒有即時的輸入。這裡從外面
  * 操作它公開出來的物件（`window.__rp`、`window.__owf`）：給它一份只有場址、沒有紀錄的資料，把它的時鐘停住，
- * 每次收到即時資料就把時刻、風、轉速、葉片角、機艙方向與狀態寫進去。登入的 token 不進內嵌框。
+ * 每次收到即時資料就把時刻、風、轉速、葉片角、機艙方向與狀態寫進去。
  *
  * 用到的名字都列在 `RP_NAMES` / `OWF_NAMES`，開始之前先檢查（`missingNames`）：3D 頁改版後少了哪一個，畫面會
  * 說明，不會默默停在舊的樣子。匯入工具（`tools/import_farm3d_page.py`）在匯入時也檢查一次。
@@ -74,6 +74,9 @@ const DAY_MS = 86_400_000;
 const FIRST_HOUR = 24; // 3D 頁要 1 < 小時 < 最後一小時，畫面的天色才跟著時刻走
 const LABEL_ABOVE_HUB = 46; // 葉尖上方一點（Z72 的葉輪半徑 35 m）
 const HIDDEN_CLASS = 'wmom-live';
+const OVERVIEW_POLAR = 68; // 全景的俯角（和正上方的夾角，度）
+const VIEW_FILL = 0.86; // 最邊上的機組離畫面邊緣留一點，標籤才放得下
+const MIN_REACH = 320; // 風場很小時也不會貼到機組上（m）
 
 /** 我們的狀態 → 3D 頁的狀態（決定轉不轉、地面光圈的顏色）。3D 頁沒有的寫 `wait`：停著、沒有光圈。 */
 const PAGE_STATE: Record<SceneState, string> = {
@@ -117,14 +120,10 @@ export function meanDirection(degrees: (number | null)[]): number | null {
   return count === 0 ? null : ((Math.atan2(x, y) * 180) / Math.PI + 360) % 360;
 }
 
-/**
- * 看得到整座風場的鏡頭：中心、距離、機組排列側面的方位角（rad）。
- *
- * 距離照排列的長度抓：畫面寬的時候長邊剛好放得下；風場很小時也不會貼到機組上。
- */
-export function farmView(sites: { x: number; z: number }[]): {
+/** 機組排列的中心、最遠一台離中心多遠、排列側面的方位角（rad）。 */
+export function farmSpread(sites: { x: number; z: number }[]): {
   center: { x: number; z: number };
-  reach: number;
+  far: number;
   side: number;
 } {
   const n = Math.max(1, sites.length);
@@ -145,7 +144,34 @@ export function farmView(sites: { x: number; z: number }[]): {
     far = Math.max(far, Math.hypot(dx, dz));
   }
   const along = 0.5 * Math.atan2(2 * xz, xx - zz); // 排列的長軸，從 +x 往 +z 量（和 3D 頁鏡頭的方位角一樣）
-  return { center, reach: Math.max(320, far * 1.4), side: along + Math.PI / 2 };
+  return { center, far, side: along + Math.PI / 2 };
+}
+
+type Point = [number, number, number];
+
+/**
+ * 鏡頭要離目標多遠，這些點才全部在畫面裡。
+ *
+ * @param points 要看到的點
+ * @param target 鏡頭看的地方
+ * @param az 方位角（rad）
+ * @param polar 和正上方的夾角（rad）
+ * @param zoom 投影矩陣的水平與垂直係數（1 ÷ tan(視角的一半)）
+ */
+export function fitDistance(points: Point[], target: Point, az: number, polar: number, zoom: [number, number]): number {
+  const [sa, ca, sp, cp] = [Math.sin(az), Math.cos(az), Math.sin(polar), Math.cos(polar)];
+  const out: Point = [sp * ca, cp, sp * sa]; // 從目標往鏡頭
+  const right: Point = [sa, 0, -ca];
+  const up: Point = [-cp * ca, sp, -cp * sa];
+  const dot = (a: Point, b: Point): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  let distance = MIN_REACH;
+  for (const point of points) {
+    const from: Point = [point[0] - target[0], point[1] - target[1], point[2] - target[2]];
+    const wide = (Math.abs(dot(from, right)) * zoom[0]) / VIEW_FILL;
+    const high = (Math.abs(dot(from, up)) * zoom[1]) / VIEW_FILL;
+    distance = Math.max(distance, dot(from, out) + Math.max(wide, high));
+  }
+  return distance;
 }
 
 export class Farm3DDriver {
@@ -155,11 +181,36 @@ export class Farm3DDriver {
   private vanWanted: number | null = null;
   private vanAt: number | null = null;
   private vanBusy = false;
+  private visible = true;
+  private sounds: AudioContext[] = [];
 
   constructor(
     private readonly win: PageWindow,
     private readonly pack: SitePack,
-  ) {}
+  ) {
+    this.watchSound();
+  }
+
+  /** 記下 3D 頁之後開的音訊，畫面藏起來時才停得下來（它第一次有人按聲音的按鈕才開）。 */
+  private watchSound(): void {
+    const page = this.win as unknown as { AudioContext?: typeof AudioContext };
+    const Native = page.AudioContext;
+    if (!Native) return;
+    const { sounds } = this;
+    page.AudioContext = class extends Native {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        sounds.push(this);
+      }
+    };
+  }
+
+  /** 聲音只在看得到、而且有聲音按鈕的模式（運維模式把那排按鈕收起來了）。 */
+  private applySound(): void {
+    const audible = this.visible && !this.element('app')?.classList.contains(HIDDEN_CLASS);
+    for (const sound of this.sounds) void (audible ? sound.resume() : sound.suspend()).catch(() => {});
+    if (!audible) this.win.speechSynthesis?.cancel(); // 旁白
+  }
 
   /** 3D 頁少了哪些要用的東西；空的＝可以用。 */
   static missingNames(win: PageWindow): string[] {
@@ -261,6 +312,7 @@ export class Farm3DDriver {
     const round = this.round;
     this.owf.showMenu(); // 收掉開發模式還沒做完的流程
     this.element('app')?.classList.toggle(HIDDEN_CLASS, live);
+    this.applySound();
     if (live && !this.element('wmom-live-style')) {
       const style = this.win.document.createElement('style');
       style.id = 'wmom-live-style';
@@ -269,7 +321,11 @@ export class Farm3DDriver {
     }
     const farm = this.rp.PK.load({ ...pack });
     // 開頭的地圖動畫每次都略過（按鈕要等地圖出來才有作用，所以一直按到開始為止）
-    const skip = this.win.setInterval(() => this.element('rpMapSkip')?.click(), 100);
+    // 中途換模式時 3D 頁的 start 可能永遠不會結束（它的計時跟著選單一起清掉），所以輪次不同就自己停
+    const skip = this.win.setInterval(() => {
+      if (this.round === round) this.element('rpMapSkip')?.click();
+      else this.win.clearInterval(skip);
+    }, 100);
     this.rp.starting = true;
     try {
       await this.rp.start(farm);
@@ -286,9 +342,25 @@ export class Farm3DDriver {
     this.day = NaN;
     this.vanWanted = null;
     this.vanAt = null;
+    this.vanBusy = false; // 開到一半的車跟著選單一起清掉，不會有「到了」的通知
     this.rp.starting = false;
     this.rp.stop();
     this.element('app')?.classList.remove(HIDDEN_CLASS);
+    this.applySound();
+  }
+
+  /** 沒有即時資料可畫了（換到別座風場、開始產生情境）：機組全部停著、沒有狀態顏色，車收回去。 */
+  clearLive(): void {
+    const farm = this.farm;
+    if (!farm) return;
+    this.sendVan(null);
+    farm.LV?.forEach((turbine, index) => {
+      turbine.rpm = 0;
+      this.rp.LAND.state(index + 1, 'wait');
+    });
+    farm.P.fill(0);
+    farm.ST.fill(0);
+    this.rp.S.dirty = true;
   }
 
   /** 把一次即時資料寫進 3D 頁（機組依順序對應場址上的機組）。 */
@@ -335,9 +407,10 @@ export class Farm3DDriver {
   }
 
   private async driveVan(): Promise<void> {
+    const round = this.round;
     this.vanBusy = true;
     try {
-      while (this.farm && this.vanWanted !== this.vanAt) {
+      while (this.round === round && this.farm && this.vanWanted !== this.vanAt) {
         const farm = this.farm;
         const next = this.vanWanted;
         this.vanAt = next;
@@ -348,20 +421,24 @@ export class Farm3DDriver {
     } catch (err) {
       console.warn('[farm3d] van', err); // 只是動畫，不影響畫面其他部分
     } finally {
-      this.vanBusy = false;
+      if (this.round === round) this.vanBusy = false;
     }
   }
 
   /** 整座風場都在畫面裡的鏡頭：從機組排列的側面看過去。 */
   overview(): void {
-    const { center, reach, side } = farmView(this.pack.wt);
+    const { center, far, side } = farmSpread(this.pack.wt);
     // 側面有兩邊，選和 3D 頁原本看的方向比較接近的那一邊（背景的地景是照那個方向做的）
     const now = this.owf.cam.az;
     const az = Math.cos(side - now) >= 0 ? side : side + Math.PI;
     // 看向風場後面一點的地方：風場落在畫面中間偏下，不會留一大塊空的前景
-    const back = reach * 0.2;
-    const at = [center.x - Math.cos(az) * back, this.rp.LAND.hubY * 0.5, center.z - Math.sin(az) * back];
-    this.owf.flyCam([...at, (az * 180) / Math.PI, 68, reach], 2.4);
+    const back = far * 0.28;
+    const at: Point = [center.x - Math.cos(az) * back, this.rp.LAND.hubY * 0.5, center.z - Math.sin(az) * back];
+    const top = this.rp.LAND.hubY + LABEL_ABOVE_HUB;
+    const points = this.pack.wt.flatMap(({ x, z }): Point[] => [[x, 0, z], [x, top, z]]);
+    const lens = this.owf.camera.projectionMatrix.elements;
+    const reach = fitDistance(points, at, az, (OVERVIEW_POLAR * Math.PI) / 180, [lens[0], lens[5]]);
+    this.owf.flyCam([...at, (az * 180) / Math.PI, OVERVIEW_POLAR, reach], 2.4);
   }
 
   /** 鏡頭飛到一台機組前面。 */
@@ -392,8 +469,10 @@ export class Farm3DDriver {
     this.owf.setLang(lang);
   }
 
-  /** 看不到 3D 的時候不畫，省電。 */
+  /** 看不到 3D 的時候不畫、也不出聲。 */
   setVisible(visible: boolean): void {
+    this.visible = visible;
+    this.applySound();
     this.win.__NORENDER = !visible;
   }
 }
