@@ -1,0 +1,42 @@
+[
+ {
+  "name": "領料單：技師建得起來",
+  "pass": true
+ },
+ {
+  "name": "料件不在主檔 → 422，什麼都不建",
+  "pass": true
+ },
+ {
+  "name": "還沒簽完不能發料",
+  "pass": true
+ },
+ {
+  "name": "送簽",
+  "pass": true
+ },
+ {
+  "name": "三階簽完 → 自動發料，庫存少 1",
+  "pass": true
+ },
+ {
+  "name": "技師不能發料（403）",
+  "pass": true
+ },
+ {
+  "name": "不能重複發料（409），庫存不再少",
+  "pass": true
+ },
+ {
+  "name": "技師領收",
+  "pass": true
+ },
+ {
+  "name": "組長結案",
+  "pass": true
+ },
+ {
+  "name": "庫存異動有紀錄",
+  "pass": true
+ }
+]

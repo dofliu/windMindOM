@@ -1,0 +1,233 @@
+[
+ {
+  "id": "dev-1",
+  "tag": "3D 風場・開發",
+  "title": "風場怎麼蓋起來：調查到除役的十個階段",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "lab-1",
+  "tag": "3D 風場・研究",
+  "title": "上風的風機擋住風，下游少發多少電",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "om-1",
+  "tag": "3D 風場・運維",
+  "title": "打開就是即時的 3D 風場",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "om-2",
+  "tag": "3D 風場・運維",
+  "title": "點一台風機，看讀值、事件碼與工單",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "result-1",
+  "tag": "研究台 → 3D",
+  "title": "計算結果直接畫在 3D 的風機上",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "trip-1",
+  "tag": "3D 風場・運維",
+  "title": "PLC 判定跳機：WT005 轉紅、停下來",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "van-1",
+  "tag": "3D 風場・運維",
+  "title": "工單開工，服務車開到那台風機",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "cost-1",
+  "tag": "成本模型",
+  "title": "運維成本預測、度電成本、蒙地卡羅風險分析",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "fault-1",
+  "tag": "故障模擬",
+  "title": "在 WT005 放一個故障：煞車壓力感測器斷線",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "fault-trip",
+  "tag": "PLC 保護",
+  "title": "PLC 判定跳機（在 3D 那一段看得到）",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "finish-1",
+  "tag": "工單管理",
+  "title": "完工才算修好，接著兩階簽核",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "finish-restart",
+  "tag": "運維閉環",
+  "title": "修好後機組自動重啟、恢復發電",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "history-1",
+  "tag": "歷史資料",
+  "title": "任何一台、任何一段時間的訊號與事件",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "login-1",
+  "tag": "登入",
+  "title": "每個人用自己的帳號登入",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "maintenance-1",
+  "tag": "維護中心",
+  "title": "技師排班、工單列表、本週行程",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "mobile-1",
+  "tag": "現場查詢",
+  "title": "手機：技師查警報怎麼處理",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "operations-1",
+  "tag": "營運",
+  "title": "收入、支出與可用率",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "operations-2",
+  "tag": "營運",
+  "title": "風場自己運轉：故障、維修班、定檢、風場事件",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "operations-3",
+  "tag": "營運",
+  "title": "匯入實測風況，讓風場照著轉",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "overview-1",
+  "tag": "風場總覽",
+  "title": "全場功率、可用台數、功率趨勢",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "reports-1",
+  "tag": "報表",
+  "title": "一鍵產生月報：發電、可用率、工單、成本",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "research-1",
+  "tag": "研究台",
+  "title": "題目卡 1：排列不同，尾流損失差多少",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "research-2",
+  "tag": "研究台",
+  "title": "題目卡 2：把上風的風機轉開，會不會多發電",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "scenario-1",
+  "tag": "情境模擬",
+  "title": "出題：設定風況、時長與故障，產生附標準答案的資料",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "scenario-2",
+  "tag": "情境模擬",
+  "title": "看生成的情境：故障從哪一刻開始，一目了然",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "settings-1",
+  "tag": "設定",
+  "title": "資料來源、機型、風況、電網、介面語言與深色主題",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "sign-1",
+  "tag": "工單管理",
+  "title": "第一階：技師簽核",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "sign-2",
+  "tag": "工單管理",
+  "title": "第二階：組長簽核 → 自動結案",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "stock-1",
+  "tag": "工單管理",
+  "title": "領料單與庫存",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "tour-1",
+  "tag": "情境導覽",
+  "title": "七個情境，帶第一次用的人走一遍",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "turbine-1",
+  "tag": "風機細節",
+  "title": "一台風機的即時讀值、趨勢與操作",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "workorder-1",
+  "tag": "工單管理",
+  "title": "跳機自動開工單，附「出發前準備卡」",
+  "status": "pass",
+  "note": ""
+ },
+ {
+  "id": "workorder-2",
+  "tag": "工單管理",
+  "title": "派工給技師，到場後開始作業",
+  "status": "pass",
+  "note": ""
+ }
+]

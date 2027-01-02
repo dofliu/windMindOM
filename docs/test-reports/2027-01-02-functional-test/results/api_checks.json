@@ -1,0 +1,66 @@
+[
+ {
+  "name": "102 個 GET 端點 × 5 種身分（510 個請求）沒有 5xx",
+  "pass": true
+ },
+ {
+  "name": "沒有登入時只有登入方式與健康檢查看得到",
+  "pass": true
+ },
+ {
+  "name": "管理員每個端點都拿得到（或查無這筆）",
+  "pass": true
+ },
+ {
+  "name": "故障答案只有主管看得到（技師、組長 403）",
+  "pass": true
+ },
+ {
+  "name": "對外 API 的 11 個端點：金鑰 200，登入的帳號不能用",
+  "pass": true
+ },
+ {
+  "name": "對外資料（121 KB）沒有故障情境、注入資訊、風場名稱",
+  "pass": true
+ },
+ {
+  "name": "技師的即時讀值裡沒有 activeFaults",
+  "pass": true
+ },
+ {
+  "name": "即時資料（WebSocket）：登入收得到、假的登入被關掉",
+  "pass": true
+ },
+ {
+  "name": "Modbus：224 讀到的機組狀態和 REST 一樣",
+  "pass": true
+ },
+ {
+  "name": "OPC UA：113 個欄位都讀得到、值一樣、不能寫",
+  "pass": true
+ },
+ {
+  "name": "不存在的機組 → 404",
+  "pass": true
+ },
+ {
+  "name": "不存在的風場 → 404",
+  "pass": true
+ },
+ {
+  "name": "風速 NaN → 擋下",
+  "pass": true
+ },
+ {
+  "name": "研究台：風速太靠近切入 → 422",
+  "pass": true
+ },
+ {
+  "name": "技師不能注入故障 → 403",
+  "pass": true
+ },
+ {
+  "name": "備份：伺服器運轉中複製 5 個資料庫（0.7 秒），完整性檢查都通過",
+  "pass": true
+ }
+]

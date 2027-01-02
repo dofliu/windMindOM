@@ -1,0 +1,142 @@
+[
+ {
+  "segment": "title",
+  "start_s": 0,
+  "length_s": 3.0
+ },
+ {
+  "segment": "login",
+  "start_s": 3.0,
+  "length_s": 4.5
+ },
+ {
+  "segment": "3d_om",
+  "start_s": 7.5,
+  "length_s": 11.5
+ },
+ {
+  "segment": "3d_dev",
+  "start_s": 19.0,
+  "length_s": 10.5
+ },
+ {
+  "segment": "3d_lab",
+  "start_s": 29.5,
+  "length_s": 6.2
+ },
+ {
+  "segment": "overview",
+  "start_s": 35.7,
+  "length_s": 7.4
+ },
+ {
+  "segment": "turbine",
+  "start_s": 43.1,
+  "length_s": 6.8
+ },
+ {
+  "segment": "fault",
+  "start_s": 49.9,
+  "length_s": 5.2
+ },
+ {
+  "segment": "3d_trip",
+  "start_s": 55.1,
+  "length_s": 6.2
+ },
+ {
+  "segment": "workorder",
+  "start_s": 61.2,
+  "length_s": 11.2
+ },
+ {
+  "segment": "3d_van",
+  "start_s": 72.4,
+  "length_s": 5.5
+ },
+ {
+  "segment": "finish",
+  "start_s": 77.9,
+  "length_s": 4.0
+ },
+ {
+  "segment": "sign",
+  "start_s": 81.9,
+  "length_s": 6.7
+ },
+ {
+  "segment": "mobile",
+  "start_s": 88.6,
+  "length_s": 5.6
+ },
+ {
+  "segment": "stock",
+  "start_s": 94.2,
+  "length_s": 5.7
+ },
+ {
+  "segment": "maintenance",
+  "start_s": 99.9,
+  "length_s": 3.4
+ },
+ {
+  "segment": "operations",
+  "start_s": 103.3,
+  "length_s": 12.2
+ },
+ {
+  "segment": "cost",
+  "start_s": 115.5,
+  "length_s": 6.1
+ },
+ {
+  "segment": "reports",
+  "start_s": 121.6,
+  "length_s": 5.4
+ },
+ {
+  "segment": "history",
+  "start_s": 127.0,
+  "length_s": 5.5
+ },
+ {
+  "segment": "research",
+  "start_s": 132.5,
+  "length_s": 11.0
+ },
+ {
+  "segment": "3d_result",
+  "start_s": 143.5,
+  "length_s": 7.0
+ },
+ {
+  "segment": "scenario",
+  "start_s": 150.5,
+  "length_s": 7.1
+ },
+ {
+  "segment": "tour",
+  "start_s": 157.6,
+  "length_s": 4.5
+ },
+ {
+  "segment": "settings",
+  "start_s": 162.1,
+  "length_s": 5.3
+ },
+ {
+  "segment": "api",
+  "start_s": 167.4,
+  "length_s": 4.5
+ },
+ {
+  "segment": "result",
+  "start_s": 171.9,
+  "length_s": 6.0
+ },
+ {
+  "segment": "end",
+  "start_s": 177.9,
+  "length_s": 2.0
+ }
+]
