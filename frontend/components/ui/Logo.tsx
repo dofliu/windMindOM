@@ -23,6 +23,7 @@ export type NavIconId =
   | 'cost'
   | 'reports'
   | 'operations'
+  | 'research'
   | 'history'
   | 'field'
   | 'faults'
@@ -93,6 +94,13 @@ export const NavIcon: React.FC<{ id: NavIconId; color?: string; size?: number }>
         <path d="M4 16a8 8 0 1 1 16 0" />
         <path d="M12 16l4-5" />
         <path d="M4 20h16" />
+      </g>
+    ),
+    research: (
+      // 風機後面的尾流：研究台的試算（WMOM-20270102-01）
+      <g {...cap}>
+        <path d="M5 4v16" />
+        <path d="M9 8c3-2 4 2 7 0 1.5-1 2.5-1 4 0M9 12c3-2 4 2 7 0 1.5-1 2.5-1 4 0M9 16c3-2 4 2 7 0 1.5-1 2.5-1 4 0" />
       </g>
     ),
     tour: (

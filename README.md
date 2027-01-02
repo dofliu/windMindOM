@@ -17,7 +17,7 @@
 
 ---
 
-## 六大功能 module
+## 七大功能 module
 
 | Module | 內容 | 狀態 |
 |---|---|---|
@@ -27,6 +27,7 @@
 | **reporting** | 月報 PDF + 年度預算，KPI + HTML 預覽 | ✅ M4 |
 | **knowledge** | 警報碼查 Z72 手冊（研究端預計算的 531 段向量檔，平台只載入 + 查詢）、現場手機頁 | 🟡 M5 約 75% |
 | **auth** | JWT（HS256）+ RBAC（員工 / 班長 / 主管 / 財務 / 管理員）+ 前端真登入頁 | ✅ |
+| **research** | 研究台：不同排列、機型、風的尾流損失，用兩個開源引擎一起算；每次實驗存下完整輸入、可以重跑；和公布值核對過才標「可以做」 | 🟡 第一張題目卡 |
 
 產品脈絡見 [`docs/product/PRODUCT_VISION.md`](docs/product/PRODUCT_VISION.md)。
 
@@ -113,7 +114,7 @@ Backend port 8100、Frontend 3100、Modbus TCP 5020。port 設定在 `.env`（�
 ```bash
 # Backend（6 module + monitoring/physics + e2e）
 python -m pytest modules/workflow/tests/ modules/cost/tests/ modules/reporting/tests/ \
-                  modules/knowledge/tests/ modules/monitoring/tests/ modules/auth/tests/ \
+                  modules/knowledge/tests/ modules/monitoring/tests/ modules/auth/tests/ modules/research/tests/ \
                   tests/ -q
 # 2026-10-23：2051 passed / 7 skipped / 1 xfailed（約 7–10 分鐘）
 
@@ -149,13 +150,14 @@ CI（`.github/workflows/ci.yml`）每個 PR 都跑以上全部；`auto-merge.yml
 
 ```
 windMindOM/
-├── modules/              ← 6 大功能 module
+├── modules/              ← 7 大功能 module
 │   ├── monitoring/       ← SCADA + 物理模擬器 + PLC 保護層 + 故障引擎；EPIC-DS（標準答案、資料包、WS 回放、OPC UA）
 │   ├── cost/             ← ECN K13 成本模型（LCOE / Monte Carlo / 20yr var-fluct）
 │   ├── workflow/         ← 工單 + 簽核 + 庫存派工（雙寫交易模型 + 狀態機）
 │   ├── reporting/        ← 月報 PDF / 年度預算 / KPI
 │   ├── knowledge/        ← 警報查 Z72 手冊（預計算向量檔）
-│   └── auth/             ← JWT + RBAC 授權（HS256 / PBKDF2 純 stdlib）
+│   ├── auth/             ← JWT + RBAC 授權（HS256 / PBKDF2 純 stdlib）
+│   └── research/         ← 研究台：尾流與排列（PyWake、FLORIS 各在自己的環境），實驗清單可以重跑
 ├── shared/               ← Z72 警報目錄、PLC tag 清單、RAG 詞彙、PLC clients
 ├── examples/
 │   └── rag_starter_kit/  ← 學生 RAG 專題 starter kit（範例資料包、讀取 / 評分 / 連線範例）

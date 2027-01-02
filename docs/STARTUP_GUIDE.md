@@ -111,6 +111,18 @@ python tools/import_farm3d_page.py D:\下載\3D頁
 
 ---
 
+## 🔬 研究台
+
+側欄「研究台」可以比較不同排列的尾流損失。第一次用之前，在專案根目錄裝兩個開源引擎（要外網，約 1 GB，不影響伺服器的套件）：
+
+```powershell
+python tools/setup_research_engines.py
+```
+
+重新整理瀏覽器，選排列、機型、風，按「開始計算」。說明見[部署流程 §6.7](deploy/long_term_deployment.md)。
+
+---
+
 ## ⚙ 疑難排解 (Troubleshooting)
 
 ### 1. 埠號衝突 (Address already in use / Port in use)

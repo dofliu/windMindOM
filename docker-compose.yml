@@ -27,6 +27,8 @@ services:
       - DB_PATH=/app/modules/monitoring/data/wind_farm_data.db
       - FARM_DATA_DIR=/app/modules/monitoring/data
       - WMOM_AUTH_DB_URL=sqlite:////app/modules/monitoring/data/wmom_auth.db
+      # 研究台的尾流引擎（選用，docker compose exec backend python tools/setup_research_engines.py）
+      - WMOM_RESEARCH_ENGINES=/app/modules/monitoring/data/research_engines
       # 長期運轉的設定，值寫在 compose 旁邊的 .env（見 docs/deploy/long_term_deployment.md）
       - WMOM_DEV_MODE=${WMOM_DEV_MODE:-false}
       - WMOM_AUTH_ENFORCE=${WMOM_AUTH_ENFORCE:-true}

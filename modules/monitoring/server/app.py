@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from modules.cost.services.failure_rates import FailureObservations
+    from modules.research.catalog import RegistryFarm
     from modules.workflow.domain.work_order import WorkOrder, WorkOrderStatus
     from simulator.modbus_server import ModbusSimServer
     from simulator.wind_series import MeasuredWindPlayback
@@ -87,6 +88,9 @@ async def lifespan(app: FastAPI):
     from modules.auth import accounts as _accounts
     from modules.auth.routers.auth_router import find_user as _find_user
     _accounts.set_account_lookup(_find_user)
+    # 研究台可以選這個伺服器裡有座標的風場（WMOM-20270102-01）
+    from modules.research import catalog as _research_catalog
+    _research_catalog.set_registry_farms(_farms_for_research)
 
     # Start WebSocket broadcast task（未選來源前 broker.get_all_turbines() 回空、不廣播）
     task = asyncio.create_task(_ws_broadcast_loop())
@@ -117,6 +121,7 @@ async def lifespan(app: FastAPI):
         _workflow_clock.set_farm_clock(None)
     if _accounts.get_account_lookup() is _find_user:
         _accounts.set_account_lookup(None)
+    _research_catalog.set_registry_farms(None)
     if broker._om_loop is not None:
         broker._om_loop.enabled = False
     task.cancel()
@@ -211,6 +216,23 @@ def _farm_clock_for_workflow(farm_id: str) -> 'Optional[datetime]':
     if farm_id != broker._active_farm_id:
         return None
     return broker.farm_clock()
+
+
+def _farms_for_research() -> 'list[RegistryFarm]':
+    """研究台可以選的風場：登錄裡有座標的每一座（WMOM-20270102-01）。沒有座標的不列——內建排列不是真的風場。"""
+    from modules.research.catalog import RegistryFarm
+    from server.farm_layout import usable_layout
+    from simulator.physics.turbine_physics import TurbineSpec
+
+    found = []
+    for farm in broker.farm_registry.list_farms():
+        layout = usable_layout(farm.layout, farm.turbine_count)
+        if layout is None:
+            continue
+        spec = TurbineSpec.from_farm_dict(farm.turbine_spec)
+        found.append(RegistryFarm(farm.farm_id, farm.name, tuple((p.x, p.y) for p in layout.positions),
+                                  spec.rated_power_kw, spec.rotor_diameter))
+    return found
 
 
 def _availability_for_report(farm_id: str, start: 'datetime', end: 'datetime') -> 'Optional[tuple[float, float]]':
@@ -462,6 +484,9 @@ from modules.reporting.routers import router as reporting_router  # noqa: E402
 # WMOM-20260603-01 (M5-6): knowledge router (警報 → RAG 手冊檢索)
 from modules.knowledge.routers import router as knowledge_router  # noqa: E402
 
+# WMOM-20270102-01：研究台（尾流等試算，引擎在自己的 Python 環境裡跑）
+from modules.research.routers import router as research_router  # noqa: E402
+
 # DEC-20260716-01 (M6-4): auth router（JWT 登入 + 目前身分）；非破壞式，既有 router 不受影響
 from modules.auth.routers import router as auth_router  # noqa: E402
 
@@ -490,6 +515,7 @@ app.include_router(inspection_router)
 app.include_router(day_work_form_router)
 app.include_router(reporting_router)
 app.include_router(knowledge_router)
+app.include_router(research_router)
 app.include_router(auth_router)
 
 

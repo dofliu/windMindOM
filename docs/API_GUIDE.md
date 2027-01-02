@@ -570,6 +570,34 @@ For the 3D view of the web app; every logged-in user may read them. External sys
 - `POST /farm3d/pass` (with the login token) sets a one-hour cookie that opens the page's files under `/farm3d/`;
   without it they answer 401. The pass ends with the login it came from (account disabled, password reset, expiry).
 
+#### Research bench: `/api/research` (WMOM-20270102-01)
+
+Wake studies computed by PyWake and FLORIS on the server (`tools/setup_research_engines.py` installs them). Every
+logged-in user may read, start and re-run; deleting needs a supervisor. It uses farm coordinates only, never the live
+readings, faults or work orders. Interactive schema: `http://localhost:8100/docs`.
+
+- `GET /api/research`: the cards with their state (`ready`, `teaching`, `unchecked`, `failed`) and last check, the
+  layouts, turbine types and winds to choose from, and the installed engines.
+- `POST /api/research/runs` queues a run (202) and returns its summary with the `id`; if the card has not been checked
+  with the current program and engines, a check is queued first. 404 unknown layout / turbine / wind, 422 out of range,
+  429 when 20 runs are waiting, 503 when no engine works.
+- `GET /api/research/runs/{id}`: the complete inputs, the result and the engine versions. `status` is `queued`,
+  `running`, `done` or `failed`.
+- `POST /api/research/runs/{id}/rerun` computes the same stored inputs again; `result.same_as` tells whether the numbers
+  are the same.
+
+```python
+run = requests.post(f"{BASE}/api/research/runs", headers=login, json={
+    "card": "wake_layout", "title": "Two layouts, one year",
+    "params": {"farm_ids": ["iea740_regular", "iea740_irregular"], "wind": {"kind": "year", "wind_id": "borssele"}},
+}).json()
+# one wind: "wind": {"kind": "steady", "direction_deg": 270, "speed_m_s": 9, "wobble_deg": 3}
+# another turbine on the same layout: "turbine_id": "v80_2mw"
+```
+
+Loss is the share of energy lost to wakes, relative to the same turbines without wakes. Turbine types marked as
+assumptions (Z72) carry a note in `inputs.notes`: results are for demonstration, not for citation.
+
 #### POST `/api/faults/inject`
 
 Inject fault for diagnostic study.

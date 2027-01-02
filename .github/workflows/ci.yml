@@ -42,6 +42,7 @@ jobs:
           modules/knowledge/tests/
           modules/monitoring/tests/
           modules/auth/tests/
+          modules/research/tests/
           tests/
           -q
 

@@ -39,6 +39,7 @@ import CostPage from './components/CostPage';
 import WorkflowPage from './components/workflow/WorkflowPage';
 import ReportsPage from './components/reporting/ReportsPage';
 import OperationsPage from './components/operations/OperationsPage';
+import ResearchPage from './components/research/ResearchPage';
 import FieldPage from './components/field/FieldPage';
 import GuidedTourPage from './components/tour/GuidedTourPage';
 import { ThemeProvider, useTheme } from './theme/ThemeProvider';
@@ -73,6 +74,7 @@ type ViewId =
   | 'cost'
   | 'reports'
   | 'operations'
+  | 'research'
   | 'field'
   | 'scenario'
   | 'faults'
@@ -88,6 +90,7 @@ const PRIMARY_NAV: NavItem[] = [
   { id: 'cost', iconId: 'cost', labelEn: 'Cost Model', labelZh: '成本模型' },
   { id: 'reports', iconId: 'reports', labelEn: 'Reports', labelZh: '報表' },
   { id: 'operations', iconId: 'operations', labelEn: 'Operations', labelZh: '營運' },
+  { id: 'research', iconId: 'research', labelEn: 'Research', labelZh: '研究台' },
   { id: 'history', iconId: 'history', labelEn: 'History', labelZh: '歷史資料' },
 ];
 
@@ -303,7 +306,7 @@ const AppShell: React.FC = () => {
       const next = id as ViewId;
       firstScreenChosen.current = true;
       setView(next);
-      if (next !== 'farm3d') setBrowsing3d(false); // 其他頁面要先選資料來源
+      if (next !== 'farm3d' && next !== 'research') setBrowsing3d(false); // 其他頁面要先選資料來源
       if (next === 'turbine') {
         if (!selectedTurbine && effectiveTurbines.length > 0) {
           setSelectedTurbine(effectiveTurbines[0]);
@@ -495,6 +498,8 @@ const AppShell: React.FC = () => {
         return <ReportsPage lang={lang} />;
       case 'operations':
         return <OperationsPage lang={lang} />;
+      case 'research':
+        return <ResearchPage lang={lang} canDelete={canSeeAnswers(role)} />;
       case 'field':
         return <FieldPage lang={lang} />;
       case 'scenario':
@@ -670,11 +675,12 @@ const AppShell: React.FC = () => {
               farmName={activeFarm?.name ?? ''}
               initialMode={browsing3d ? 'dev' : 'om'}
               canCreateFarm={canSeeAnswers(role)}
-              panels={
-                canSeeView('operations', role)
-                  ? [{ id: 'operations', label: lang === 'zh' ? '營運' : 'Operations', node: <OperationsPage lang={lang} /> }]
-                  : []
-              }
+              panels={[
+                ...(canSeeView('operations', role)
+                  ? [{ id: 'operations', mode: 'om' as const, label: lang === 'zh' ? '營運' : 'Operations', node: <OperationsPage lang={lang} /> }]
+                  : []),
+                { id: 'research', mode: 'lab', label: lang === 'zh' ? '研究台' : 'Research bench', node: <ResearchPage lang={lang} canDelete={canSeeAnswers(role)} /> },
+              ]}
               onOpenTurbine={handleOpenTurbineById}
               onOpenOrders={() => handleNavSelect('workflow')}
               onOpenOverview={() => handleNavSelect('overview')}

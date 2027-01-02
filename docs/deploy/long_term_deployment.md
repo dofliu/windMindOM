@@ -427,6 +427,23 @@ print(answer["status"], answer.get("backfill"))
 - 備份不含這個資料夾：3D 頁的原始檔自己留著，換電腦時重新匯入。
 - 3D 頁的檔案要登入才拿得到，內容（場址座標、地景）登入的人都看得到。
 
+### 6.7 （選用）研究台的尾流引擎
+
+側欄「研究台」用兩個開源引擎（PyWake、FLORIS）算尾流。它們裝在自己的 Python 環境，不動到伺服器的套件，約 1 GB：
+
+```powershell
+cd C:\windMindOM
+.\.venv\Scripts\python tools\setup_research_engines.py
+.\.venv\Scripts\python tools\research.py check
+```
+
+- 第一個指令要連外網，約幾分鐘；伺服器不用停，裝好之後重新整理畫面就有。
+- 第二個指令核對這台電腦算出來的和公布值一樣，四項都要「通過」（約半分鐘）。不跑也可以，第一次按「開始計算」時會自動檢查。
+- 引擎放在程式資料夾的 `.research_engines\`；要放別處時在 `.env` 設 `WMOM_RESEARCH_ENGINES`，重啟服務。
+- 實驗的紀錄在 `<FARM_DATA_DIR>\research.db`，備份工具會一起備份。引擎本身不備份，換電腦時重裝。
+- 計算時用低優先權、最多四個執行緒，讓即時風場先用 CPU；兩座 74 台的風場算一整年約一分鐘。
+- Docker：`docker compose exec backend python tools/setup_research_engines.py`（裝在 volume 裡，重建映像檔之後還在）。
+
 ---
 
 ## 7. 驗收清單
@@ -442,7 +459,8 @@ print(answer["status"], answer.get("backfill"))
 | 5 | 帶金鑰打 `/api/ext/v1/status`（下面的指令） | 200，`other_endpoints_require_login: true` |
 | 6 | 部署的電腦重開機，等 2 分鐘 | 服務自己起來；風場總覽接著跑，log 有 `resumed from checkpoint` |
 | 7 | （有匯入 3D 頁時）側欄「3D 風場」 | 機組在轉，上方的風場時間往前走；點機組看得到讀值 |
-| 8 | 隔天看 `C:\windMindOM-data\farms\<風場>\live_archive\` | 開始出現每日的 `.parquet`（熱資料天數過了之後） |
+| 8 | （有裝研究台的引擎時）側欄「研究台」按「開始計算」 | 約一分鐘後出現結果，卡片標「可以做」 |
+| 9 | 隔天看 `C:\windMindOM-data\farms\<風場>\live_archive\` | 開始出現每日的 `.parquet`（熱資料天數過了之後） |
 
 第 4 項：在另一台電腦的瀏覽器開 `http://<IP>:8100`（停在登入頁、不要登入；https 的網頁連不了 `ws://`），按 F12 →「Console」貼上：
 
@@ -538,6 +556,7 @@ nssm start windMindOM
 - 用 ZIP 的：停服務 → 備份 → 把新的 ZIP 解壓蓋過 `C:\windMindOM`（`.env` 與 `.venv` 留著）→ 同上裝套件、建前端 → 啟動。
 - **模擬器的程式改過時，舊的存檔不還原**（程式指紋不同）：風場狀態重來（機組的疲勞、結垢、鎖存歸零），
   log 會說 `fresh state`；歷史讀值、事件、工單、帳號都還在，時間接著往下走。
+- 有裝研究台的引擎時，再執行一次 `tools\setup_research_engines.py`（版本沒變的話幾秒就好）；下一次計算前會自動重新檢查。
 - 升級後看一次 [`CLAUDE.md`](../../CLAUDE.md) §10 與 `docs/product/decision_log.md` 有沒有提到要改的設定。
 - Docker：`git pull` 之後 `docker compose up -d --build`。
 

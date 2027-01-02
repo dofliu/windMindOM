@@ -22,6 +22,8 @@ work-logs/
 # 匯入的 3D 頁（tools/import_farm3d_page.py）：不包進 image，放在資料的 volume
 **/farm3d_page
 **/.farm3d_page-*
+# 研究台的尾流引擎（部署的電腦上自己裝）
+.research_engines
 *.md
 *.yaml
 !requirements.txt
