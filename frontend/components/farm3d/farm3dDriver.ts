@@ -78,6 +78,7 @@ const HOURS = 72;
 const DAY_MS = 86_400_000;
 const FIRST_HOUR = 24; // 3D 頁要 1 < 小時 < 最後一小時，畫面的天色才跟著時刻走
 const NOON = FIRST_HOUR + 12;
+const TOP_RPM = 22; // Z72 的最高轉速
 const LABEL_ABOVE_HUB = 46; // 葉尖上方一點（Z72 的葉輪半徑 35 m）
 const HIDDEN_CLASS = 'wmom-live';
 const OVERVIEW_POLAR = 68; // 全景的俯角（和正上方的夾角，度）
@@ -190,6 +191,7 @@ export function fitDistance(points: Point[], target: Point, az: number, polar: n
 
 export class Farm3DDriver {
   private farm: PageFarm | null = null;
+  private resultFarm: PageFarm | null = null; // 正在看的研究結果
   private round = 0; // 換模式就加一：還在等的舊動作回來後發現不是自己的就不做了
   private day = NaN;
   private vanWanted: number | null = null;
@@ -329,8 +331,21 @@ export class Farm3DDriver {
     this.rp.S.hold += 1;
     this.rp.S.h = NOON;
     this.rp.S.dirty = true;
+    this.resultFarm = farm;
     this.overview();
     return true;
+  }
+
+  /**
+   * 看研究結果時，每台的機艙朝哪裡（度，從正北順時針），依場址的順序；`null`＝全部對準風。
+   * 轉速照風速給，只是看得出在轉——和結果的數字無關。
+   */
+  face(heads: number[] | null, speed: number): void {
+    const farm = this.resultFarm;
+    if (!farm) return;
+    const rpm = Math.min(TOP_RPM, 2 * speed);
+    farm.LV = heads?.map(head => ({ rpm, pitch: 0, head }));
+    this.rp.S.dirty = true;
   }
 
   /** 每台機組的顏色（`#rrggbb`），依場址的順序；`null`＝全部恢復原狀。 */
@@ -381,6 +396,7 @@ export class Farm3DDriver {
   private leave(): void {
     this.round += 1;
     this.farm = null;
+    this.resultFarm = null;
     this.day = NaN;
     this.vanWanted = null;
     this.vanAt = null;

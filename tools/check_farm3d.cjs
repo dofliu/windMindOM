@@ -5,8 +5,8 @@
  * 只看不改：不注入故障、不動工單、不改設定。外網全部擋掉，等於拔掉網路線。
  *
  * 檢查：打得開、沒有程式錯誤；每台機組的轉速、葉片角、機艙方向、狀態和後端給的一樣；三種模式切過去再切回來；
- * 研究台的結果畫在對的風機上（用編的一次結果，在瀏覽器裡換掉研究台的回應，伺服器不會多出實驗）；3D 頁少了連接
- * 程式要用的名字時畫面會說明。
+ * 研究台的結果畫在對的風機上、偏航卡轉開的機艙真的轉開（用編的結果，在瀏覽器裡換掉研究台的回應，伺服器不會
+ * 多出實驗）；3D 頁少了連接程式要用的名字時畫面會說明。
  *
  * 需要 Playwright 與它的 Chromium（`npm i -D playwright && npx playwright install chromium`，裝在別的資料夾也可以，
  * 用 NODE_PATH 指過去）。有強制登入時用環境變數給帳號，不要寫在命令列：
@@ -79,6 +79,26 @@ function madeUpRun(positions) {
   };
 }
 
+/** 編的偏航卡結果：風從 270° 來，第 1 台順時針轉 20°、少發 100 kW；之後每台多發 10、20、… kW。 */
+function madeUpYaw(positions) {
+  const made = madeUpRun(positions);
+  const change = positions.map((_, i) => (i === 0 ? -100 : i * 10));
+  const head = { id: 2, card: 'yaw_steering', title: 'check yaw' };
+  return {
+    change,
+    summary: { ...made.summary, ...head, yaw: { angle_deg: 20, agreed: true, gain_pct: { pywake_jensen: 1 } } },
+    run: {
+      ...made.run,
+      ...head,
+      inputs: { ...made.run.inputs, yaw: { angles_deg: [0, 20], turned: [0], which: 'front', power_exponent: 1.88 } },
+      result: {
+        ...made.run.result,
+        yaw: { angle_deg: 20, agreed: true, models: [{ id: 'pywake_jensen', gain_pct: [0, 1], turned_change_pct: [0, -10], turbine_change_kw: [change.map(() => 0), change] }] },
+      },
+    },
+  };
+}
+
 /** 按第一個按鈕，開場地圖一出來就按第二個：3D 頁要能中途放棄。 */
 const switchDuringMap = ([first, second]) => new Promise(resolve => {
   const press = names => [...document.querySelectorAll('button')].find(b => names.includes(b.textContent)).click();
@@ -104,7 +124,7 @@ const drawsFarm = () => new Promise(resolve => {
 /** 3D 場景裡，每台機組的機身（幾塊）與地面的光圈是不是標籤那個顏色；標籤依場址的順序。 */
 const readPaint = () => {
   const win = document.querySelector('iframe').contentWindow;
-  const labels = [...document.querySelectorAll('button[aria-pressed]')].filter(b => b.textContent.includes('%'));
+  const labels = [...document.querySelectorAll('button[aria-pressed]')].filter(b => /%|kW/.test(b.textContent));
   return win.__rp.D.wt.map(({ x, z }, i) => {
     const swatch = labels[i].querySelector('span');
     const color = window.getComputedStyle(swatch).backgroundColor.match(/\d+/g).reduce((sum, part) => sum * 256 + Number(part), 0);
@@ -116,7 +136,7 @@ const readPaint = () => {
       if (o.geometry.type === 'RingGeometry') ring = ring || o.visible;
       else body += 1;
     });
-    return { text: labels[i].textContent, color, body, ring };
+    return { text: labels[i].textContent, color, body, ring, head: win.__rp.D.LV?.[i].head ?? null };
   });
 };
 
@@ -195,22 +215,37 @@ async function main() {
 
     // 研究台的結果：每台的標籤是自己的數字，那台的機身與光圈是標籤的顏色
     const made = madeUpRun(site.positions);
-    for (const [url, json] of [[/\/api\/research\/runs$/, { runs: [made.summary] }], [/\/api\/research\/runs\/1$/, made.run]]) {
+    const yawed = madeUpYaw(site.positions);
+    const replies = [[/\/api\/research\/runs$/, { runs: [yawed.summary, made.summary] }], [/\/api\/research\/runs\/1$/, made.run], [/\/api\/research\/runs\/2$/, yawed.run]];
+    for (const [url, json] of replies) {
       await page.route(url, route => route.fulfill({ json }));
     }
     await page.getByRole('button', { name: /^(研究台|Research bench)$/ }).last().click();
-    await page.getByRole('button', { name: /^(打開第 1 號|Open run 1)$/ }).click();
-    await page.getByRole('button', { name: /^(在 3D 上看|Show in 3D)$/ }).click();
-    await frameReady(page, () => {
-      const rp = document.querySelector('iframe').contentWindow.__rp;
-      return rp.on && !rp.WK.on && rp.S.h === 36;
-    });
-    await sleep(2500);
-    const painted = await page.evaluate(readPaint);
+    const showRun = async id => {
+      await page.getByRole('button', { name: new RegExp(`^(打開第 ${id} 號|Open run ${id})$`) }).click();
+      await page.getByRole('button', { name: /^(在 3D 上看|Show in 3D)$/ }).click();
+      await frameReady(page, () => {
+        const rp = document.querySelector('iframe').contentWindow.__rp;
+        return rp.on && !rp.WK.on && rp.S.h === 36;
+      });
+      await sleep(2500);
+      return page.evaluate(readPaint);
+    };
+    const painted = await showRun(1);
     const wrong = painted.flatMap((t, i) => (t.text === `${i + 1}${made.losses[i].toFixed(1)} %` && t.body >= 2 && t.ring ? [] : [`第 ${i + 1} 台 ${JSON.stringify(t)}`]));
     check(painted.length === made.losses.length && wrong.length === 0, '研究台的結果畫在對的風機上', wrong.slice(0, 3).join('；'));
     check(new Set(painted.map(t => t.color)).size === painted.length, '少發的不一樣，顏色就不一樣');
     await shot(page, '2b_result');
+
+    await page.getByRole('button', { name: /^(回到結果|Back to the result)$/ }).click();
+    const turned = await showRun(2);
+    const wrongYaw = turned.flatMap((t, i) => {
+      const kw = yawed.change[i];
+      const text = `${i + 1}${kw < 0 ? '−' : '+'}${Math.abs(kw)} kW`;
+      return t.text === text && t.body >= 2 && t.ring && t.head === (i === 0 ? 290 : 270) ? [] : [`第 ${i + 1} 台 ${JSON.stringify(t)}`];
+    });
+    check(turned.length === yawed.change.length && wrongYaw.length === 0, '偏航卡：多發少發的顏色對，只有轉開的那台機艙轉開', wrongYaw.slice(0, 3).join('；'));
+    await shot(page, '2c_yaw');
 
     await mode(page, '開發', 'Development').click();
     await frameReady(page, () => {

@@ -4,10 +4,11 @@ import React, { useEffect, useRef } from 'react';
 import { Btn, Select, StatusPill } from '../ui';
 import { useTheme } from '../../theme/ThemeProvider';
 import type { Named, SceneResult } from '../../services/researchService';
-import { LossScale, lossMax } from '../research/charts';
-import { layoutLetter, windText } from '../research/RunView';
+import { angleText, ChangeScale, layoutLetter, LossScale, lossMax, signed } from '../research/charts';
+import { windText } from '../research/RunView';
+import { changeMax, gainRange, turnedText } from '../research/yawResult';
 import type { Farm3DDriver } from './farm3dDriver';
-import { chosenModel, lossText, sceneWind } from './sceneResult';
+import { chosenModel, chosenYaw, lossText, sceneWind } from './sceneResult';
 import type { Lang } from './sceneState';
 
 /** 風往畫面上的哪裡吹；鏡頭轉的時候跟著轉。 */
@@ -36,13 +37,14 @@ interface Props {
   active: boolean;
   result: SceneResult;
   lang: Lang;
-  onModel: (model: string) => void;
+  /** 換模型或換角度。 */
+  onChange: (change: { model?: string; angle?: number }) => void;
   onBack: () => void;
   onOverview: () => void;
   onClose: () => void;
 }
 
-const ResultLegend: React.FC<Props> = ({ driver, active, result, lang, onModel, onBack, onOverview, onClose }) => {
+const ResultLegend: React.FC<Props> = ({ driver, active, result, lang, onChange, onBack, onOverview, onClose }) => {
   const { C } = useTheme();
   const ui = (en: string, zh: string) => (lang === 'zh' ? zh : en);
   const name = (item: Named) => (lang === 'zh' ? item.name_zh : item.name_en);
@@ -53,6 +55,7 @@ const ResultLegend: React.FC<Props> = ({ driver, active, result, lang, onModel, 
   const most = lossText(Math.max(...answer.turbine_loss_pct));
   const worst = answer.turbine_loss_pct.indexOf(Math.max(...answer.turbine_loss_pct));
   const modelName = (id: string) => { const model = result.models.find(m => m.id === id); return model ? name(model) : id; };
+  const yaw = chosenYaw(result);
   const layout = inputs.farms.length > 1 ? ui(`, layout ${layoutLetter(farm)}`, `，排列 ${layoutLetter(farm)}`) : '';
   return (
     <section
@@ -63,17 +66,38 @@ const ResultLegend: React.FC<Props> = ({ driver, active, result, lang, onModel, 
         <h2 style={{ margin: 0, fontSize: 15 }}>{ui(`Run ${run.id}${layout}`, `第 ${run.id} 號${layout}`)}{run.title && ui(`: ${run.title}`, `：${run.title}`)}</h2>
         {!inputs.turbine.citable && <StatusPill tone="amber">{ui('Demonstration', '示範')}</StatusPill>}
       </div>
-      <div>
-        {ui('The whole farm loses', '整座風場少發')} <b>{lossText(answer.loss_pct)}&nbsp;%</b>
-        {most === '0.0'
-          ? ui('; no turbine stands in a wake', '；沒有一台被尾流影響')
-          : <>{ui(`; turbine ${worst + 1} loses most, `, `；最多的是第 ${worst + 1} 台，`)}<b>{most}&nbsp;%</b></>}
-      </div>
-      <LossScale max={lossMax(run.result)} lang={lang} dark={false} />
+      {yaw ? (
+        <>
+          <div>{lang === 'zh' ? `轉開${turnedText(run, lang)}。` : `Turned: ${turnedText(run, lang)}.`}</div>
+          <Select
+            value={String(yaw.angle)}
+            options={inputs.yaw!.angles_deg.map(a => ({ value: String(a), label: angleText(a, lang) }))}
+            onChange={v => onChange({ angle: Number(v) })}
+            ariaLabel={ui('Angle shown', '看哪個角度')}
+          />
+          <div>{ui('Compared with everyone facing the wind, the whole farm: ', '和全部對準風比，整座風場 ')}<b>{signed(yaw.model.gain_pct[yaw.at])}&nbsp;%</b></div>
+          {yaw.yaw.models.length > 1 && (
+            <div style={{ color: C.sub }}>
+              {ui(`All ${yaw.yaw.models.length} models: `, `${yaw.yaw.models.length} 個模型：`)}{gainRange(yaw.yaw.models.map(m => m.gain_pct[yaw.at]), lang)}
+            </div>
+          )}
+          <ChangeScale max={changeMax(yaw.yaw, yaw.at)} lang={lang} dark={false} />
+        </>
+      ) : (
+        <>
+          <div>
+            {ui('The whole farm loses', '整座風場少發')} <b>{lossText(answer.loss_pct)}&nbsp;%</b>
+            {most === '0.0'
+              ? ui('; no turbine stands in a wake', '；沒有一台被尾流影響')
+              : <>{ui(`; turbine ${worst + 1} loses most, `, `；最多的是第 ${worst + 1} 台，`)}<b>{most}&nbsp;%</b></>}
+          </div>
+          <LossScale max={lossMax(run.result)} lang={lang} dark={false} />
+        </>
+      )}
       <Select
         value={answer.id}
         options={run.result.farms[farm].models.map(m => ({ value: m.id, label: modelName(m.id) }))}
-        onChange={onModel}
+        onChange={model => onChange({ model })}
         ariaLabel={ui('Model shown', '顯示哪個模型')}
       />
       {inputs.wind.kind === 'steady' && (

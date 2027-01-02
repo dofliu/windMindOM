@@ -24,7 +24,7 @@ if job["turbine"].get("slow"):
 if job["turbine"].get("broken"):
     sys.exit("ValueError: 曲線不對")
 json.dump({"versions": {"fake": "%(version)s"}, "results": [
-    {"layout": l["id"], "model": m, "mean_kw": l["x"], "direction_kw": [os.environ["OMP_NUM_THREADS"]]}
+    {"layout": l["id"], "model": m, "mean_kw": l.get("yaw_deg", l["x"]), "direction_kw": [os.environ["OMP_NUM_THREADS"]]}
     for l in job["layouts"] for m in job["models"]]}, open(sys.argv[2], "w"))
 '''
 
@@ -48,7 +48,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path / "home"
 
 
-LAYOUTS: "List[runner.Layout]" = [("0", [(1.0, 2.0), (3.0, 4.0)])]
+LAYOUTS: "List[runner.Layout]" = [runner.Layout("0", [(1.0, 2.0), (3.0, 4.0)])]
 ALL = [model.id for model in runner.MODELS]
 
 
@@ -58,6 +58,11 @@ def test_each_engine_gets_its_own_models(home: Path) -> None:
     assert all(row["mean_kw"] == [1.0, 3.0] and row["direction_kw"] == ["2"] for row in results)
     assert versions == {"pywake": {"fake": "0"}, "floris": {"fake": "1"}}
     assert set(runner.solve({}, {}, LAYOUTS, ["floris_gauss"])[1]) == {"floris"}
+
+
+def test_yaw_angles_reach_the_engine(home: Path) -> None:
+    layouts = [runner.Layout("0", [(1.0, 2.0), (3.0, 4.0)], [20.0, 0.0])]
+    assert runner.solve({}, {}, layouts, ["floris_gauss"])[0][0]["mean_kw"] == [20.0, 0.0]
 
 
 def test_versions_follow_a_reinstall(home: Path) -> None:
@@ -72,7 +77,7 @@ def test_half_installed_engine_does_not_block_the_other(home: Path, monkeypatch:
     with pytest.raises(runner.EngineError, match="floris 的環境不能用.*not_there"):
         runner.engine_versions("floris")
     assert runner.working_versions() == {"pywake": {"fake": "0"}}
-    assert {model.engine for model in runner.available_models()} == {"pywake"}
+    assert {model.engine for model in runner.available_models(runner.MODELS)} == {"pywake"}
     calls: "list[object]" = []
     monkeypatch.setattr(runner, "_run", lambda *args, **kwargs: calls.append(args))
     runner.working_versions()
@@ -81,7 +86,7 @@ def test_half_installed_engine_does_not_block_the_other(home: Path, monkeypatch:
 
 def test_missing_engine_says_how_to_install(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("WMOM_RESEARCH_ENGINES", str(home / "elsewhere"))
-    assert runner.engine_versions("pywake") is None and runner.available_models() == ()
+    assert runner.engine_versions("pywake") is None and runner.available_models(runner.MODELS) == ()
     with pytest.raises(runner.EngineError, match="setup_research_engines"):
         runner.solve({}, {}, LAYOUTS, ALL)
 

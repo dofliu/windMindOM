@@ -571,9 +571,9 @@ For the 3D view of the web app; every logged-in user may read them. External sys
 - `POST /farm3d/pass` (with the login token) sets a one-hour cookie that opens the page's files under `/farm3d/`;
   without it they answer 401. The pass ends with the login it came from (account disabled, password reset, expiry).
 
-#### Research bench: `/api/research` (WMOM-20270102-01)
+#### Research bench: `/api/research` (WMOM-20270102-01, -02)
 
-Wake studies computed by PyWake and FLORIS on the server (`tools/setup_research_engines.py` installs them). Every
+Wake and yaw studies computed by PyWake and FLORIS on the server (`tools/setup_research_engines.py` installs them). Every
 logged-in user may read, start and re-run; deleting needs a supervisor. It uses farm coordinates only, never the live
 readings, faults or work orders. Interactive schema: `http://localhost:8100/docs`.
 
@@ -595,6 +595,18 @@ run = requests.post(f"{BASE}/api/research/runs", headers=login, json={
 # one wind: "wind": {"kind": "steady", "direction_deg": 270, "speed_m_s": 9, "wobble_deg": 3}
 # another turbine on the same layout: "turbine_id": "v80_2mw"
 ```
+
+```python
+# yaw: turn the front turbines and see whether the farm gains (card "yaw_steering", teaching only)
+"card": "yaw_steering", "params": {"farm_id": "hornsrev1", "turned": "front",  # or "all"
+                                   "wind": {"kind": "steady", "direction_deg": 270, "speed_m_s": 9, "wobble_deg": 3}}
+```
+
+`result.yaw` has the gain of the farm, of the turned turbines and of every turbine for each angle in
+`inputs.yaw.angles_deg` (seen from above, clockwise positive) and each of the four model settings; `agreed` is true only
+when every setting gains at the suggested angle; the run list adds `any_gain` (false: no setting gains at any angle). A wind
+speed so close to cut-in or cut-out that a turned turbine would stop is refused (422). `farms[].row_direction_deg` in
+`GET /api/research` is the wind direction along the rows, where wakes matter most.
 
 Loss is the share of energy lost to wakes, relative to the same turbines without wakes. Turbine types marked as
 assumptions (Z72) carry a note in `inputs.notes`: results are for demonstration, not for citation.

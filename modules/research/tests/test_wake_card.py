@@ -9,9 +9,10 @@ import pytest
 from pydantic import ValidationError
 
 from modules.research import runner
-from modules.research.cards import CARDS, WakeParams, check_wake, compute_wake, resolve_wake
+from modules.research.cards import CARDS
 from modules.research.catalog import CatalogError, RegistryFarm
 from modules.research.tests.conftest import LOSS, FakeEngines
+from modules.research.wake_card import WakeParams, check_wake, compute_wake, resolve_wake
 
 STEADY = {"kind": "steady", "direction_deg": 270, "speed_m_s": 9}
 YEAR = {"kind": "year", "wind_id": "borssele"}
@@ -129,12 +130,12 @@ def test_numbers_that_are_not_numbers_never_pass(engines: FakeEngines, row_farm:
 
 
 def test_check_needs_both_engines(engines: FakeEngines, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(runner, "available_models", lambda: runner.MODELS[:1])
+    monkeypatch.setattr(runner, "available_models", lambda models: [m for m in models if m.engine == "pywake"])
     with pytest.raises(runner.EngineError, match="floris"):
         check_wake()
 
 
-REAL = len(runner.available_models()) == len(runner.MODELS)
+REAL = len(runner.available_models(runner.MODELS)) == len(runner.MODELS)
 
 
 @pytest.mark.skipif(not REAL, reason="沒裝 PyWake / FLORIS（tools/setup_research_engines.py）")

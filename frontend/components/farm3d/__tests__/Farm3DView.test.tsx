@@ -307,6 +307,32 @@ describe('研究台的結果畫在風機上', () => {
     expect(screen.queryByRole('region', { name: '畫在上面的結果' })).not.toBeInTheDocument();
   });
 
+  it('偏航卡：藍色多發、紅色少發，轉開的那台機艙真的轉開；換角度場景不重來', async () => {
+    const yawed = result();
+    yawed.run.inputs.yaw = { angles_deg: [-20, 0, 20], turned: [0], which: 'front', power_exponent: 1.88 };
+    yawed.run.result!.yaw = {
+      angle_deg: 20, agreed: false,
+      models: ['a', 'b'].map((id, i) => ({ id, gain_pct: [-3, 0, 2.5 - 4 * i], turned_change_pct: [-11, 0, -11], turbine_change_kw: [[-100, -40, 0], [0, 0, 0], [-100, 200, 0]] })),
+    };
+    const onResult = vi.fn();
+    const p = props({ initialMode: 'lab', result: yawed, onResult });
+    const { rerender } = render(view(p));
+    const card = await legend();
+    expect(card).toHaveTextContent('轉開每一排最上風的機組（共 1 台）');
+    expect(card).toHaveTextContent('整座風場 +2.5 %');
+    expect(card).toHaveTextContent('2 個模型：從少發 1.5 % 到多發 2.5 %'); // 看法不一時，3D 上也要看得到
+    await waitFor(() => expect(page.paints).toEqual({ 1: 0xea8c89, 2: 0x1b64be, 3: 0xefefef }));
+    expect(page.farms.at(-1)?.LV?.map(t => t.head)).toEqual([290, 270, 270]);
+    expect(screen.getByRole('button', { name: '1 −100 kW，轉開的', hidden: true })).toBeInTheDocument();
+
+    fireEvent.change(within(card).getByRole('combobox', { name: '看哪個角度' }), { target: { value: '-20' } });
+    const before = starts();
+    rerender(view({ ...p, result: onResult.mock.lastCall?.[0] as SceneResult }));
+    await waitFor(() => expect(page.farms.at(-1)?.LV?.[0].head).toBe(250));
+    expect(card).toHaveTextContent('整座風場 −3.0 %');
+    expect(starts()).toBe(before);
+  });
+
   it('一整年的結果：沒有風的箭頭，風機面向最常見的風向', async () => {
     const yearly = result();
     yearly.run.inputs.wind = { kind: 'year', wind_id: 'sea', step_deg: 5, ...named('北海'), sector_probability: [0.1, 0.2, 0.5, 0.2] };

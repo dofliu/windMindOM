@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import ResearchPage from '../ResearchPage';
-import { resultSentences } from '../RunView';
-import { lossColor, niceMax } from '../charts';
+import { resultSentences } from '../WakeView';
+import { changeColor, lossColor, niceMax, oneDecimal, placeLabels, signed } from '../charts';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import type { SceneResult, WakeResult } from '../../../services/researchService';
 
@@ -19,19 +19,22 @@ const MODELS = [
   { id: 'pywake_jensen', engine: 'pywake', ...named('PyWake Jensen') },
   { id: 'floris_gauss', engine: 'floris', ...named('FLORIS 高斯') },
 ];
+const scope = { scope_zh: '只和參考風場比過', scope_en: 'reference only' };
+const YAW_CARD = {
+  id: 'yaw_steering', ...named('偏航'), question_zh: '轉開多發嗎？', question_en: 'Gain?', ...scope, state: 'teaching', baseline_model: null, check: null,
+};
 
 function overview(changes: object = {}) {
   return {
     cards: [{
-      id: 'wake_layout', ...named('尾流與排列'), question_zh: '少發多少電？', question_en: 'How much?', state: 'ready',
+      id: 'wake_layout', ...named('尾流與排列'), question_zh: '少發多少電？', question_en: 'How much?', ...scope, state: 'ready', baseline_model: 'pywake_jensen',
       check: { status: 'done', created_at: '2027-01-02T00:00:00+00:00', error: null, result: { checks: [{ id: 'published', ...named('和公布值的差'), worst_pct: 0.3, limit_pct: 0.5, passed: true }] } },
-    }],
+    }, YAW_CARD],
     engines: [{ id: 'pywake', versions: { py_wake: '2' }, error: null }, { id: 'floris', versions: { floris: '4' }, error: null }],
-    baseline_model: 'pywake_jensen',
     models: MODELS,
     farms: [
-      { id: 'ref', ...named('參考風場'), turbines: 2, turbine: 'pub', wind: 'sea', source },
-      { id: 'farm:mine', ...named('自己的風場'), turbines: 3, turbine: null, wind: null, source },
+      { id: 'ref', ...named('參考風場'), turbines: 2, turbine: 'pub', wind: 'sea', row_direction_deg: 314, source },
+      { id: 'farm:mine', ...named('自己的風場'), turbines: 3, turbine: null, wind: null, row_direction_deg: null, source },
     ],
     turbines: [
       { id: 'pub', ...named('公開機型'), rated_kw: 2000, rotor_diameter_m: 80, citable: true, source },
@@ -62,10 +65,36 @@ function run(id: number, status: string, changes: object = {}) {
 }
 type Run = ReturnType<typeof run>;
 
+const steady = { kind: 'steady', direction_deg: 270, speed_m_s: 9, ti: 0.07, wobble_deg: 3 };
+const flat = (id: string) => ({ id, mean_mw: 1, loss_pct: 20, turbine_loss_pct: [0, 40] });
+
+/** 偏航卡的一次結果：兩台，轉開第 1 台；`gains` 是每個模型在 −10°、0°、10° 的增益。 */
+function yawRun(id: number, gains: number[][], angle: number, agreed: boolean): Run {
+  const base = run(id, 'done', { card: 'yaw_steering' });
+  return {
+    ...base,
+    inputs: { ...base.inputs, wind: steady, yaw: { angles_deg: [-10, 0, 10], turned: [0], which: 'front', power_exponent: 1.88 } },
+    result: {
+      yearly: false, directions_deg: null, comparison: null, farms: [{ id: 'ref', turbines: 2, free_mw: 2, models: MODELS.map(m => flat(m.id)) }],
+      yaw: {
+        angle_deg: angle, agreed,
+        models: MODELS.map((m, i) => ({ id: m.id, gain_pct: gains[i], turned_change_pct: [-3, 0, -3 - i], turbine_change_kw: [[-50, 20], [0, 0], [-60, 150 + 30 * i]] })),
+      },
+    },
+  } as unknown as Run;
+}
+
 const summary = (r: Run) => ({
   ...r, inputs: undefined, result: undefined, farms: r.inputs.farms, turbine: r.inputs.turbine, wind: r.inputs.wind,
   losses_pct: r.result ? r.result.farms.map(f => Object.fromEntries(f.models.map(m => [m.id, m.loss_pct]))) : null,
+  yaw: yawSummaryOf(r),
 });
+/** 後端清單上的偏航欄位。 */
+function yawSummaryOf(r: Run) {
+  const { yaw } = (r.result ?? {}) as Partial<WakeResult>;
+  const at = (r.inputs as { yaw?: { angles_deg: number[] } }).yaw?.angles_deg.indexOf(yaw?.angle_deg ?? 0) ?? 0;
+  return yaw && { angle_deg: yaw.angle_deg, agreed: yaw.agreed, any_gain: yaw.models.some(m => Math.max(...m.gain_pct) > 0.05), gain_pct: Object.fromEntries(yaw.models.map(m => [m.id, m.gain_pct[at]])) };
+}
 
 let server: { overview: object; runs: Run[]; fail: string | null };
 let posts: { method: string; path: string; body: unknown }[];
@@ -163,7 +192,7 @@ describe('研究台', () => {
     await vi.advanceTimersByTimeAsync(3000);
     await screen.findByText('這種排列因為尾流少發 6.0 %（2 個模型：4.0–6.0 %）。');
     expect(screen.getByText('要注意的事')).toBeTruthy();
-    expect(screen.getByText('6.0 %（4.0–6.0）')).toBeTruthy();
+    expect(screen.getByText('尾流損失 6.0 %（4.0–6.0）')).toBeTruthy();
     // 算完就不再一直問
     const before = vi.mocked(fetch).mock.calls.length;
     await vi.advanceTimersByTimeAsync(10000);
@@ -265,6 +294,87 @@ describe('研究台', () => {
   });
 });
 
+describe('偏航卡', () => {
+  const openRun = async (r: Run, scene?: React.ComponentProps<typeof ResearchPage>['scene']) => {
+    server.runs = [r];
+    render(<ThemeProvider><ResearchPage lang="zh" canDelete scene={scene} openRun={r.id} /></ThemeProvider>);
+    await screen.findByRole('img', { name: '轉幾度、整座風場多發多少' });
+  };
+
+  it('選題目：風向先填沿著整排吹的那一個，送出轉開哪幾台與 cos 的次方', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: '偏航' }));
+    expect(screen.getByText('教學用')).toBeInTheDocument();
+    expect(screen.getByLabelText('風從幾度來（270＝西風）')).toHaveValue(314);
+    choose('轉開哪幾台', 'all');
+    choose('cos 的幾次方', '');
+    expect(screen.getByRole('button', { name: '開始計算' })).toBeDisabled();
+    choose('cos 的幾次方', '3');
+    fireEvent.click(screen.getByRole('button', { name: '開始計算' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toEqual({
+      card: 'yaw_steering', title: '',
+      params: { farm_id: 'ref', turbine_id: null, turned: 'all', power_exponent: 3, wind: { kind: 'steady', direction_deg: 314, speed_m_s: 9, ti: 0.07, wobble_deg: 3 } },
+    });
+  });
+
+  it('每個模型都說會多發：說轉幾度、多發多少；清單上也是，題目跟著換過去', async () => {
+    await openRun(yawRun(1, [[-2, 0, 1.2], [-1, 0, 4.1]], 10, true));
+    expect(screen.getByText('把每一排最上風的機組（共 1 台）順時針轉 10°，整座風場多發 1.2–4.1 %（2 個模型都說會多發）。')).toBeInTheDocument();
+    expect(screen.getByText('轉開的那幾台自己少發 3.0–4.0 %。')).toBeInTheDocument();
+    expect(screen.getByText('順時針 10°：多發 1.2–4.1 %')).toBeInTheDocument();
+    expect(screen.getByText('轉開多發嗎？')).toBeInTheDocument();
+  });
+
+  it('看法不一致、或都沒有用：不說轉開有用', async () => {
+    await openRun(yawRun(1, [[-2, 0, -0.5], [-1, 0, 4.1]], 10, false));
+    expect(screen.getByText('各模型的看法不一致，這次的結果不能說轉開有用。')).toBeInTheDocument();
+    expect(screen.getByText('平均起來最好的是順時針 10°：從少發 0.5 % 到多發 4.1 %。')).toBeInTheDocument();
+    expect(screen.getByText('看法不一（順時針 10°：從少發 0.5 % 到多發 4.1 %）')).toBeInTheDocument();
+    cleanup();
+    await openRun(yawRun(2, [[-2, 0, -0.5], [-1, 0, 0.04]], 10, false));
+    expect(screen.getByText('把每一排最上風的機組（共 1 台）轉開沒有用：不管轉幾度，2 個模型都沒有多發。')).toBeInTheDocument();
+    expect(screen.getByText('轉開沒有用：沒有一個模型多發')).toBeInTheDocument(); // 清單不能寫成看法不一
+    expect(screen.getAllByText('對準風', { selector: 'td' })).toHaveLength(2); // 各模型自己最好的
+  });
+
+  it('地圖與表跟著選的角度和模型；帶著它們到 3D', async () => {
+    const scene = { isSite: () => true, show: vi.fn(), shown: null, deleted: vi.fn() };
+    await openRun(yawRun(1, [[-2, 0, 1.2], [-1, 0, 4.1]], 10, true), scene);
+    const map = screen.getByRole('img', { name: '參考風場：每台機組多發還是少發' });
+    expect(within(map).getByLabelText('2：+150 kW')).toBeInTheDocument();
+    expect(map.querySelectorAll('line[transform]')).toHaveLength(1); // 只有轉開的那一台畫葉輪
+    expect(map.querySelector('line[transform]')?.getAttribute('transform')).toMatch(/^rotate\(280 /); // 風從 270°、順時針 10°
+    choose('顯示哪個模型', 'floris_gauss');
+    choose('看哪個角度', '-10');
+    expect(within(map).getByLabelText('2：+20 kW')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: '整座風場（逆時針 10°）' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '在 3D 上看' }));
+    expect(scene.show).toHaveBeenCalledWith(expect.objectContaining({ farm: 0, model: 'floris_gauss', angle: -10 }));
+  });
+
+  it('從 3D 回來接著看同一個角度與模型', async () => {
+    const r = yawRun(1, [[-2, 0, 1.2], [-1, 0, 4.1]], 10, true);
+    const shown = { run: r as unknown as SceneResult['run'], farm: 0, model: 'floris_gauss', angle: -10, models: [] };
+    await openRun(r, { isSite: () => true, show: vi.fn(), shown, deleted: vi.fn() });
+    expect(screen.getByLabelText('看哪個角度')).toHaveValue('-10');
+    expect(screen.getByLabelText('顯示哪個模型')).toHaveValue('floris_gauss');
+  });
+
+  it('看結果時換了題目：那一次的狀態更新不會把填到一半的表單換掉', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.runs = [run(1, 'running')];
+    render(<ThemeProvider><ResearchPage lang="zh" canDelete openRun={1} /></ThemeProvider>);
+    await screen.findByText(/計算中…/);
+    fireEvent.click(screen.getByRole('button', { name: '偏航' }));
+    choose('cos 的幾次方', '2.5');
+    server.runs = [run(1, 'done')];
+    await vi.advanceTimersByTimeAsync(3000);
+    await screen.findByText(/這種排列因為尾流少發/);
+    expect(screen.getByLabelText('cos 的幾次方')).toHaveValue(2.5);
+  });
+});
+
 describe('結果的一句話', () => {
   const result = (gains: number[]): WakeResult => ({
     yearly: false, directions_deg: null,
@@ -287,5 +397,23 @@ describe('圖的刻度與顏色', () => {
     expect(lossColor(0, false)).toBe('#cce3fd');
     expect(lossColor(0, true)).toBe(lossColor(1, false));
     expect(lossColor(-1, false)).toBe(lossColor(0, false));
+  });
+
+  it('地圖上的字不蓋到旁邊的機組、不超出圖', () => {
+    const size = { w: 200, h: 200 };
+    const at = (points: [number, number][]) => placeLabels(points, points.map(() => '+100'), 12, size).map(l => l.anchor);
+    expect(at([[100, 100]])).toEqual(['start']);
+    expect(at([[100, 100], [125, 100]])).toEqual(['end', 'start']); // 右邊有人就放左邊
+    expect(at([[190, 100]])).toEqual(['end']); // 放右邊會被切掉
+    expect(at([[100, 100], [125, 100], [75, 100]])[0]).toBe('middle');
+  });
+
+  it('計算誤差不寫成 -0.0', () => {
+    expect([-1e-14, 0.04, -0.06].map(oneDecimal)).toEqual(['0.0', '0.0', '-0.1']);
+  });
+
+  it('多發藍、少發紅、沒變灰；0 不寫正負號', () => {
+    expect([-1, 0, 1].map(v => changeColor(v, false))).toEqual(['#b02a2e', '#efefef', '#1b64be']);
+    expect([0.04, -0.04, 1.25, -2].map(v => signed(v))).toEqual(['0.0', '0.0', '+1.3', '−2.0']);
   });
 });

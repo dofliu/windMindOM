@@ -17,7 +17,8 @@ for folder in (PROJECT_ROOT, PROJECT_ROOT / "modules" / "monitoring"):
 from modules.research import catalog, runner  # noqa: E402
 
 # 每個假模型：最西邊的那台沒有損失，其他每台的損失（比例）
-LOSS = {"pywake_jensen": 0.10, "floris_jensen": 0.10, "pywake_gauss": 0.06, "floris_gauss": 0.07}
+LOSS = {"pywake_jensen": 0.10, "floris_jensen": 0.10, "pywake_gauss": 0.06, "floris_gauss": 0.07,
+        "floris_gauss_plain": 0.08, "pywake_gauss_jimenez": 0.06, "pywake_gcl_hill": 0.05}
 
 
 class FakeEngines:
@@ -35,7 +36,7 @@ class FakeEngines:
         power = np.interp(flow["ws"], turbine["wind_speed"], turbine["power_kw"], left=0, right=0)  # type: ignore[call-overload]
         by_direction = probability @ power
         out: List[Dict[str, object]] = []
-        for layout_id, positions in layouts:
+        for layout_id, positions, _ in layouts:
             west = min(x for x, _ in positions)
             for model in models:
                 kept = np.array([1.0 if x == west else 1.0 - self.loss[model] for x, _ in positions])
@@ -49,7 +50,7 @@ def engines(monkeypatch: pytest.MonkeyPatch) -> FakeEngines:
     """兩個引擎都「裝好」，用假的算。"""
     fake = FakeEngines()
     monkeypatch.setattr(runner, "solve", fake.solve)
-    monkeypatch.setattr(runner, "available_models", lambda: runner.MODELS)
+    monkeypatch.setattr(runner, "available_models", lambda models: tuple(models))
     monkeypatch.setattr(runner, "engine_versions", lambda engine: fake.versions.get(engine))
     return fake
 

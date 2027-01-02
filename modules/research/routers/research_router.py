@@ -25,11 +25,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from modules.auth.dependencies import require_authenticated, require_role, resolve_actor_when_enforced
 from modules.auth.roles import Role
 from modules.research import catalog, runner
+from modules.research.card import nearest_spacing
 from modules.research.cards import CARDS
 from modules.research.catalog import CatalogError
 from modules.research.runner import EngineError
 from modules.research.service import BusyError, NotFoundError, ResearchService
 from modules.research.store import Json, ResearchStore, default_path
+from modules.research.yaw_card import WORTH_PCT, row_direction
 
 router = APIRouter(prefix="/api/research", tags=["research"], dependencies=[Depends(require_authenticated())])
 
@@ -86,8 +88,22 @@ def _summary(run: Mapping[str, object]) -> Json:
                                "wobble_deg")}
     item["losses_pct"] = [{model["id"]: model["loss_pct"] for model in farm["models"]}
                           for farm in result["farms"]] if result else None  # type: ignore[union-attr]
+    yaw: Optional[Mapping[str, object]] = result.get("yaw") if result else None  # type: ignore[assignment]
+    if yaw is not None:  # 偏航卡：先看的那個角度，每個模型多發多少；有沒有哪個模型、哪個角度算出多發
+        at = inputs["yaw"]["angles_deg"].index(yaw["angle_deg"])  # type: ignore[index]
+        item["yaw"] = {"angle_deg": yaw["angle_deg"], "agreed": yaw["agreed"],
+                       "any_gain": any(max(model["gain_pct"]) > WORTH_PCT for model in yaw["models"]),  # type: ignore[attr-defined]
+                       "gain_pct": {model["id"]: model["gain_pct"][at] for model in yaw["models"]}}  # type: ignore[attr-defined]
     item["same_as"] = result.get("same_as") if result else None
     return item
+
+
+def _row_direction(farm: catalog.ResearchFarm) -> Optional[int]:
+    """沿著整排吹的風向；機型沒有曲線的風場用間距估直徑（間距大多是直徑的 5 倍左右）。"""
+    if len(farm.positions_m) < 2:
+        return None
+    diameter = catalog.get_turbine(farm.turbine).rotor_diameter_m if farm.turbine else nearest_spacing(farm.positions_m) / 5
+    return row_direction(farm.positions_m, diameter)
 
 
 @router.get("")
@@ -106,14 +122,16 @@ def overview() -> Json:
         state, check = service.card_state(card.id)
         cards.append({
             "id": card.id, "name_zh": card.name_zh, "name_en": card.name_en, "question_zh": card.question_zh,
-            "question_en": card.question_en, "state": state,
+            "question_en": card.question_en, "scope_zh": card.scope_zh, "scope_en": card.scope_en, "state": state,
+            "baseline_model": card.baseline,
             "check": {key: check[key] for key in ("status", "created_at", "error", "versions", "result")} if check else None,
         })
     return {
-        "cards": cards, "engines": engines, "baseline_model": runner.BASELINE_MODEL,
+        "cards": cards, "engines": engines,
         "models": [{"id": m.id, "engine": m.engine, "name_zh": m.name_zh, "name_en": m.name_en} for m in runner.MODELS],
         "farms": [{"id": f.id, "name_zh": f.name_zh, "name_en": f.name_en, "turbines": len(f.positions_m),
-                   "turbine": f.turbine, "wind": f.wind, "source": f.source.as_dict()} for f in catalog.farms().values()],
+                   "turbine": f.turbine, "wind": f.wind, "row_direction_deg": _row_direction(f),
+                   "source": f.source.as_dict()} for f in catalog.farms().values()],
         "turbines": [{"id": t.id, "name_zh": t.name_zh, "name_en": t.name_en, "rated_kw": t.rated_kw,
                       "rotor_diameter_m": t.rotor_diameter_m, "hub_height_m": t.hub_height_m, "citable": t.citable,
                       "source": t.source.as_dict()} for t in catalog.turbines().values()],

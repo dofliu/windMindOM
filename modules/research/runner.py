@@ -6,7 +6,10 @@
 給引擎的工作（JSON）::
 
     {"models": ["pywake_gauss"], "turbine": {...曲線...}, "flow": {"wd", "ws", "probability", "ti"},
-     "layouts": [{"id": "a", "x": [...], "y": [...]}]}
+     "layouts": [{"id": "a", "x": [...], "y": [...], "yaw_deg": [...]}]}
+
+``yaw_deg`` 是每台機艙偏離風向幾度（從上往下看，順時針為正），沒有就是全部對準風；這時 ``turbine`` 要有 ``yaw_exponent``：
+偏了 γ 的那一台，功率照風速乘上 cos(γ)^(指數 ÷ 3) 查曲線。兩個引擎自己的正負號是反過來的，由計算程式換。
 
 引擎的回答::
 
@@ -27,14 +30,20 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE_DIR = Path(__file__).resolve().parent / "engines"
 ENGINES: Tuple[str, ...] = ("pywake", "floris")
 TIMEOUT_S = 900.0
 
-Layout = Tuple[str, Sequence[Tuple[float, float]]]
+
+class Layout(NamedTuple):
+    """一個要算的排列。"""
+
+    id: str
+    positions_m: Sequence[Tuple[float, float]]
+    yaw_deg: Optional[Sequence[float]] = None  # 每台偏幾度，順時針為正；None＝全部對準風
 
 
 @dataclass(frozen=True)
@@ -49,13 +58,21 @@ class WakeModel:
 
 # 第一個是基準：報一個數字時固定用它，因為只有這種設定有公布值可以對（IEA 740-10 參考風場），不是因為它最準；
 # 其他的給範圍。兩種 Jensen 是同一種設定、兩個引擎；高斯模型的年尾流損失比 Jensen 小約三分之一到四分之一。
-MODELS: Tuple[WakeModel, ...] = (
+WAKE_MODELS: Tuple[WakeModel, ...] = (
     WakeModel("pywake_jensen", "pywake", "PyWake Jensen（公布值的設定）", "PyWake Jensen (published setting)"),
     WakeModel("floris_jensen", "floris", "FLORIS Jensen（同一種設定）", "FLORIS Jensen (same setting)"),
     WakeModel("pywake_gauss", "pywake", "PyWake 高斯（計入尾流增加的紊流）", "PyWake Gaussian (with added turbulence)"),
     WakeModel("floris_gauss", "floris", "FLORIS 高斯（引擎的預設）", "FLORIS Gaussian (engine default)"),
 )
-BASELINE_MODEL = MODELS[0].id
+BASELINE_MODEL = WAKE_MODELS[0].id
+# 算得出尾流偏開的設定；每一種怎麼把尾流推開都不一樣，差很多，所以只報範圍、沒有基準
+YAW_MODELS: Tuple[WakeModel, ...] = (
+    WAKE_MODELS[3],
+    WakeModel("floris_gauss_plain", "floris", "FLORIS 高斯（不計偏航的附加效應）", "FLORIS Gaussian (no added yaw effects)"),
+    WakeModel("pywake_gauss_jimenez", "pywake", "PyWake 高斯，Jiménez 偏轉", "PyWake Gaussian, Jiménez deflection"),
+    WakeModel("pywake_gcl_hill", "pywake", "PyWake GCL，Hill 渦環偏轉", "PyWake GCL, Hill vortex deflection"),
+)
+MODELS: Tuple[WakeModel, ...] = tuple(dict.fromkeys(WAKE_MODELS + YAW_MODELS))
 
 
 class EngineError(RuntimeError):
@@ -136,15 +153,15 @@ def working_versions() -> Dict[str, Mapping[str, str]]:
     return found
 
 
-def available_models() -> Tuple[WakeModel, ...]:
-    """跑得起來的引擎有哪些模型，基準排第一。"""
+def available_models(models: Sequence[WakeModel]) -> Tuple[WakeModel, ...]:
+    """``models`` 裡引擎跑得起來的，順序不變。"""
     working = working_versions()
-    return tuple(model for model in MODELS if model.engine in working)
+    return tuple(model for model in models if model.engine in working)
 
 
 def _fingerprint(base: Path) -> str:
-    files = [*(base / "engines").glob("*_worker.py"), base / "flow.py", base / "runner.py", base / "cards.py",
-             *(base / "data").rglob("*.json")]
+    files = [*(base / "engines").glob("*_worker.py"), base / "flow.py", base / "runner.py", *base.glob("card*.py"),
+             *base.glob("*_card.py"), *(base / "data").rglob("*.json")]
     digest = hashlib.sha256()
     for path in sorted(files):
         digest.update(path.relative_to(base).as_posix().encode())
@@ -168,7 +185,7 @@ def solve(turbine: Mapping[str, object], flow: Mapping[str, object], layouts: Se
     Args:
         turbine: ``TurbineType.job()``。
         flow: ``Flow.job()``。
-        layouts: （id, 每台的座標）。
+        layouts: 每個排列的座標與每台的偏航角；id 不可以重複。
         models: 模型 id；每個的引擎都要裝好。
 
     Returns:
@@ -179,7 +196,8 @@ def solve(turbine: Mapping[str, object], flow: Mapping[str, object], layouts: Se
     """
     wanted = {engine: [m.id for m in MODELS if m.engine == engine and m.id in models] for engine in ENGINES}
     used = [engine for engine in ENGINES if wanted[engine]]
-    shapes = [{"id": i, "x": [p[0] for p in xy], "y": [p[1] for p in xy]} for i, xy in layouts]
+    shapes = [{"id": layout.id, "x": [p[0] for p in layout.positions_m], "y": [p[1] for p in layout.positions_m],
+               **({} if layout.yaw_deg is None else {"yaw_deg": list(layout.yaw_deg)})} for layout in layouts]
     with ThreadPoolExecutor(max_workers=len(ENGINES)) as pool:  # 兩個引擎各在自己的行程裡，同時跑
         answers = list(pool.map(
             lambda engine: _solve_with(engine, {"models": wanted[engine], "turbine": turbine, "flow": flow,
