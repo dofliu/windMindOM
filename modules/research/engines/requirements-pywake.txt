@@ -1,0 +1,2 @@
+# 研究台的 PyWake 引擎（MIT）。裝在自己的環境，不要裝進伺服器的環境：python tools/setup_research_engines.py
+py_wake==2.6.20

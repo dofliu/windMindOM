@@ -13,14 +13,16 @@
 
 | Status | Count |
 |--------|------|
-| open | 14 |
+| open | 18 |
 | in_progress | 3 |
 | blocked | 0 |
 | deferred | 2 |
-| done | 219 |
-| **total** | **238** |
+| done | 220 |
+| **total** | **243** |
 
-最後更新：2026-12-29（**WMOM-20261229-01 done**（DEC-20261229-01）：正式的 3D 風場入口——打開就是目前的風場，每台機組照自己的轉速、葉片角、機艙方向轉，顏色是 PLC 看得到的狀態，點機組看讀值、事件碼、工單與準備卡，服務車開到施工中的那台；另有開發、研究兩種模式。3D 頁由匯入工具放在部署的電腦上，要登入、不需要外網。新開 -02（維修動畫依警報碼挑）。open 14 / in_progress 3 / deferred 2 / done 219 = 238。詳見 `work-logs/2026-12/2026-12-29-3d-entrance.md`）。
+最後更新：2027-01-02（**WMOM-20270102-01 done**（DEC-20270102-01）：研究台與第一張題目卡「尾流與排列」——選排列、機型、風就能算，兩個開源引擎（PyWake、FLORIS）一起算、每次都存下來可以重跑，和 IEA 740-10 參考風場公布的年發電量差 0.30 %；側欄「研究台」和 3D 的研究模式都打得開，引擎用 `tools/setup_research_engines.py` 安裝。新開 -02 ～ -05（偏航卡、出海等待卡、結果畫在 3D 上與匯出回放、風場自己的風）。open 18 / in_progress 3 / deferred 2 / done 220 = 243。詳見 `work-logs/2027-01/2027-01-02-research-bench.md`）。
+
+前次最後更新：2026-12-29（**WMOM-20261229-01 done**（DEC-20261229-01）：正式的 3D 風場入口——打開就是目前的風場，每台機組照自己的轉速、葉片角、機艙方向轉，顏色是 PLC 看得到的狀態，點機組看讀值、事件碼、工單與準備卡，服務車開到施工中的那台；另有開發、研究兩種模式。3D 頁由匯入工具放在部署的電腦上，要登入、不需要外網。新開 -02（維修動畫依警報碼挑）。open 14 / in_progress 3 / deferred 2 / done 219 = 238。詳見 `work-logs/2026-12/2026-12-29-3d-entrance.md`）。
 
 前次最後更新：2026-12-24（**WMOM-20261224-01 done**：啟動說明的示範帳號密碼與角色改正（都是 `demo1234`）；`start_servers.ps1` 埠被佔用時會關掉自己的視窗，改成問過再關佔用的程式；加尾流測試程式 `tools/wake_test.py`。open 13 / in_progress 3 / deferred 2 / done 218 = 236。詳見 `work-logs/2026-12/2026-12-24-startup-fixes.md`）。
 
@@ -3038,7 +3040,78 @@ session #1：**WMOM-20260720-04 + WMOM-20260720-08 live/OPC 後端硬化收尾**
 - **Description**: 3D 頁有各種零件的維修示範。工單施工中時，依工單上的**警報碼**（不是故障原因）對應一段示範，標明「處理過程為示意」；沒有對應的碼只派車。
   對照表要涵蓋模擬器會送出的每個碼（寫「沒有示範」也算）。Z72 沒有齒輪箱，不能挑到齒輪箱的示範。
 - **Depends on**: WMOM-20261229-01
-- **Depends on**: -
+
+### WMOM-20270102-01 — 研究台與第一張題目卡「尾流與排列」（DEC-20261223-01 第 2 階段的前半）
+
+- **Status**: done（2027-01-02，DEC-20270102-01。詳見 `work-logs/2027-01/2027-01-02-research-bench.md`）
+- **Milestone**: 3D 入口第 2 階段（DEC-20261223-01）
+- **Priority**: high
+- **Estimate**: 2 天
+- **Owner**: Claude
+- **Source**: 劉老師 2027-01-02 回答評估文件 §10：Z72 的功率與推力曲線沒有可引用的出處。研究用公開的參考機型，Z72 只當示範。
+- **Description**: 風場、機型、風的公開資料；兩個尾流引擎；存得下來、重跑得出同樣數字的實驗清單；尾流與排列卡與它的兩關檢查；指令與畫面。
+- **Acceptance**（評估 §8）：
+  - 參考風場的年發電量和公布值差 0.5 % 以內：0.30 %。
+  - 別人重跑得到同樣的數字：在同一台重跑差 0；用指令重跑下載的紀錄差 0。
+  - 13 台場址算得出來，每台機組少發多少標在地圖上。
+  - 「沒參與開發的學生只看卡片就做得完」還沒有找學生試。
+- **Deliverable**:
+  - `modules/research/`、`tools/setup_research_engines.py`、`tools/research.py`
+  - `frontend/components/research/`、`frontend/services/researchService.ts`
+  - 部署流程 §6.7、`docs/API_GUIDE.md`「Research bench」
+
+### WMOM-20270102-02 — 研究台：偏航試算卡
+
+- **Status**: open
+- **Milestone**: 3D 入口第 2 階段（DEC-20261223-01）
+- **Priority**: medium
+- **Estimate**: 1–2 天
+- **Owner**: -
+- **Source**: 評估文件 §6.3、§8 第 2 階段。
+- **Description**: 把上游的風機轉一個角度、讓尾流偏開，全場多發還是少發。FLORIS 與 PyWake 各至少兩種設定，結果列成範圍。
+  第一關要加「全部偏 0.01° 時增益接近 0」（評估 §7 找到的假增益就是這一關擋得住的），也要看被轉的那一台自己少發多少。
+  公開的比對是 FarmConners；跑過之前標「教學用」。
+- **Depends on**: WMOM-20270102-01
+
+### WMOM-20270102-03 — 研究台：出海等待時間卡
+
+- **Status**: open
+- **Milestone**: 3D 入口第 2 階段（DEC-20261223-01）
+- **Priority**: medium
+- **Estimate**: 1 天
+- **Owner**: -
+- **Source**: 評估文件 §8 第 2 階段。
+- **Description**: 依浪高與風速的上限，算每一季平均要等多久才能出海。計算已經有（`modules/cost/engine/waiting_time`），先用 repo 裡的北海風浪
+  （`modules/cost/data/demo/k13_metocean.csv`）。ECN 工具附的參考值秋冬一致、春夏多約 7–11 %，原因還沒查，先標「教學用」。
+  台灣的結論要有台灣的風浪資料才能講。
+- **Depends on**: WMOM-20270102-01
+
+### WMOM-20270102-04 — 研究台的結果畫在 3D 的風機上；即時紀錄匯出成課堂版的回放檔
+
+- **Status**: open
+- **Milestone**: 3D 入口第 2 階段（DEC-20261223-01）
+- **Priority**: medium
+- **Estimate**: 1–2 天
+- **Owner**: -
+- **Source**: 評估文件 §5.2、§8 第 2 階段。
+- **Description**:
+  1. 研究模式裡打開一次結果時，把「每台少發多少」上到 3D 的風機（現在只在右邊的地圖上）。座標和 3D 的場址相同才上色。
+  2. 把即時風場的一段紀錄轉成 3D 頁的回放檔，給 claude.ai 的課堂版用。試作時確認過 3D 頁不改就播得出來。
+- **Depends on**: WMOM-20270102-01、WMOM-20261229-01
+
+### WMOM-20270102-05 — 研究台用風場自己的風；風速換算到輪轂高度
+
+- **Status**: open
+- **Milestone**: 3D 入口第 2 階段（DEC-20261223-01）
+- **Priority**: medium
+- **Estimate**: 1 天
+- **Owner**: -
+- **Source**: WMOM-20270102-01：陸域場址現在只能借北海的風，年發電量只能用來比較。
+- **Description**:
+  1. 風場匯入過的實測風況（`/api/config/wind/series`）可以拿來算，不到一年的要說明。模擬出來的風不算實測。
+  2. 風資料的高度和輪轂不同時依冪次律換算，指數可以選、寫進結果。現在只註明「沒有換算」。
+- **Depends on**: WMOM-20270102-01
+
 
 ---
 

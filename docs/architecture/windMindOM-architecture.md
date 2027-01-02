@@ -318,6 +318,7 @@ graph TB
 - **per-farm DB** — 每個風場 `wind_farm.db`（在 `modules/monitoring/data/farms/{farm_id}/`），由 `FarmRegistry` 集中管理；回放與 token 也存在目前風場的 DB（正式評測進行中不能切換風場）。
 - **monitoring 用 raw sqlite3 + WAL**；**workflow / cost 用 SQLAlchemy 2.0 + 同 WAL**，並存無衝突。
 - **時間戳一律 UTC**（`...ffffff+00:00`，SQLite 靠字串字典序比較）；舊 DB 開檔時一次性轉換。
+- **研究台的實驗**在另一個檔（`research.db`，在 `FARM_DATA_DIR`），不分風場；它不讀即時風場的讀值與故障。
 - **Retention**：Live 的 raw 3 天 / 1m 90 天 / 10m 永久；情境 session 的 raw 保留到情境刪除。
 
 ---

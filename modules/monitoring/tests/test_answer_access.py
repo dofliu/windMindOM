@@ -600,6 +600,9 @@ REVIEWED_ANY_LOGIN_GETS: Dict[str, str] = {
     "/api/modbus/registers": "暫存器對照表（靜態，沒有內部量）",
     "/api/operations/work-orders/{work_order_id}/briefing": "準備卡（白名單欄位，和對外 API 同一張）",
     "/api/source/status": "有沒有選資料來源",
+    "/api/research": "研究台：公開的參考資料、風場座標、題目卡的檢查",
+    "/api/research/runs": "研究台的試算（人自己填的條件，不讀即時風場）",
+    "/api/research/runs/{run_id}": "研究台的試算",
     # 其他模組（工單、料件、簽核、工作表、定檢排程都是人填的或系統依看得到的東西開的；運維閉環自動開的工單
     # 只寫事件碼、PLC 文字、訊號值——test_om_loop.py 守著，修了哪些故障不寫在工單上）
     "/api/workflow/work-orders": "工單（自動開的只寫看得到的東西）",

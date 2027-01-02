@@ -1,0 +1,62 @@
+{
+ "id": "hornsrev",
+ "name_zh": "北海 Horns Rev",
+ "name_en": "North Sea, Horns Rev",
+ "measured": false,
+ "source": {
+  "text": "PyWake 內附的 Horns Rev 1 範例（py_wake/examples/data/hornsrev1.py，DTU Wind Energy）",
+  "url": "https://gitlab.windenergy.dtu.dk/TOPFARM/PyWake",
+  "license": "MIT"
+ },
+ "reference_height_m": 70.0,
+ "sector_probability": [
+  0.03597152,
+  0.03948682,
+  0.05167395,
+  0.07000154,
+  0.08364547,
+  0.0643485,
+  0.08643194,
+  0.1177051,
+  0.1515757,
+  0.1473792,
+  0.1001205,
+  0.05165975
+ ],
+ "weibull_a": [
+  9.176929,
+  9.782334,
+  9.531809,
+  9.909545,
+  10.04269,
+  9.593921,
+  9.584007,
+  10.51499,
+  11.39895,
+  11.68746,
+  11.63732,
+  10.08803
+ ],
+ "weibull_k": [
+  2.392578,
+  2.447266,
+  2.412109,
+  2.591797,
+  2.755859,
+  2.595703,
+  2.583984,
+  2.548828,
+  2.470703,
+  2.607422,
+  2.626953,
+  2.326172
+ ],
+ "ti_wind_speed": [
+  4,
+  25
+ ],
+ "ti": [
+  0.1,
+  0.1
+ ]
+}

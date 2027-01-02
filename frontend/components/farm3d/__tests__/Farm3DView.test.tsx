@@ -56,7 +56,7 @@ describe('運維', () => {
     expect(screen.getByTitle('3D 風場')).toHaveAttribute('src', '/farm3d/index.html');
     expect(screen.getByText('01-05 08:30')).toBeInTheDocument();
     expect(screen.getByText('2/3')).toBeInTheDocument();
-    expect(page.rings).toEqual({ 1: 'run', 2: 'stop', 3: 'run' });
+    await waitFor(() => expect(page.rings).toEqual({ 1: 'run', 2: 'stop', 3: 'run' }));
     await waitFor(() => expect(page.calls).toContain('van:300:true'));
   });
 
@@ -64,8 +64,10 @@ describe('運維', () => {
     const p = props();
     render(view(p));
     page.views.length = 0;
+    // 先等畫面好再找一次：標籤每一格都在動，用 findByRole 等的話每動一次就重找一次，慢的電腦會來不及
+    await screen.findByText('模擬風場');
     // 標籤的位置由 3D 的鏡頭決定，假的鏡頭看不到它，所以要連藏起來的一起找
-    fireEvent.click(await screen.findByRole('button', { name: 'WT002 故障停機', hidden: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'WT002 故障停機', hidden: true }));
     expect(page.views.at(-1)?.[0]).toBe(300);
     const card = screen.getByRole('complementary');
     expect(within(card).getByText('042')).toBeInTheDocument();
@@ -77,12 +79,27 @@ describe('運維', () => {
   });
 
   it('呼叫端給的頁面才有按鈕（依角色挑過）；全景會把右邊的卡片收起來', async () => {
-    render(view(props({ panels: [{ id: 'ops', label: '營運', node: <p>收支內容</p> }] })));
+    render(view(props({ panels: [{ id: 'ops', mode: 'om', label: '營運', node: <p>收支內容</p> }] })));
     await screen.findByText('模擬風場');
     fireEvent.click(screen.getByRole('button', { name: '營運' }));
     expect(screen.getByText('收支內容')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '全景' }));
     expect(screen.queryByText('收支內容')).not.toBeInTheDocument();
+  });
+
+  it('研究模式只有研究的頁面；換模式時另一種模式的頁面收起來', async () => {
+    render(view(props({ panels: [
+      { id: 'ops', mode: 'om', label: '營運', node: <p>收支內容</p> },
+      { id: 'bench', mode: 'lab', label: '研究台', node: <p>題目卡</p> },
+    ] })));
+    await screen.findByText('模擬風場');
+    expect(screen.queryByRole('button', { name: '研究台' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '研究' }));
+    fireEvent.click(await screen.findByRole('button', { name: '研究台' }));
+    expect(screen.getByText('題目卡')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '營運' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '運維' }));
+    expect(screen.queryByText('題目卡')).not.toBeInTheDocument();
   });
 
   it('藏起來時停止繪圖、不讀資料，也不重新載入', async () => {
@@ -121,11 +138,11 @@ describe('運維', () => {
     rerender(view({ ...p, active: false }));
     rerender(view(p));
     expect(await screen.findByText('模擬風場')).toBeInTheDocument();
-    expect(page.rings).toEqual({ 1: 'run', 2: 'stop', 3: 'run' });
+    await waitFor(() => expect(page.rings).toEqual({ 1: 'run', 2: 'stop', 3: 'run' }));
   });
 
   it('藏起來時右邊的頁面也收掉（它自己會一直讀資料）', async () => {
-    const p = props({ panels: [{ id: 'ops', label: '營運', node: <p>收支內容</p> }] });
+    const p = props({ panels: [{ id: 'ops', mode: 'om', label: '營運', node: <p>收支內容</p> }] });
     const { rerender } = render(view(p));
     await screen.findByText('模擬風場');
     fireEvent.click(screen.getByRole('button', { name: '營運' }));

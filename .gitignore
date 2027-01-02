@@ -60,3 +60,6 @@ live_archive/
 # 3D 入口的 3D 頁（tools/import_farm3d_page.py 匯入，WMOM-20261229-01）：頁面與場址資料不進這個公開的 repo
 farm3d_page/
 .farm3d_page-*/
+
+# 研究台的尾流引擎（tools/setup_research_engines.py 安裝的 Python 環境，WMOM-20270102-01）
+.research_engines/

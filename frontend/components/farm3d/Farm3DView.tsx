@@ -24,6 +24,8 @@ export type Farm3DMode = 'dev' | 'om' | 'lab';
 
 export interface Farm3DPanel {
   id: string;
+  /** 在哪一種模式出現。 */
+  mode: Farm3DMode;
   label: string;
   node: React.ReactNode;
 }
@@ -207,8 +209,9 @@ const Farm3DView: React.FC<Props> = ({
 
   const totals = sceneTotals(turbines);
   const chosen = turbines.find(t => t.turbine_id === selected) ?? null;
-  const panel = panels.find(p => p.id === side) ?? null;
-  const sideOpen = active && mode === 'om' && ((side === 'turbine' && chosen !== null) || side === 'log' || panel !== null);
+  const shownPanels = panels.filter(p => p.mode === mode);
+  const panel = shownPanels.find(p => p.id === side) ?? null;
+  const sideOpen = active && (panel !== null || (mode === 'om' && ((side === 'turbine' && chosen !== null) || side === 'log')));
 
   const paused =
     mode !== 'om' || !liveReady || showLive || !matches
@@ -217,6 +220,12 @@ const Farm3DView: React.FC<Props> = ({
         ? null
         : ui('No live farm right now (no source selected, or a scenario is being generated).',
             '現在沒有即時的風場：還沒選資料來源，或正在產生情境。');
+
+  const panelButtons = shownPanels.map(p => (
+    <Btn key={p.id} size="sm" variant={side === p.id ? 'primary' : 'secondary'} ariaPressed={side === p.id} onClick={() => setSide(side === p.id ? null : p.id)}>
+      {p.label}
+    </Btn>
+  ));
 
   const figure = (label: string, value: string, unit = '') => (
     <span style={{ fontSize: 12, color: C.sub, whiteSpace: 'nowrap' }}>
@@ -265,11 +274,7 @@ const Farm3DView: React.FC<Props> = ({
             <Btn size="sm" variant={side === 'log' ? 'primary' : 'secondary'} ariaPressed={side === 'log'} onClick={() => setSide(side === 'log' ? null : 'log')}>
               {ui('Changes', '狀態變化')}
             </Btn>
-            {panels.map(p => (
-              <Btn key={p.id} size="sm" variant={side === p.id ? 'primary' : 'secondary'} ariaPressed={side === p.id} onClick={() => setSide(side === p.id ? null : p.id)}>
-                {p.label}
-              </Btn>
-            ))}
+            {panelButtons}
           </>
         )}
         {mode === 'dev' && (
@@ -283,6 +288,7 @@ const Farm3DView: React.FC<Props> = ({
               '這個場址的尾流研究，用的是 3D 頁附的示範風況，不是現在的風場。')}
           </span>
         )}
+        {mode === 'lab' && shownPanels.length > 0 && <><span style={{ flex: 1 }} />{panelButtons}</>}
       </header>
 
       <div style={{ position: 'relative', flex: 1, minHeight: 0, background: C.bg }}>
@@ -355,7 +361,7 @@ const Farm3DView: React.FC<Props> = ({
               <Btn size="sm" variant="ghost" onClick={() => setSide(null)}>{ui('Close', '關閉')}</Btn>
             </div>
             {panel?.node}
-            {side === 'turbine' && chosen && scene?.farm_id && (
+            {!panel && side === 'turbine' && chosen && scene?.farm_id && (
               <TurbinePanel
                 key={chosen.turbine_id}
                 turbine={chosen}
@@ -367,7 +373,7 @@ const Farm3DView: React.FC<Props> = ({
                 onOpenOrders={onOpenOrders}
               />
             )}
-            {side === 'log' && (
+            {!panel && side === 'log' && (
               <>
                 <h2 style={{ margin: '0 0 10px', fontSize: 16 }}>{ui('State changes since opening', '打開這一頁之後的狀態變化')}</h2>
                 {log.length === 0 && <div style={{ fontSize: 13, color: C.sub }}>{ui('Nothing yet', '還沒有')}</div>}
