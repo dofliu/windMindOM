@@ -1,25 +1,34 @@
 /**
- * 3D 畫面上每台機組的標籤（WMOM-20261229-01）：編號＋狀態顏色，點了開機組卡片。
+ * 3D 畫面上每台機組的標籤（WMOM-20261229-01）：顏色＋編號，可以再加幾個字；點了由呼叫端決定做什麼。
  *
  * 位置每一格由 3D 頁的鏡頭算出來，直接改 DOM（不經 React 重畫）；看不到 3D 時停下來。
  */
 
 import React, { useEffect, useRef } from 'react';
 import { useTheme } from '../../theme/ThemeProvider';
-import type { SceneTurbine } from '../../services/farm3dService';
 import type { Farm3DDriver } from './farm3dDriver';
-import { stateColor, stateName, type Lang } from './sceneState';
+
+/** 一台機組的標籤，依場址的順序。 */
+export interface SceneMark {
+  id: string;
+  color: string;
+  /** 滑鼠停著、螢幕報讀時的說明。 */
+  title: string;
+  /** 寫在編號後面的字。 */
+  note?: string;
+  /** 那幾個字用同一個顏色、外框也是（狀態異常）。 */
+  loud?: boolean;
+}
 
 interface Props {
   driver: Farm3DDriver;
-  turbines: SceneTurbine[];
+  marks: SceneMark[];
   selected: string | null;
   active: boolean;
-  lang: Lang;
-  onSelect: (turbineId: string) => void;
+  onSelect: (id: string) => void;
 }
 
-const SceneLabels: React.FC<Props> = ({ driver, turbines, selected, active, lang, onSelect }) => {
+const SceneLabels: React.FC<Props> = ({ driver, marks, selected, active, onSelect }) => {
   const { C } = useTheme();
   const box = useRef<HTMLDivElement>(null);
 
@@ -45,43 +54,39 @@ const SceneLabels: React.FC<Props> = ({ driver, turbines, selected, active, lang
 
   return (
     <div ref={box} style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
-      {turbines.map(t => {
-        const color = stateColor(t.state, C);
-        const loud = t.state !== 'run' && t.state !== 'wait'; // 停著的都寫出原因：電網、強風、操作員不是機組的問題
-        return (
-          <button
-            key={t.turbine_id}
-            onClick={() => onSelect(t.turbine_id)}
-            aria-label={`${t.turbine_id} ${stateName(t.state, lang)}`}
-            aria-pressed={selected === t.turbine_id}
-            title={stateName(t.state, lang)}
-            style={{
-              position: 'absolute',
-              left: 0,
-              top: 0,
-              visibility: 'hidden',
-              pointerEvents: 'auto',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              padding: '3px 8px',
-              borderRadius: 999,
-              border: `1px solid ${selected === t.turbine_id || loud ? color : C.border}`,
-              background: C.panel,
-              color: C.text,
-              font: 'inherit',
-              fontSize: 11,
-              fontWeight: 600,
-              whiteSpace: 'nowrap',
-              cursor: 'pointer',
-            }}
-          >
-            <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: color }} />
-            {t.turbine_id}
-            {loud && <span style={{ color, fontWeight: 600 }}>{stateName(t.state, lang)}</span>}
-          </button>
-        );
-      })}
+      {marks.map(({ id, color, title, note, loud }) => (
+        <button
+          key={id}
+          onClick={() => onSelect(id)}
+          aria-label={`${id} ${title}`}
+          aria-pressed={selected === id}
+          title={title}
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            visibility: 'hidden',
+            pointerEvents: 'auto',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: '3px 8px',
+            borderRadius: 999,
+            border: `1px solid ${selected === id || loud ? color : C.border}`,
+            background: C.panel,
+            color: C.text,
+            font: 'inherit',
+            fontSize: 11,
+            fontWeight: 600,
+            whiteSpace: 'nowrap',
+            cursor: 'pointer',
+          }}
+        >
+          <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: color }} />
+          {id}
+          {note && <span style={{ color: loud ? color : C.text, fontVariantNumeric: 'tabular-nums' }}>{note}</span>}
+        </button>
+      ))}
     </div>
   );
 };

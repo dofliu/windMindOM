@@ -39,9 +39,13 @@ interface ReplayApi {
   starting?: boolean;
   S: { h: number; hold: number; dirty: boolean };
   WK: { on: boolean };
+  /** `sdir`：風從這個方位來時，在場景裡是哪個方向（x、z）；`Q` 還沒有時不能問。 */
+  WAKE: { Q: unknown; sdir(from: number): [number, number] };
   PK: { load(pack: SitePack): PageFarm; b64e(bytes: Uint8Array): string };
   LAND: {
     state(turbine: number, state: string): void;
+    /** 匯入工具加的：機身與地面光圈換成這個顏色；`null`＝恢復原狀。 */
+    paint(turbine: number, color: number | null): void;
     van(target: { pos: { x: number; z: number } }, quiet: boolean): Promise<void>;
     clear(): void;
     hubY: number;
@@ -64,14 +68,16 @@ interface PageApi {
 /** 內嵌框的 window。 */
 export type PageWindow = Window & { __rp?: ReplayApi; __owf?: PageApi; __NORENDER?: boolean };
 
-export const RP_NAMES = ['start', 'stop', 'S', 'WK', 'PK', 'LAND'] as const;
+export const RP_NAMES = ['start', 'stop', 'S', 'WK', 'WAKE', 'PK', 'LAND'] as const;
 export const OWF_NAMES = ['camera', 'cam', 'flyCam', 'showMenu', 'setLang'] as const;
-const LAND_NAMES = ['state', 'van', 'clear', 'hubY'] as const;
+const WAKE_NAMES = ['Q', 'sdir'] as const;
+const LAND_NAMES = ['state', 'paint', 'van', 'clear', 'hubY'] as const;
 const ELEMENT_IDS = ['app', 'boot', 'overlay', 'rpMapSkip'] as const;
 
 const HOURS = 72;
 const DAY_MS = 86_400_000;
 const FIRST_HOUR = 24; // 3D 頁要 1 < 小時 < 最後一小時，畫面的天色才跟著時刻走
+const NOON = FIRST_HOUR + 12;
 const LABEL_ABOVE_HUB = 46; // 葉尖上方一點（Z72 的葉輪半徑 35 m）
 const HIDDEN_CLASS = 'wmom-live';
 const OVERVIEW_POLAR = 68; // 全景的俯角（和正上方的夾角，度）
@@ -95,6 +101,12 @@ const LIVE_STYLE = `
 .${HIDDEN_CLASS} header.top,.${HIDDEN_CLASS} #levels,.${HIDDEN_CLASS} #tools,.${HIDDEN_CLASS} #card,
 .${HIDDEN_CLASS} #rpP,.${HIDDEN_CLASS} #toast,.${HIDDEN_CLASS} #ro,.${HIDDEN_CLASS} .om-mks{display:none!important}`;
 
+/** 整座風場吹同一個風：從哪裡來（度）、多大（m/s）。 */
+export interface SceneWind {
+  from: number;
+  speed: number;
+}
+
 /** 一台機組的標籤在畫面上的位置（px，相對內嵌框左上角）；看不到時 `visible` 是 false。 */
 export interface LabelPosition {
   x: number;
@@ -104,6 +116,8 @@ export interface LabelPosition {
 
 const finite = (value: number | null | undefined, fallback = 0): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+/** 3D 頁記風向的方式：每 2 度一格。 */
+const directionCode = (degrees: number): number => Math.round(degrees / 2) % 180;
 const byte = (value: number, max: number): number => Math.min(max, Math.max(0, Math.round(value)));
 
 /** 風向的平均（向量平均；359° 和 1° 的平均是 0°）。沒有風向時是 null。 */
@@ -222,6 +236,7 @@ export class Farm3DDriver {
     };
     look('__rp', win.__rp, RP_NAMES);
     look('__owf', win.__owf, OWF_NAMES);
+    look('__rp.WAKE', win.__rp?.WAKE, WAKE_NAMES);
     look('__rp.LAND', win.__rp?.LAND, LAND_NAMES);
     for (const id of ELEMENT_IDS) if (!win.document.getElementById(id)) missing.push(`#${id}`);
     return missing;
@@ -267,22 +282,23 @@ export class Farm3DDriver {
     this.owf.showMenu();
   }
 
-  /** 運維模式：場址加上即時資料。`false`＝還沒開始就換到別的模式了。 */
-  async startLive(farmName: string): Promise<boolean> {
-    const empty = (size: number): string => this.rp.PK.b64e(new Uint8Array(size));
-    const count = this.turbineCount;
-    const pack: SitePack = {
+  /** 只有場址、沒有紀錄的資料：每台都在運轉，從頭到尾吹同一個風。 */
+  private emptyRecord(name: string, wind: SceneWind): SitePack {
+    const fill = (size: number, value = 0): string => this.rp.PK.b64e(new Uint8Array(size).fill(value));
+    const size = this.turbineCount * HOURS;
+    const speed = byte(wind.speed * 5, 255);
+    return {
       ...this.pack,
-      name: farmName,
-      name_en: farmName,
+      name,
+      name_en: name,
       t0: 0,
       H: HOURS,
       days: HOURS / 24,
-      ws: empty(count * HOURS),
-      p: empty(count * HOURS),
-      st: empty(count * HOURS),
-      fws: empty(HOURS),
-      fwd: empty(HOURS),
+      ws: fill(size, speed),
+      p: fill(size),
+      st: fill(size),
+      fws: fill(HOURS, speed),
+      fwd: fill(HOURS, directionCode(wind.from)),
       ev: [],
       lt: [],
       hl: [],
@@ -291,12 +307,38 @@ export class Farm3DDriver {
       demoNote: null,
       id: 'wmom-live',
     };
-    const farm = await this.start(pack, true);
+  }
+
+  /** 運維模式：場址加上即時資料。`false`＝還沒開始就換到別的模式了。 */
+  async startLive(farmName: string): Promise<boolean> {
+    const farm = await this.start(this.emptyRecord(farmName, { from: 0, speed: 0 }), true);
     if (!farm) return false;
     this.rp.S.hold += 1; // 3D 頁自己的時鐘停住，時刻由 feed 給
     this.farm = farm;
     this.overview();
     return true;
+  }
+
+  /**
+   * 研究模式：看一次計算的結果（顏色由 `paint` 上）。3D 頁自己的尾流研究收起來——那是另一個模型、另一種風，
+   * 混在同一個畫面會以為是同一次計算。時間停在中午，顏色才看得清楚。
+   */
+  async startResult(wind: SceneWind): Promise<boolean> {
+    const farm = await this.start(this.emptyRecord('', wind), true);
+    if (!farm) return false;
+    this.rp.S.hold += 1;
+    this.rp.S.h = NOON;
+    this.rp.S.dirty = true;
+    this.overview();
+    return true;
+  }
+
+  /** 每台機組的顏色（`#rrggbb`），依場址的順序；`null`＝全部恢復原狀。 */
+  paint(colors: string[] | null): void {
+    this.pack.wt.forEach((_, index) => {
+      const color = colors?.[index];
+      this.rp.LAND.paint(index + 1, color === undefined ? null : parseInt(color.slice(1), 16));
+    });
   }
 
   /** 研究模式：3D 頁自己的尾流研究。用場址資料附的示範年——全年的分析要一整年的風，即時的沒有。 */
@@ -344,6 +386,7 @@ export class Farm3DDriver {
     this.vanAt = null;
     this.vanBusy = false; // 開到一半的車跟著選單一起清掉，不會有「到了」的通知
     this.rp.starting = false;
+    this.paint(null);
     this.rp.stop();
     this.element('app')?.classList.remove(HIDDEN_CLASS);
     this.applySound();
@@ -395,7 +438,7 @@ export class Farm3DDriver {
     });
     const wind = winds.length ? winds.reduce((sum, w) => sum + w, 0) / winds.length : 0;
     farm.FWS[hour] = byte(wind * 5, 255);
-    farm.FWD[hour] = Math.round((meanDirection(shown.map(t => t.wind_from_deg)) ?? 0) / 2) % 180;
+    farm.FWD[hour] = directionCode(meanDirection(shown.map(t => t.wind_from_deg)) ?? 0);
     this.rp.S.h = hours;
     this.rp.S.dirty = true;
   }
@@ -462,6 +505,17 @@ export class Farm3DDriver {
       const sy = ((1 - cy / w) / 2) * height;
       return { x: sx, y: sy, visible: sx >= 0 && sx <= width && sy >= 0 && sy <= height };
     });
+  }
+
+  /**
+   * 風現在往畫面上的哪個方向吹（度，0＝往右、順時針）；3D 頁還沒準備好時是 `null`。
+   * 只看鏡頭朝哪裡，不看它在哪裡：拉近某一台時風場中心在鏡頭後面，從位置算會反過來。
+   */
+  windAngle(from: number): number | null {
+    if (!this.rp.WAKE.Q) return null;
+    const [x, z] = this.rp.WAKE.sdir(from).map(part => -part); // 往哪裡吹
+    const v = this.owf.camera.matrixWorldInverse.elements;
+    return (Math.atan2(-(v[1] * x + v[9] * z), v[0] * x + v[8] * z) * 180) / Math.PI;
   }
 
   /** 3D 頁的畫面語言。 */

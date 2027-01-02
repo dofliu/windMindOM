@@ -13,7 +13,7 @@ import {
 } from '../../services/researchService';
 import { pick, useTableStyles, type Lang } from '../operations/shared';
 import WakeForm from './WakeForm';
-import RunView, { windText } from './RunView';
+import RunView, { windText, type SceneLink } from './RunView';
 
 const POLL_MS = 2500;
 const waiting = (status: RunStatus | undefined): boolean => status === 'queued' || status === 'running';
@@ -32,9 +32,12 @@ interface Props {
   lang: Lang;
   /** 可以刪除實驗（主管）。 */
   canDelete: boolean;
+  scene?: SceneLink;
+  /** 一打開就看這一次（從 3D 回來）。 */
+  openRun?: number;
 }
 
-const ResearchPage: React.FC<Props> = ({ lang, canDelete }) => {
+const ResearchPage: React.FC<Props> = ({ lang, canDelete, scene, openRun }) => {
   const { C } = useTheme();
   const ui = pick(lang);
   const { th, td } = useTableStyles();
@@ -42,7 +45,7 @@ const ResearchPage: React.FC<Props> = ({ lang, canDelete }) => {
   const name = (item: Named) => (lang === 'zh' ? item.name_zh : item.name_en);
   const [overview, setOverview] = useState<ResearchOverview | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(openRun ?? null);
   const [run, setRun] = useState<ResearchRun | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -134,11 +137,11 @@ const ResearchPage: React.FC<Props> = ({ lang, canDelete }) => {
           </Card>
 
           {run && run.id === selected && (
-            <RunView key={run.id} run={run} overview={overview} lang={lang} canDelete={canDelete}
+            <RunView key={run.id} run={run} overview={overview} lang={lang} canDelete={canDelete} scene={scene}
               onRerun={() => void act(() => rerun(run.id))}
               onDelete={() => {
                 if (window.confirm(ui(`Delete run ${run.id}?`, `刪除第 ${run.id} 號實驗？刪掉就找不回來。`))) {
-                  void act(async () => { await deleteRun(run.id); return null; });
+                  void act(async () => { await deleteRun(run.id); scene?.deleted(run.id); return null; });
                 }
               }} />
           )}

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Dict, Mapping, Optional, Sequence, Tuple
 
 # 匯入工具對頁面做的小修改有變動時加一：舊的匯入結果要重新匯入（前端的連接程式靠這些修改）
-PAGE_FORMAT: int = 1
+PAGE_FORMAT: int = 2
 MANIFEST_NAME: str = "page.json"
 PAGE_NAME: str = "index.html"
 

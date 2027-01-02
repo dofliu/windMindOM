@@ -37,6 +37,8 @@ export interface FakePage {
   farms: PageFarm[];
   /** `LAND.state` 最後寫進去的狀態，依機組編號。 */
   rings: Record<number, string>;
+  /** `LAND.paint` 最後寫進去的顏色，依機組編號；`null`＝原狀。 */
+  paints: Record<number, number | null>;
   views: number[][];
   S: { h: number; hold: number; dirty: boolean };
   /** 讓 `start` 停住，直到呼叫回傳的函式。 */
@@ -45,6 +47,10 @@ export interface FakePage {
   app: HTMLElement;
 }
 
+/** 3D 頁的 base64 陣列解開；場址資料沒有帶的是 0。 */
+const bytes = (text: unknown, size: number): Uint8Array =>
+  typeof text === 'string' ? Uint8Array.from(atob(text), c => c.charCodeAt(0)) : new Uint8Array(size);
+
 export function fakePage(): FakePage {
   const doc = document.implementation.createHTMLDocument('3d');
   doc.body.innerHTML =
@@ -52,6 +58,7 @@ export function fakePage(): FakePage {
   const calls: string[] = [];
   const farms: PageFarm[] = [];
   const rings: Record<number, string> = {};
+  const paints: Record<number, number | null> = {};
   const views: number[][] = [];
   const S = { h: 0, hold: 0, dirty: false };
   const WK = { on: false };
@@ -70,6 +77,7 @@ export function fakePage(): FakePage {
     starting: false,
     S,
     WK,
+    WAKE: { Q: {}, sdir: (from: number) => [Math.sin((from * Math.PI) / 180), -Math.cos((from * Math.PI) / 180)] }, // 東＝+x、北＝−z
     async start(farm: PageFarm) {
       calls.push('start');
       farms.push(farm);
@@ -83,7 +91,7 @@ export function fakePage(): FakePage {
       WK.on = false;
     },
     PK: {
-      b64e: (bytes: Uint8Array) => `bytes:${bytes.length}`,
+      b64e: (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)),
       load: (pack: SitePack): PageFarm => {
         const H = pack.H as number;
         const n = pack.wt.length;
@@ -92,11 +100,11 @@ export function fakePage(): FakePage {
           H,
           T0: 0,
           rated: pack.rated as number,
-          WS: new Uint8Array(n * H),
-          P: new Uint8Array(n * H),
-          ST: new Uint8Array(n * H),
-          FWS: new Uint8Array(H),
-          FWD: new Uint8Array(H),
+          WS: bytes(pack.ws, n * H),
+          P: bytes(pack.p, n * H),
+          ST: bytes(pack.st, n * H),
+          FWS: bytes(pack.fws, H),
+          FWD: bytes(pack.fwd, H),
         };
       },
     },
@@ -104,6 +112,9 @@ export function fakePage(): FakePage {
       hubY: 64,
       state: (turbine: number, state: string) => {
         rings[turbine] = state;
+      },
+      paint: (turbine: number, color: number | null) => {
+        paints[turbine] = color;
       },
       clear: () => {
         calls.push('clear');
@@ -146,6 +157,7 @@ export function fakePage(): FakePage {
     calls,
     farms,
     rings,
+    paints,
     views,
     S,
     holdStart() {

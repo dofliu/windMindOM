@@ -11,7 +11,7 @@ import ResearchPage from '../ResearchPage';
 import { resultSentences } from '../RunView';
 import { lossColor, niceMax } from '../charts';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
-import type { WakeResult } from '../../../services/researchService';
+import type { SceneResult, WakeResult } from '../../../services/researchService';
 
 const source = { text: '公開資料', url: 'https://example.org/data', license: 'MIT' };
 const named = (zh: string) => ({ name_zh: zh, name_en: `${zh} en` });
@@ -104,6 +104,45 @@ afterEach(() => {
 
 const show = (canDelete = true) => render(<ThemeProvider><ResearchPage lang="zh" canDelete={canDelete} /></ThemeProvider>);
 const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe('把結果畫到 3D', () => {
+  const page = (isSite: boolean, shown: SceneResult | null = null) => {
+    const scene = { isSite: vi.fn(() => isSite), show: vi.fn(), shown, deleted: vi.fn() };
+    server.runs = [run(1, 'done')];
+    render(<ThemeProvider><ResearchPage lang="zh" canDelete scene={scene} openRun={1} /></ThemeProvider>);
+    return scene;
+  };
+
+  it('從 3D 回來時直接打開那一次；排列就是場址時可以畫，帶著現在選的模型', async () => {
+    const scene = page(true);
+    fireEvent.change(await screen.findByRole('combobox', { name: '顯示哪個模型' }), { target: { value: 'floris_gauss' } });
+    fireEvent.click(screen.getByRole('button', { name: '在 3D 上看' }));
+    expect(scene.isSite).toHaveBeenCalledWith([[0, 0], [500, 0]]);
+    expect(scene.show).toHaveBeenCalledWith(expect.objectContaining({ farm: 0, model: 'floris_gauss', models: MODELS }));
+    expect(scene.show.mock.calls[0]).toMatchObject([{ run: { id: 1 } }]);
+  });
+
+  it('回來看時接著用 3D 上的那個模型；刪掉時通知 3D', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const scene = page(true, { run: run(1, 'done') as unknown as SceneResult['run'], farm: 0, model: 'floris_gauss', models: [] });
+    expect(await screen.findByRole('combobox', { name: '顯示哪個模型' })).toHaveValue('floris_gauss');
+    fireEvent.click(screen.getByRole('button', { name: '刪除' }));
+    await waitFor(() => expect(scene.deleted).toHaveBeenCalledWith(1));
+  });
+
+  it('排列不是 3D 的場址：沒有按鈕，說明原因', async () => {
+    page(false);
+    expect(await screen.findByText(/排列是 3D 的那個場址時/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /在 3D 上看/ })).not.toBeInTheDocument();
+  });
+
+  it('沒有匯入 3D 頁：什麼都不提', async () => {
+    server.runs = [run(1, 'done')];
+    render(<ThemeProvider><ResearchPage lang="zh" canDelete={false} openRun={1} /></ThemeProvider>);
+    await screen.findByText('每台機組少發多少');
+    expect(screen.queryByText(/3D/)).not.toBeInTheDocument();
+  });
+});
 
 describe('研究台', () => {
   it('送出全年的比較，算完自動顯示結果', async () => {
@@ -244,8 +283,8 @@ describe('結果的一句話', () => {
 
 describe('圖的刻度與顏色', () => {
   it('上限取整齊的數字，色階兩端不同、超出範圍不會壞', () => {
-    expect([0, 0.4, 12, 27, 73, 100].map(niceMax)).toEqual([1, 1, 20, 30, 80, 100]);
-    expect(lossColor(0, false)).toBe('rgb(204,227,253)');
+    expect([0, 0.4, 10.3, 16, 27, 73, 100].map(niceMax)).toEqual([1, 1, 15, 20, 30, 80, 100]);
+    expect(lossColor(0, false)).toBe('#cce3fd');
     expect(lossColor(0, true)).toBe(lossColor(1, false));
     expect(lossColor(-1, false)).toBe(lossColor(0, false));
   });

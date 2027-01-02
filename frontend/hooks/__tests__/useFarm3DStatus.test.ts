@@ -6,7 +6,7 @@ import * as service from '../../services/farm3dService';
 import { useFarm3DStatus } from '../useFarm3DStatus';
 
 const status = (more: Partial<service.Farm3DStatus> = {}): service.Farm3DStatus => ({
-  imported: true, outdated: false, imported_at: null, site_pack: 'site.txt', turbine_count: 3, positions: [], farm_matches: false, ...more,
+  imported: true, outdated: false, imported_at: null, site_pack: 'site.txt', turbine_count: 3, positions: [], positions_m: [], same_place_m: 50, farm_matches: false, ...more,
 });
 const fetchStatus = vi.spyOn(service, 'fetchFarm3DStatus');
 

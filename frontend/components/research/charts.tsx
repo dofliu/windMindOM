@@ -6,6 +6,7 @@
 
 import React, { useState } from 'react';
 import { useTheme } from '../../theme/ThemeProvider';
+import type { WakeResult } from '../../services/researchService';
 import { pick, type Lang } from '../operations/shared';
 
 /** 兩種排列的顏色，依順序固定：第一座藍、第二座橘。 */
@@ -15,22 +16,26 @@ export const layoutColor = (index: number, dark: boolean): string =>
 const LIGHT_RAMP = ['#cce3fd', '#84b9f3', '#338ced', '#1b64be', '#0e3d7e'];
 const DARK_RAMP = [...LIGHT_RAMP].reverse();
 
-/** 損失的顏色：0 接近底色，越大越明顯。 */
+/** 損失的顏色（`#rrggbb`）：0 接近底色，越大越明顯。 */
 export function lossColor(share: number, dark: boolean): string {
   const ramp = dark ? DARK_RAMP : LIGHT_RAMP;
   const at = Math.min(1, Math.max(0, share)) * (ramp.length - 1);
   const low = Math.min(ramp.length - 2, Math.floor(at));
   const channel = (hex: string, i: number) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
   const mix = [0, 1, 2].map(i => Math.round(channel(ramp[low], i) + (at - low) * (channel(ramp[low + 1], i) - channel(ramp[low], i))));
-  return `rgb(${mix.join(',')})`;
+  return `#${mix.map(v => v.toString(16).padStart(2, '0')).join('')}`;
 }
 
 /** 座標軸用的整齊上限，至少 1。 */
 export function niceMax(value: number): number {
   const power = 10 ** Math.floor(Math.log10(Math.max(value, 1e-9)));
-  const step = [1, 2, 3, 4, 6, 8, 10].find(s => s * power >= value) ?? 10;
+  const step = [1, 1.5, 2, 3, 4, 6, 8, 10].find(s => s * power >= value) ?? 10;
   return Math.max(1, step * power);
 }
+
+/** 色階的最大值：這次計算全部排列、全部模型用同一個，地圖、3D、不同模型之間才能比。 */
+export const lossMax = (result: WakeResult): number =>
+  niceMax(Math.max(...result.farms.flatMap(f => f.models.flatMap(m => m.turbine_loss_pct))));
 
 /** 最近的兩點相距多少；只有一點是無限大。 */
 function nearest(points: [number, number][]): number {
@@ -101,10 +106,10 @@ export const FarmMap: React.FC<MapProps> = ({ title, positions, losses, max, lan
   );
 };
 
-/** 地圖的色階。 */
-export const LossScale: React.FC<{ max: number; lang: Lang }> = ({ max, lang }) => {
+/** 地圖的色階；`dark` 沒給時跟著畫面的深淺色。 */
+export const LossScale: React.FC<{ max: number; lang: Lang; dark?: boolean }> = ({ max, lang, dark }) => {
   const { C } = useTheme();
-  const stops = [0, 0.25, 0.5, 0.75, 1].map(s => lossColor(s, C.isDark)).join(', ');
+  const stops = [0, 0.25, 0.5, 0.75, 1].map(s => lossColor(s, dark ?? C.isDark)).join(', ');
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: C.sub }}>
       {pick(lang)('Wake loss', '尾流損失')} 0 %
@@ -163,7 +168,7 @@ export const DirectionChart: React.FC<{ directions: number[]; series: DirectionS
         {[0, 0.5, 1].map(share => (
           <g key={share}>
             <line x1={box.left} x2={box.w - box.right} y1={y(top * share)} y2={y(top * share)} stroke={C.border} />
-            <text x={box.left - 6} y={y(top * share) + 4} fontSize={11} textAnchor="end" fill={C.sub}>{+(top * share).toFixed(1)}%</text>
+            <text x={box.left - 6} y={y(top * share) + 4} fontSize={11} textAnchor="end" fill={C.sub}>{+(top * share).toFixed(2)}%</text>
           </g>
         ))}
         {compass.map(([deg, en, zh]) => (
