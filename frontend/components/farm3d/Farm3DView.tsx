@@ -19,7 +19,7 @@ import ResultLegend from './ResultLegend';
 import SceneLabels from './SceneLabels';
 import SiteFarmPanel from './SiteFarmPanel';
 import TurbinePanel from './TurbinePanel';
-import { resultMarks, sceneWind } from './sceneResult';
+import { resultMarks, sceneHeads, sceneWind } from './sceneResult';
 import { liveMarks, sceneTotals, shortTime, stateColor, stateName, vanTarget, type Lang } from './sceneState';
 import { useLiveScene } from './useLiveScene';
 
@@ -166,12 +166,12 @@ const Farm3DView: React.FC<Props> = ({
     setMode('lab');
     setSide(null); // 右邊的研究台會蓋住半座風場
   }, [result]);
-  const showModel = (model: string) => {
+  const changeShown = (change: { model?: string; angle?: number }) => {
     if (!result) return;
     modelChanged.current = true;
-    onResult?.({ ...result, model });
+    onResult?.({ ...result, ...change });
   };
-  const labRun = mode === 'lab' && result ? `${result.run.id}/${result.farm}` : null; // 只換模型時場景不必重來
+  const labRun = mode === 'lab' && result ? `${result.run.id}/${result.farm}` : null; // 只換模型、換角度時場景不必重來
   useEffect(() => {
     if (!driver) return;
     let current = true;
@@ -233,6 +233,9 @@ const Farm3DView: React.FC<Props> = ({
   useEffect(() => {
     if (driver && painted.length > 0) driver.paint(painted.map(mark => mark.color));
   }, [driver, painted]);
+  useEffect(() => {
+    if (driver && shownResult) driver.face(sceneHeads(shownResult), sceneWind(shownResult).speed);
+  }, [driver, shownResult]);
 
   const select = useCallback(
     (turbineId: string) => {
@@ -326,7 +329,10 @@ const Farm3DView: React.FC<Props> = ({
         )}
         {mode === 'lab' && (
           <span style={{ fontSize: 13, color: C.sub }}>
-            {result
+            {result?.run.result?.yaw
+              ? ui('A yaw study from the research bench: blue turbines produce more, red ones less than with everyone facing the wind — not the live farm.',
+                '研究台的偏航試算畫在風機上：和全部對準風比，藍色多發、紅色少發。不是現在的風場。')
+              : result
               ? ui('A result from the research bench, painted on the turbines: the darker, the more energy lost to wakes — not the live farm.',
                 '研究台的計算結果畫在風機上：顏色越深，因為尾流少發越多。不是現在的風場。')
               : ui('Wake study on this site, using the demonstration wind that came with the 3D page — not the live farm.',
@@ -358,7 +364,7 @@ const Farm3DView: React.FC<Props> = ({
               active={active}
               result={shownResult}
               lang={lang}
-              onModel={showModel}
+              onChange={changeShown}
               onBack={() => setSide(BENCH_PANEL)}
               onOverview={showWholeFarm}
               onClose={() => onResult?.(null)}

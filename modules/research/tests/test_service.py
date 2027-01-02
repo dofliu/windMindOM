@@ -180,7 +180,7 @@ def test_needs_an_engine_and_a_known_card(service: ResearchService, monkeypatch:
         service.submit("nope", PARAMS, "", None)
     with pytest.raises(NotFoundError):
         service.rerun(99, None)
-    monkeypatch.setattr(runner, "available_models", lambda: ())
+    monkeypatch.setattr(runner, "available_models", lambda models: ())
     with pytest.raises(runner.EngineError, match="setup_research_engines"):
         submit(service)
 

@@ -1,5 +1,5 @@
 /**
- * 研究台（WMOM-20270102-01）：一張題目卡——填條件、開跑、看結果；每次都留在下面的清單，可以重跑。
+ * 研究台（WMOM-20270102-01）：選一張題目卡——填條件、開跑、看結果；每次都留在下面的清單，可以重跑。
  *
  * 計算在伺服器排隊（`/api/research/*`），和即時風場互不影響。卡片標「可以做」要兩關檢查都過。
  */
@@ -9,11 +9,14 @@ import { Btn, Card, PageHeader, StatusPill, type PillTone } from '../ui';
 import { useTheme } from '../../theme/ThemeProvider';
 import {
   deleteRun, fetchOverview, fetchRun, fetchRuns, requestCheck, rerun, startRun,
-  type CardState, type Named, type ResearchCard, type ResearchOverview, type ResearchRun, type RunStatus, type RunSummary, type WakeParams,
+  type CardState, type Named, type ResearchCard, type ResearchOverview, type ResearchRun, type RunStatus, type RunSummary, type WakeParams, type YawParams,
 } from '../../services/researchService';
 import { pick, useTableStyles, type Lang } from '../operations/shared';
 import WakeForm from './WakeForm';
+import YawForm from './YawForm';
 import RunView, { windText, type SceneLink } from './RunView';
+import { oneDecimal } from './charts';
+import { yawSummary } from './yawResult';
 
 const POLL_MS = 2500;
 const waiting = (status: RunStatus | undefined): boolean => status === 'queued' || status === 'running';
@@ -27,6 +30,15 @@ const STATES: Record<CardState, { tone: PillTone; en: string; zh: string }> = {
 const RUN_STATES: Record<RunStatus, [string, string]> = {
   queued: ['Waiting', '排隊中'], running: ['Computing', '計算中'], done: ['Done', '完成'], failed: ['Failed', '沒算成'],
 };
+
+interface FormProps {
+  overview: ResearchOverview;
+  lang: Lang;
+  busy: boolean;
+  onStart: (title: string, params: WakeParams | YawParams) => void;
+}
+/** 每張題目卡要填的東西。 */
+const FORMS: Record<string, React.FC<FormProps>> = { wake_layout: WakeForm, yaw_steering: YawForm };
 
 interface Props {
   lang: Lang;
@@ -45,6 +57,7 @@ const ResearchPage: React.FC<Props> = ({ lang, canDelete, scene, openRun }) => {
   const name = (item: Named) => (lang === 'zh' ? item.name_zh : item.name_en);
   const [overview, setOverview] = useState<ResearchOverview | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
+  const [cardId, setCardId] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(openRun ?? null);
   const [run, setRun] = useState<ResearchRun | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +93,11 @@ const ResearchPage: React.FC<Props> = ({ lang, canDelete, scene, openRun }) => {
     let current = true;
     let retry = 0;
     const read = (left: number) => {
-      fetchRun(selected).then(r => { if (current) setRun(r); }).catch(err => {
+      fetchRun(selected).then(r => {
+        if (!current) return;
+        setRun(r);
+        setCardId(c => c ?? r.card); // 從 3D 回來時，上面的題目跟著那一次
+      }).catch(err => {
         if (!current) return;
         if (left > 0) retry = window.setTimeout(() => read(left - 1), POLL_MS); // 剛好斷線：不再試的話會一直停在「計算中」
         else report(err);
@@ -105,7 +122,7 @@ const ResearchPage: React.FC<Props> = ({ lang, canDelete, scene, openRun }) => {
     }
   };
 
-  const card = overview?.cards[0];
+  const card = overview?.cards.find(c => c.id === cardId) ?? overview?.cards[0];
   const missing = overview?.engines.filter(e => e.versions === null) ?? [];
 
   return (
@@ -118,6 +135,11 @@ const ResearchPage: React.FC<Props> = ({ lang, canDelete, scene, openRun }) => {
       {overview && card && (
         <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'minmax(0, 1fr)' }}>
           <Card>
+            <div role="group" aria-label={ui('Question', '題目')} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+              {overview.cards.map(c => (
+                <Btn key={c.id} size="sm" variant={c.id === card.id ? 'primary' : 'ghost'} ariaPressed={c.id === card.id} onClick={() => setCardId(c.id)}>{name(c)}</Btn>
+              ))}
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
               <h2 style={{ margin: 0, fontSize: 17, color: C.text }}>{name(card)}</h2>
               <StatusPill tone={STATES[card.state].tone}>{ui(STATES[card.state].en, STATES[card.state].zh)}</StatusPill>
@@ -131,8 +153,10 @@ const ResearchPage: React.FC<Props> = ({ lang, canDelete, scene, openRun }) => {
                 {missing.map(e => e.error && <div key={e.id}>{e.error}</div>)}
               </div>
             )}
-            <WakeForm overview={overview} lang={lang} busy={busy || missing.length === overview.engines.length}
-              onStart={(title: string, params: WakeParams) => void act(() => startRun(card.id, title, params))} />
+            {React.createElement<FormProps>(FORMS[card.id] ?? WakeForm, {
+              key: card.id, overview, lang, busy: busy || missing.length === overview.engines.length,
+              onStart: (title, params) => void act(() => startRun(card.id, title, params)),
+            })}
             <CheckDetails card={card} lang={lang} disabled={busy} enginesReady={missing.length === 0} onCheck={() => void act(() => requestCheck(card.id))} />
           </Card>
 
@@ -154,7 +178,7 @@ const ResearchPage: React.FC<Props> = ({ lang, canDelete, scene, openRun }) => {
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                   <thead>
                     <tr>
-                      {[ui('No.', '編號'), ui('Name', '名稱'), ui('Layout', '排列'), ui('Turbine', '機型'), ui('Wind', '風'), ui('Wake loss', '尾流損失'), ''].map((h, i) => <th key={i} style={th}>{h}</th>)}
+                      {[ui('No.', '編號'), ui('Name', '名稱'), ui('Layout', '排列'), ui('Turbine', '機型'), ui('Wind', '風'), ui('Result', '結果'), ''].map((h, i) => <th key={i} style={th}>{h}</th>)}
                     </tr>
                   </thead>
                   <tbody>
@@ -166,9 +190,11 @@ const ResearchPage: React.FC<Props> = ({ lang, canDelete, scene, openRun }) => {
                         <td style={wrap}>{name(r.turbine)}</td>
                         <td style={wrap}>{windText(r.wind, lang)}</td>
                         <td style={{ ...wrap, fontVariantNumeric: 'tabular-nums' }}>
-                          {r.losses_pct ? r.losses_pct.map(l => lossText(l, overview.baseline_model)).join(ui(' / ', '／')) : RUN_STATES[r.status][lang === 'zh' ? 1 : 0]}
+                          {r.yaw ? yawSummary(r.yaw, lang)
+                            : r.losses_pct ? ui('Wake loss ', '尾流損失 ') + r.losses_pct.map(l => lossText(l, overview.cards.find(c => c.id === r.card)?.baseline_model)).join(ui(' / ', '／'))
+                              : RUN_STATES[r.status][lang === 'zh' ? 1 : 0]}
                         </td>
-                        <td style={td}><Btn size="sm" ariaLabel={ui(`Open run ${r.id}`, `打開第 ${r.id} 號`)} onClick={() => setSelected(r.id)}>{ui('Open', '打開')}</Btn></td>
+                        <td style={td}><Btn size="sm" ariaLabel={ui(`Open run ${r.id}`, `打開第 ${r.id} 號`)} onClick={() => { setSelected(r.id); setCardId(r.card); }}>{ui('Open', '打開')}</Btn></td>
                       </tr>
                     ))}
                   </tbody>
@@ -183,9 +209,9 @@ const ResearchPage: React.FC<Props> = ({ lang, canDelete, scene, openRun }) => {
 };
 
 /** 清單上的尾流損失：基準模型，括號裡是全部模型的範圍。 */
-function lossText(losses: Record<string, number>, baseline: string): string {
+function lossText(losses: Record<string, number>, baseline: string | null | undefined): string {
   const values = Object.values(losses);
-  return `${(losses[baseline] ?? values[0]).toFixed(1)} %（${Math.min(...values).toFixed(1)}–${Math.max(...values).toFixed(1)}）`;
+  return `${oneDecimal(losses[baseline ?? ''] ?? values[0])} %（${oneDecimal(Math.min(...values))}–${oneDecimal(Math.max(...values))}）`;
 }
 
 interface CheckProps {
@@ -218,13 +244,12 @@ const CheckDetails: React.FC<CheckProps> = ({ card, lang, disabled, enginesReady
       <ul style={{ margin: '4px 0', paddingLeft: 20 }}>
         {rows.map(row => (
           <li key={row.id}>
-            {row.passed ? '✓' : '✗'} {lang === 'zh' ? row.name_zh : row.name_en}：{row.worst_pct < 0.01 ? row.worst_pct.toFixed(4) : row.worst_pct.toFixed(2)} %
+            {row.passed ? '✓' : '✗'} {lang === 'zh' ? row.name_zh : row.name_en}：{Math.abs(row.worst_pct) < 0.01 ? row.worst_pct.toFixed(4) : row.worst_pct.toFixed(2)} %
             （{ui('limit', '上限')} {row.limit_pct} %）
           </li>
         ))}
       </ul>
-      <div>{ui('What this covers: a whole year at the IEA 740-10 plant with the two Jensen models, against the published value and against each other. The two Gaussian models only take the first two checks; they show how far models differ. Other turbine types, a fixed wind, and measurements from a real farm have not been compared.',
-        '檢查的範圍：兩個 Jensen 模型算 IEA 740-10 參考風場的一整年，和公布值比、也互相比。兩個高斯模型只做前兩項，用來看不同模型會差多少。其他機型、固定的風，以及真實風場的量測，都還沒有比對過。')}</div>
+      <div>{ui('What this covers: ', '檢查的範圍：')}{lang === 'zh' ? card.scope_zh : card.scope_en}</div>
       <Btn size="sm" disabled={disabled || !enginesReady || waiting(check?.status)} onClick={onCheck}>{ui('Check again', '重新檢查')}</Btn>
     </details>
   );

@@ -56,7 +56,9 @@ def test_a_student_runs_a_card_and_only_a_supervisor_deletes(
         assert client.request(method, f"/api/research{path}").status_code == 401, path
     student = _bearer("employee")
     overview = client.get("/api/research", headers=student).json()
-    assert overview["cards"][0]["state"] == "unchecked" and overview["baseline_model"] == runner.BASELINE_MODEL
+    assert [(card["state"], card["baseline_model"]) for card in overview["cards"]] == [
+        ("unchecked", runner.BASELINE_MODEL), ("unchecked", None)]
+    assert {farm["id"]: farm["row_direction_deg"] for farm in overview["farms"]}["hornsrev1"] == 270
     assert {"z72_assumed": False, "v80_2mw": True}.items() <= {t["id"]: t["citable"] for t in overview["turbines"]}.items()
 
     started = client.post("/api/research/runs", json=BODY, headers=student)
@@ -76,6 +78,21 @@ def test_a_student_runs_a_card_and_only_a_supervisor_deletes(
     assert client.get(f"/api/research/runs/{run['id']}", headers=student).status_code == 404
 
 
+def test_the_list_tells_what_a_yaw_run_found(client: TestClient) -> None:
+    started = client.post("/api/research/runs", json={"card": "yaw_steering", "params": {
+        "farm_id": "hornsrev1", "wind": {"kind": "steady", "direction_deg": 270, "speed_m_s": 9}}})
+    assert started.status_code == 202, started.text
+    run = _finished(client, started.json()["id"], {})
+    assert run["status"] == "done", run["error"]
+    listed = client.get("/api/research/runs").json()["runs"][0]
+    yaw = run["result"]["yaw"]  # type: ignore[index]
+    at = run["inputs"]["yaw"]["angles_deg"].index(yaw["angle_deg"])  # type: ignore[index]
+    assert listed["yaw"] == {"angle_deg": yaw["angle_deg"], "agreed": yaw["agreed"],
+                             "any_gain": any(max(m["gain_pct"]) > 0.05 for m in yaw["models"]),
+                             "gain_pct": {m["id"]: m["gain_pct"][at] for m in yaw["models"]}}
+    assert "turned_change_pct" not in str(listed)
+
+
 def test_error_codes(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     def post(**changes: object) -> int:
         return client.post("/api/research/runs", json={**BODY, **changes}).status_code
@@ -91,7 +108,7 @@ def test_error_codes(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Non
     assert client.get("/api/research/runs?limit=0").status_code == 422
     assert client.get(f"/api/research/runs/{10 ** 30}").status_code == 422
     assert client.get(f"/api/research/runs?before={10 ** 30}").status_code == 422
-    monkeypatch.setattr(runner, "available_models", lambda: ())
+    monkeypatch.setattr(runner, "available_models", lambda models: ())
     assert post() == 503
 
 

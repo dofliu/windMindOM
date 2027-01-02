@@ -229,6 +229,22 @@ describe('研究台的一次結果', () => {
     expect(page.paints).toEqual({ 1: 0xcce3fd, 2: 0x0e3d7e, 3: null });
   });
 
+  it('機艙照給的方向轉開；沒有給就全部對準風，離開後不再改', async () => {
+    const page = fakePage();
+    const driver = new Farm3DDriver(page.win, PACK);
+    await driver.startResult(wind);
+    const farm = page.farms[0];
+    driver.face([139, 119, 119], 9);
+    expect(farm.LV).toEqual([139, 119, 119].map(head => ({ rpm: 18, pitch: 0, head })));
+    driver.face([139, 119, 119], 20);
+    expect(farm.LV?.[0].rpm).toBe(22);
+    driver.face(null, 9);
+    expect(farm.LV).toBeUndefined();
+    driver.showDevelopment();
+    driver.face([1, 2, 3], 9);
+    expect(farm.LV).toBeUndefined();
+  });
+
   it.each([
     ['運維', (driver: Farm3DDriver) => driver.startLive('風場')],
     ['研究', (driver: Farm3DDriver) => driver.startResearch()],
