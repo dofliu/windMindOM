@@ -3,21 +3,24 @@
  *
  *   - 運維：目前的風場現在的樣子——每台機組自己的轉速、葉片角、機艙方向、狀態，點機組看讀值、事件碼、工單
  *   - 開發：3D 頁自己的建造流程與作業關卡
- *   - 研究：3D 頁自己的尾流研究（用場址資料附的示範風況）
+ *   - 研究：3D 頁自己的尾流研究（用場址資料附的示範風況），或研究台的一次結果（每台依少發多少上色）
  *
  * 3D 頁放在內嵌框裡，由 `Farm3DDriver` 操作。切到別的頁面時這個元件留著（`active` 是 false）、停止繪圖與讀資料，
  * 回來不用重新載入。
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Btn, StatusPill } from '../ui';
 import { useTheme } from '../../theme/ThemeProvider';
 import { PAGE_BASE, fetchSitePack, requestPagePass, type Farm3DStatus } from '../../services/farm3dService';
+import type { SceneResult } from '../../services/researchService';
 import { Farm3DDriver, type PageWindow, type SitePack } from './farm3dDriver';
+import ResultLegend from './ResultLegend';
 import SceneLabels from './SceneLabels';
 import SiteFarmPanel from './SiteFarmPanel';
 import TurbinePanel from './TurbinePanel';
-import { sceneTotals, shortTime, stateColor, stateName, vanTarget, type Lang } from './sceneState';
+import { resultMarks, sceneWind } from './sceneResult';
+import { liveMarks, sceneTotals, shortTime, stateColor, stateName, vanTarget, type Lang } from './sceneState';
 import { useLiveScene } from './useLiveScene';
 
 export type Farm3DMode = 'dev' | 'om' | 'lab';
@@ -42,6 +45,10 @@ interface Props {
   canCreateFarm: boolean;
   /** 從 3D 直接打開的既有頁面（呼叫端已依角色挑過）。 */
   panels: Farm3DPanel[];
+  /** 研究台要畫在風機上的那一次結果（排列已確認是這個場址）；給了就切到研究模式。 */
+  result?: SceneResult | null;
+  /** 換一個模型；`null`＝不看了。 */
+  onResult?: (result: SceneResult | null) => void;
   onOpenTurbine: (turbineId: string) => void;
   onOpenOrders: () => void;
   /** 3D 打不開時改看原本的總覽。 */
@@ -49,6 +56,7 @@ interface Props {
 }
 
 const LOAD_TIMEOUT_MS = 90_000;
+export const BENCH_PANEL = 'research'; // 研究台在 `panels` 裡的 id：從 3D 回到那次結果時打開它
 const PASS_RENEW_MS = 30 * 60_000; // 通行證一小時到期；3D 頁有些檔案用到時才載入
 const MODES: [Farm3DMode, string, string][] = [
   ['dev', 'Development', '開發'],
@@ -67,6 +75,8 @@ const Farm3DView: React.FC<Props> = ({
   initialMode = 'om',
   canCreateFarm,
   panels,
+  result = null,
+  onResult,
   onOpenTurbine,
   onOpenOrders,
   onOpenOverview,
@@ -79,7 +89,9 @@ const Farm3DView: React.FC<Props> = ({
   const [pageUrl, setPageUrl] = useState<string | null>(null);
   const [driver, setDriver] = useState<Farm3DDriver | null>(null);
   const [liveReady, setLiveReady] = useState(false);
+  const [resultReady, setResultReady] = useState(false);
   const [failure, setProblem] = useState<string | null>(null);
+  const modelChanged = useRef(false); // 說明卡換了模型：還是同一次結果，打開的研究台不收
   const [side, setSide] = useState<string | null>(null); // 'turbine'、'log' 或 panels 的 id
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -141,20 +153,37 @@ const Farm3DView: React.FC<Props> = ({
     setProblem(null);
     setDriver(null);
     setLiveReady(false);
+    setResultReady(false);
     setPageUrl(null);
     setAttempt(n => n + 1);
   };
 
   // ── 模式 ──
   useEffect(() => {
+    const sameRun = modelChanged.current;
+    modelChanged.current = false;
+    if (!result || sameRun) return;
+    setMode('lab');
+    setSide(null); // 右邊的研究台會蓋住半座風場
+  }, [result]);
+  const showModel = (model: string) => {
+    if (!result) return;
+    modelChanged.current = true;
+    onResult?.({ ...result, model });
+  };
+  const labRun = mode === 'lab' && result ? `${result.run.id}/${result.farm}` : null; // 只換模型時場景不必重來
+  useEffect(() => {
     if (!driver) return;
     let current = true;
     setLiveReady(false);
+    setResultReady(false);
     const go = async () => {
       if (mode !== 'dev') await renewPass(); // 換模式時 3D 頁才去抓周邊地理
       if (!current) return;
       if (mode === 'dev') driver.showDevelopment();
-      else if (mode === 'lab') await driver.startResearch();
+      else if (mode === 'lab' && result) {
+        if ((await driver.startResult(sceneWind(result))) && current) setResultReady(true);
+      } else if (mode === 'lab') await driver.startResearch();
       else if ((await driver.startLive(farmName)) && current) setLiveReady(true);
     };
     go().catch(err => {
@@ -163,9 +192,15 @@ const Farm3DView: React.FC<Props> = ({
     return () => {
       current = false;
     };
-    // 風場改名不必重來（名稱只用在 3D 頁裡看不到的地方）
+    // 風場改名不必重來（名稱只用在 3D 頁裡看不到的地方）；結果換了哪一次看 labRun
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driver, mode]);
+  }, [driver, mode, labRun]);
+
+  /** 按上面的模式：正在看的結果也收掉（在研究模式再按一次「研究」＝回到 3D 頁自己的尾流研究）。 */
+  const pickMode = (next: Farm3DMode) => {
+    setMode(next);
+    if (result) onResult?.(null);
+  };
 
   useEffect(() => {
     if (!driver || !active) return;
@@ -191,6 +226,13 @@ const Farm3DView: React.FC<Props> = ({
   useEffect(() => {
     if (driver && liveReady) driver.sendVan(van);
   }, [driver, liveReady, van]);
+
+  // ── 研究台的結果 ──
+  const shownResult = resultReady && mode === 'lab' ? result : null;
+  const painted = useMemo(() => (shownResult ? resultMarks(shownResult, lang) : []), [shownResult, lang]);
+  useEffect(() => {
+    if (driver && painted.length > 0) driver.paint(painted.map(mark => mark.color));
+  }, [driver, painted]);
 
   const select = useCallback(
     (turbineId: string) => {
@@ -252,7 +294,7 @@ const Farm3DView: React.FC<Props> = ({
       >
         <div role="group" aria-label={ui('Mode', '模式')} style={{ display: 'flex', gap: 4 }}>
           {MODES.map(([id, en, zh]) => (
-            <Btn key={id} size="sm" variant={mode === id ? 'primary' : 'ghost'} ariaPressed={mode === id} onClick={() => setMode(id)}>
+            <Btn key={id} size="sm" variant={mode === id ? 'primary' : 'ghost'} ariaPressed={mode === id} onClick={() => pickMode(id)}>
               {ui(en, zh)}
             </Btn>
           ))}
@@ -284,8 +326,11 @@ const Farm3DView: React.FC<Props> = ({
         )}
         {mode === 'lab' && (
           <span style={{ fontSize: 13, color: C.sub }}>
-            {ui('Wake study on this site, using the demonstration wind that came with the 3D page — not the live farm.',
-              '這個場址的尾流研究，用的是 3D 頁附的示範風況，不是現在的風場。')}
+            {result
+              ? ui('A result from the research bench, painted on the turbines: the darker, the more energy lost to wakes — not the live farm.',
+                '研究台的計算結果畫在風機上：顏色越深，因為尾流少發越多。不是現在的風場。')
+              : ui('Wake study on this site, using the demonstration wind that came with the 3D page — not the live farm.',
+                '這個場址的尾流研究，用的是 3D 頁附的示範風況，不是現在的風場。')}
           </span>
         )}
         {mode === 'lab' && shownPanels.length > 0 && <><span style={{ flex: 1 }} />{panelButtons}</>}
@@ -303,10 +348,25 @@ const Farm3DView: React.FC<Props> = ({
         )}
 
         {driver && showLive && !problem && (
-          <SceneLabels driver={driver} turbines={turbines} selected={selected} active={active} lang={lang} onSelect={select} />
+          <SceneLabels driver={driver} marks={liveMarks(turbines, lang, C)} selected={selected} active={active} onSelect={select} />
+        )}
+        {driver && shownResult && !problem && (
+          <>
+            <SceneLabels driver={driver} marks={painted} selected={null} active={active} onSelect={id => driver.lookAt(Number(id) - 1)} />
+            <ResultLegend
+              driver={driver}
+              active={active}
+              result={shownResult}
+              lang={lang}
+              onModel={showModel}
+              onBack={() => setSide(BENCH_PANEL)}
+              onOverview={showWholeFarm}
+              onClose={() => onResult?.(null)}
+            />
+          </>
         )}
 
-        {mode === 'om' && driver && !problem && (
+        {(mode === 'om' || shownResult) && driver && !problem && (
           <small style={{ position: 'absolute', left: 8, bottom: 6, padding: '2px 8px', borderRadius: 6, background: C.panel, color: C.sub, fontSize: 11 }}>
             {ui('Surroundings: © OpenStreetMap contributors (ODbL)', '周邊地理：© OpenStreetMap 貢獻者（ODbL）')}
           </small>

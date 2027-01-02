@@ -40,6 +40,7 @@ import WorkflowPage from './components/workflow/WorkflowPage';
 import ReportsPage from './components/reporting/ReportsPage';
 import OperationsPage from './components/operations/OperationsPage';
 import ResearchPage from './components/research/ResearchPage';
+import type { SceneLink } from './components/research/RunView';
 import FieldPage from './components/field/FieldPage';
 import GuidedTourPage from './components/tour/GuidedTourPage';
 import { ThemeProvider, useTheme } from './theme/ThemeProvider';
@@ -54,6 +55,8 @@ import { dataSourceLabel, parseActiveFarm, type ActiveFarmLite } from './utils/f
 import { sourceCardToMode } from './utils/sourceMode';
 import { useSourceGate, type SourceMode, type SelectResult } from './hooks/useSourceGate';
 import { useFarm3DStatus } from './hooks/useFarm3DStatus';
+import { isSiteLayout } from './services/farm3dService';
+import type { SceneResult } from './services/researchService';
 import { authFetch } from './services/authClient';
 import { ScenarioMountProvider, useScenarioMount } from './contexts/ScenarioMountContext';
 import { type ScenarioMountRequest } from './components/ScenarioDetail';
@@ -177,9 +180,13 @@ const AppShell: React.FC = () => {
   const farm3dStatus = useMock ? null : importedPage;
   const [farm3dOpened, setFarm3dOpened] = useState(false);
   const [browsing3d, setBrowsing3d] = useState(false); // 還沒選資料來源就先看 3D（開發 / 研究）
+  const [shown3d, setShown3d] = useState<SceneResult | null>(null); // 研究台的哪一次結果畫在 3D 的風機上
   const firstScreenChosen = useRef(false);
   useEffect(() => {
-    if (view === 'farm3d') setFarm3dOpened(true);
+    if (view === 'farm3d') {
+      setFarm3dOpened(true);
+      document.documentElement.scrollTop = 0; // 從捲到下面的頁面切過來時，3D 會偏一截
+    }
     if (view !== 'overview') firstScreenChosen.current = true;
   }, [view]);
   useEffect(() => {
@@ -283,7 +290,10 @@ const AppShell: React.FC = () => {
     const liveView: ViewId = farm3dStatus && window.innerWidth >= 768 ? 'farm3d' : 'overview';
     const targetView: ViewId = id === 'scenario' || id === 'observe' ? 'scenario' : liveView;
     const result = await selectMode(mode);
-    if (result.ok) setView(targetView);
+    if (result.ok) {
+      setShown3d(null); // 選了資料來源是要看那座風場，不是之前算的結果
+      setView(targetView);
+    }
     return result; // 交回 SourceSelectPage 顯示失敗回饋（如 403）
   };
 
@@ -425,6 +435,19 @@ const AppShell: React.FC = () => {
     if (!viewAllowed) setView('overview');
   }, [viewAllowed]);
 
+  // 研究台 → 3D：兩個地方打開的研究台（左邊的選單、3D 的研究模式）用同一個
+  const sceneLink: SceneLink | undefined = farm3dStatus
+    ? {
+        isSite: positions => isSiteLayout(farm3dStatus, positions),
+        show: result => {
+          setShown3d(result);
+          handleNavSelect('farm3d');
+        },
+        shown: shown3d,
+        deleted: id => setShown3d(now => (now?.run.id === id ? null : now)),
+      }
+    : undefined;
+
   // ── Render content ──
   const renderContent = () => {
     // 看不到的頁面連一次都不掛（掛上就會送它的 API）；上面的 effect 會換回總覽
@@ -499,7 +522,7 @@ const AppShell: React.FC = () => {
       case 'operations':
         return <OperationsPage lang={lang} />;
       case 'research':
-        return <ResearchPage lang={lang} canDelete={canSeeAnswers(role)} />;
+        return <ResearchPage lang={lang} canDelete={canSeeAnswers(role)} scene={sceneLink} />;
       case 'field':
         return <FieldPage lang={lang} />;
       case 'scenario':
@@ -679,8 +702,15 @@ const AppShell: React.FC = () => {
                 ...(canSeeView('operations', role)
                   ? [{ id: 'operations', mode: 'om' as const, label: lang === 'zh' ? '營運' : 'Operations', node: <OperationsPage lang={lang} /> }]
                   : []),
-                { id: 'research', mode: 'lab', label: lang === 'zh' ? '研究台' : 'Research bench', node: <ResearchPage lang={lang} canDelete={canSeeAnswers(role)} /> },
+                {
+                  id: 'research',
+                  mode: 'lab',
+                  label: lang === 'zh' ? '研究台' : 'Research bench',
+                  node: <ResearchPage lang={lang} canDelete={canSeeAnswers(role)} scene={sceneLink} openRun={shown3d?.run.id} />,
+                },
               ]}
+              result={shown3d}
+              onResult={setShown3d}
               onOpenTurbine={handleOpenTurbineById}
               onOpenOrders={() => handleNavSelect('workflow')}
               onOpenOverview={() => handleNavSelect('overview')}

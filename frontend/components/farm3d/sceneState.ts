@@ -7,6 +7,7 @@
 import type { SceneSnapshot, SceneState, SceneTurbine } from '../../services/farm3dService';
 import type { WorkOrderResponse } from '../../services/workOrderService';
 import type { Palette } from '../../theme/themes';
+import type { SceneMark } from './SceneLabels';
 
 export type Lang = 'en' | 'zh';
 
@@ -41,6 +42,15 @@ export function stateColor(state: SceneState, C: Palette): string {
     default:
       return C.sub;
   }
+}
+
+/** 即時風場每台機組的標籤；停著的都寫出原因：電網、強風、操作員不是機組的問題。 */
+export function liveMarks(turbines: SceneTurbine[], lang: Lang, C: Palette): SceneMark[] {
+  return turbines.map(t => {
+    const loud = t.state !== 'run' && t.state !== 'wait';
+    const title = stateName(t.state, lang);
+    return { id: t.turbine_id, color: stateColor(t.state, C), title, loud, note: loud ? title : undefined };
+  });
 }
 
 /** 一筆畫面上的紀錄。 */

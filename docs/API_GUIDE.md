@@ -562,7 +562,8 @@ requests.post(f"{base}/api/farms/demo-row/activate", headers=headers, json={"bac
 For the 3D view of the web app; every logged-in user may read them. External systems use `/api/ext/v1`.
 
 - `status`: whether a 3D page has been imported on this server (`tools/import_farm3d_page.py`), its turbine
-  coordinates, and whether the active farm is at the same place (`farm_matches`).
+  coordinates (`positions`; `positions_m` is the same in metres, `[east, north]` from the centre), and whether the
+  active farm is at the same place (`farm_matches`; each turbine within `same_place_m` metres, same order).
 - `live`: `farm_matches` as above, and one entry per turbine, in the order of the farm: wind speed and direction, power, rotor speed, pitch,
   nacelle heading, the active PLC codes, and `state` (`run`, `alarm`, `service`, `trip`, `grid`, `storm`, `operator`,
   `wait`). `state` comes only from what the PLC shows, never from the simulator's faults. `live: false` when no farm

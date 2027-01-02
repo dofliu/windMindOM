@@ -5,13 +5,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../../../theme/ThemeProvider';
 import * as service from '../../../services/farm3dService';
+import type { SceneResult } from '../../../services/researchService';
 import { workOrderApi } from '../../../services/workOrderService';
-import Farm3DView from '../Farm3DView';
+import Farm3DView, { BENCH_PANEL } from '../Farm3DView';
 import { PACK, fakePage, type FakePage } from './fakePage';
 
 const status = (more: Partial<service.Farm3DStatus> = {}): service.Farm3DStatus => ({
   imported: true, outdated: false, imported_at: null, site_pack: 'site.txt', turbine_count: 3,
-  positions: [{ lat: 20, lon: 125 }], farm_matches: true, ...more,
+  positions: [{ lat: 20, lon: 125 }], positions_m: [[0, 0], [300, 0], [600, 0]], same_place_m: 50, farm_matches: true, ...more,
 });
 const turbine = (id: string, state: service.SceneState, codes: service.SceneCode[] = []): service.SceneTurbine => ({
   turbine_id: id, state, wind_m_s: 9, wind_from_deg: 30, power_mw: 1.2, rotor_rpm: 17, pitch_deg: 1, heading_deg: 31, codes,
@@ -33,6 +34,22 @@ type Props = React.ComponentProps<typeof Farm3DView>;
 const props = (more: Partial<Props> = {}): Props => ({
   lang: 'zh', active: true, status: status(), farmName: '示範風場', canCreateFarm: true, panels: [],
   onOpenTurbine: vi.fn(), onOpenOrders: vi.fn(), onOpenOverview: vi.fn(), ...more,
+});
+const named = (zh: string) => ({ name_zh: zh, name_en: `${zh} en` });
+const source = { text: '', url: null, license: null };
+const lossOf = (id: string, losses: number[]) => ({ id, mean_mw: 1, loss_pct: 8, turbine_loss_pct: losses });
+const result = (more: Partial<SceneResult> = {}): SceneResult => ({
+  farm: 0, model: 'a', models: [{ id: 'a', ...named('模型甲') }, { id: 'b', ...named('模型乙') }],
+  run: {
+    id: 7, card: 'wake_layout', title: '西風', status: 'done', created_at: '', created_by: null, rerun_of: null, seconds: 1, error: null, versions: null,
+    inputs: {
+      farms: [{ id: 'f', ...named('場址'), positions_m: [[0, 0], [300, 0], [600, 0]], source }],
+      turbine: { id: 't', ...named('假設機型'), rotor_diameter_m: 71, rated_kw: 2000, citable: false, source },
+      wind: { kind: 'steady', direction_deg: 270, speed_m_s: 9, ti: 0.1, wobble_deg: 3 }, models: ['a', 'b'], notes: [],
+    },
+    result: { yearly: false, directions_deg: null, comparison: null, farms: [{ id: 'f', turbines: 3, free_mw: 3, models: [lossOf('a', [0, 20, 40]), lossOf('b', [0, 10, 20])] }] },
+  },
+  ...more,
 });
 const view = (p: Props) => <ThemeProvider><Farm3DView {...p} /></ThemeProvider>;
 
@@ -211,6 +228,92 @@ describe('開發與研究', () => {
     render(view(props({ initialMode: 'dev' })));
     await waitFor(() => expect(page.calls).toContain('menu'));
     expect(scene).not.toHaveBeenCalled();
+  });
+});
+
+describe('研究台的結果畫在風機上', () => {
+  const bench = { id: BENCH_PANEL, mode: 'lab' as const, label: '研究台', node: <p>題目卡</p> };
+  const legend = () => screen.findByRole('region', { name: '畫在上面的結果' });
+  const starts = () => page.calls.filter(call => call === 'start').length;
+
+  it('從運維切到研究、停掉即時資料，每台依少發多少上色並寫出數字', async () => {
+    const p = props();
+    const { rerender } = render(view(p));
+    await screen.findByText('模擬風場');
+    rerender(view({ ...p, result: result() }));
+    const card = await legend();
+    expect(card).toHaveTextContent('第 7 號：西風');
+    expect(card).toHaveTextContent('示範'); // 沒有出處的機型
+    expect(card).toHaveTextContent('整座風場少發 8.0 %；最多的是第 3 台，40.0 %');
+    expect(card).toHaveTextContent('風往這個方向吹');
+    await waitFor(() => expect(page.paints).toEqual({ 1: 0xcce3fd, 2: 0x338ced, 3: 0x0e3d7e }));
+    expect(screen.queryByText('模擬風場')).not.toBeInTheDocument();
+    expect(screen.getByText(/不是現在的風場/)).toBeInTheDocument();
+    expect(page.calls).not.toContain('wake');
+    page.views.length = 0;
+    fireEvent.click(screen.getByRole('button', { name: '3 因為尾流少發 40.0 %', hidden: true }));
+    expect(page.views.at(-1)?.[0]).toBe(600);
+  });
+
+  it('換模型只換顏色，場景不重來；色階不變，兩個模型才能比', async () => {
+    const onResult = vi.fn();
+    const p = props({ initialMode: 'lab', result: result(), onResult });
+    const { rerender } = render(view(p));
+    fireEvent.change(within(await legend()).getByRole('combobox'), { target: { value: 'b' } });
+    const next = onResult.mock.lastCall?.[0] as SceneResult;
+    expect(next).toMatchObject({ model: 'b', farm: 0 });
+    const before = starts();
+    rerender(view({ ...p, result: next }));
+    await waitFor(() => expect(page.paints[3]).toBe(0x338ced));
+    expect(starts()).toBe(before);
+  });
+
+  it('右邊開著研究台時在說明卡換模型，研究台留著；再送一次結果才收起來', async () => {
+    const onResult = vi.fn();
+    const p = props({ initialMode: 'lab', panels: [bench], result: result(), onResult });
+    const { rerender } = render(view(p));
+    const card = await legend();
+    fireEvent.click(within(card).getByRole('button', { name: '回到結果' }));
+    fireEvent.change(within(card).getByRole('combobox'), { target: { value: 'b' } });
+    rerender(view({ ...p, result: onResult.mock.lastCall?.[0] as SceneResult }));
+    expect(screen.getByText('題目卡')).toBeInTheDocument();
+    rerender(view({ ...p, result: result() }));
+    expect(screen.queryByText('題目卡')).not.toBeInTheDocument();
+  });
+
+  it('沒有一台被尾流影響時不寫「最多的是」，也不會出現 -0.0', async () => {
+    const calm = result();
+    calm.run.result = { yearly: false, directions_deg: null, comparison: null, farms: [{ id: 'f', turbines: 3, free_mw: 3, models: [{ ...lossOf('a', [-0.0001, 0, 0]), loss_pct: -0.0001 }] }] };
+    render(view(props({ result: calm })));
+    const card = await legend();
+    expect(card).toHaveTextContent('整座風場少發 0.0 %；沒有一台被尾流影響');
+    expect(screen.getByRole('button', { name: '1 因為尾流少發 0.0 %', hidden: true })).toBeInTheDocument();
+  });
+
+  it('回到結果打開研究台；不看了、換模式都把結果收掉', async () => {
+    const onResult = vi.fn();
+    const p = props({ initialMode: 'lab', panels: [bench], result: result(), onResult });
+    const { rerender } = render(view(p));
+    const card = await legend();
+    expect(screen.queryByText('題目卡')).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: '回到結果' }));
+    expect(screen.getByText('題目卡')).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: '不看了' }));
+    fireEvent.click(screen.getByRole('button', { name: '研究' }));
+    expect(onResult.mock.calls).toEqual([[null], [null]]);
+    rerender(view({ ...p, result: null }));
+    await waitFor(() => expect(page.calls).toContain('wake')); // 回到 3D 頁自己的尾流研究
+    expect(page.paints).toEqual({ 1: null, 2: null, 3: null });
+    expect(screen.queryByRole('region', { name: '畫在上面的結果' })).not.toBeInTheDocument();
+  });
+
+  it('一整年的結果：沒有風的箭頭，風機面向最常見的風向', async () => {
+    const yearly = result();
+    yearly.run.inputs.wind = { kind: 'year', wind_id: 'sea', step_deg: 5, ...named('北海'), sector_probability: [0.1, 0.2, 0.5, 0.2] };
+    render(view(props({ result: yearly })));
+    expect(await legend()).toHaveTextContent('風機面向最常見的風向 180°');
+    expect(screen.queryByText('風往這個方向吹')).not.toBeInTheDocument();
+    expect(page.farms.at(-1)?.FWD[36]).toBe(90);
   });
 });
 

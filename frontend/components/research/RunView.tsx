@@ -5,10 +5,10 @@
 import React, { useState } from 'react';
 import { Btn, Card, Select, StatusPill } from '../ui';
 import { useTheme } from '../../theme/ThemeProvider';
-import type { Named, ResearchOverview, ResearchRun, RunWind, Source, WakeResult } from '../../services/researchService';
+import type { Named, ResearchOverview, ResearchRun, RunWind, SceneResult, Source, WakeResult } from '../../services/researchService';
 import { downloadBlob } from '../../services/reportingService';
 import { pick, useTableStyles, type Lang } from '../operations/shared';
-import { DirectionChart, FarmMap, LossScale, layoutColor, niceMax } from './charts';
+import { DirectionChart, FarmMap, LossScale, layoutColor, lossMax } from './charts';
 
 const range = (values: number[], digits = 1): string => {
   const low = Math.min(...values).toFixed(digits);
@@ -65,16 +65,28 @@ const SourceText: React.FC<{ source: Source }> = ({ source }) => {
   return source.url ? <a href={source.url} target="_blank" rel="noreferrer" style={{ color: C.accent }}>{source.text}</a> : <>{source.text}</>;
 };
 
+/** 把結果畫到 3D 的風機上；沒有匯入 3D 頁時沒有。 */
+export interface SceneLink {
+  /** 這個排列就是 3D 的那個場址。 */
+  isSite: (positions: [number, number][]) => boolean;
+  show: (result: SceneResult) => void;
+  /** 現在畫在 3D 上的；回來看的時候接著用同一個模型。 */
+  shown: SceneResult | null;
+  /** 這一次刪掉了。 */
+  deleted: (id: number) => void;
+}
+
 interface Props {
   run: ResearchRun;
   overview: ResearchOverview;
   lang: Lang;
   canDelete: boolean;
+  scene?: SceneLink;
   onRerun: () => void;
   onDelete: () => void;
 }
 
-const RunView: React.FC<Props> = ({ run, overview, lang, canDelete, onRerun, onDelete }) => {
+const RunView: React.FC<Props> = ({ run, overview, lang, canDelete, scene, onRerun, onDelete }) => {
   const { C } = useTheme();
   const ui = pick(lang);
   const { th, td, num, thNum } = useTableStyles();
@@ -84,7 +96,7 @@ const RunView: React.FC<Props> = ({ run, overview, lang, canDelete, onRerun, onD
     return model ? name(model) : id;
   };
   const { inputs, result } = run;
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(scene?.shown?.run.id === run.id ? scene.shown.model : null);
   const baseline = inputs.models.includes(overview.baseline_model) ? overview.baseline_model : inputs.models[0];
   const model = chosen ?? baseline;
   const compared = inputs.farms.length > 1;
@@ -94,7 +106,8 @@ const RunView: React.FC<Props> = ({ run, overview, lang, canDelete, onRerun, onD
     downloadBlob(new Blob([JSON.stringify(run, null, 1)], { type: 'application/json' }), `research-${run.id}.json`);
 
   const of = (farm: WakeResult['farms'][number]) => farm.models.find(m => m.id === model) ?? farm.models[0];
-  const mapMax = result ? niceMax(Math.max(...result.farms.flatMap(f => f.models.flatMap(m => m.turbine_loss_pct)))) : 1;
+  const mapMax = result ? lossMax(result) : 1;
+  const onSite = inputs.farms.map(f => scene?.isSite(f.positions_m) ?? false);
   const same = result?.same_as;
 
   return (
@@ -183,9 +196,21 @@ const RunView: React.FC<Props> = ({ run, overview, lang, canDelete, onRerun, onD
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(260px, ${compared ? '1fr' : '460px'}))`, gap: 16 }}>
               {result.farms.map((farm, i) => (
-                <FarmMap key={i} title={farmTitle(i)} positions={inputs.farms[i].positions_m} losses={of(farm).turbine_loss_pct} max={mapMax} lang={lang} />
+                <div key={i}>
+                  <FarmMap title={farmTitle(i)} positions={inputs.farms[i].positions_m} losses={of(farm).turbine_loss_pct} max={mapMax} lang={lang} />
+                  {scene && onSite[i] && (
+                    <Btn size="sm" onClick={() => scene.show({ run, farm: i, model, models: overview.models })}>
+                      {compared ? ui(`Show layout ${layoutLetter(i)} in 3D`, `排列 ${layoutLetter(i)} 在 3D 上看`) : ui('Show in 3D', '在 3D 上看')}
+                    </Btn>
+                  )}
+                </div>
               ))}
             </div>
+            {scene && !onSite.includes(true) && (
+              <div style={{ marginTop: 6, fontSize: 12, color: C.sub }}>
+                {ui('Only a layout of the 3D site can be shown on the 3D turbines.', '排列是 3D 的那個場址時，才能畫在 3D 的風機上。')}
+              </div>
+            )}
           </div>
 
           {result.directions_deg && (

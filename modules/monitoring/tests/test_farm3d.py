@@ -33,7 +33,7 @@ from modules.auth.accounts import AccountError, AccountUnavailable  # noqa: E402
 from modules.auth.tokens import create_access_token  # noqa: E402
 from server.data_broker import DataBroker  # noqa: E402
 from server.farm3d_page import MANIFEST_NAME, PAGE_FORMAT, manifest  # noqa: E402
-from server.farm_layout import parse_layout, same_layout  # noqa: E402
+from server.farm_layout import SAME_PLACE_M, parse_layout, same_layout  # noqa: E402
 from server.farm_registry import FarmRegistry  # noqa: E402
 from server.routers import farm3d as ep  # noqa: E402
 from simulator.engine import WindFarmSimulator  # noqa: E402
@@ -274,7 +274,7 @@ def test_nothing_is_shown_when_there_is_no_live_farm(client: TestClient, broker:
 def test_no_page_yet(client: TestClient) -> None:
     assert client.get("/api/farm3d/status").json() == {
         "imported": False, "outdated": False, "imported_at": None, "site_pack": None, "turbine_count": 0,
-        "positions": [], "farm_matches": False}
+        "positions": [], "positions_m": [], "same_place_m": SAME_PLACE_M, "farm_matches": False}
     assert client.get("/farm3d/index.html").status_code == 404
 
 
@@ -396,6 +396,8 @@ def test_status_compares_the_site_with_the_farm(client: TestClient, broker: Data
     assert body["farm_matches"] is False, "預設風場沒有座標"
     layout = parse_layout({"positions": SITE})
     assert layout is not None
+    assert body["positions_m"] == [[round(p.x, 1), round(p.y, 1)] for p in layout.positions], "研究台用公尺座標比對"
+    assert body["same_place_m"] == SAME_PLACE_M
     broker.farm_registry.create_farm(farm_id="site", name="site", turbine_count=2, layout=layout.stored)
     broker.farm_registry.set_active_farm("site")
     broker._active_farm_id = "site"

@@ -21,8 +21,24 @@ export interface Farm3DStatus {
   site_pack: string | null;
   turbine_count: number;
   positions: { lat: number; lon: number }[];
+  /** 同一批座標換成公尺（東、北），原點在風場中心。 */
+  positions_m: [number, number][];
+  /** 兩座風場的每一台都差這麼多以內（公尺），就是同一個排列。 */
+  same_place_m: number;
   /** 目前的風場就是 3D 頁的那個場址（座標相同）。 */
   farm_matches: boolean;
+}
+
+/** 這個排列（公尺，原點任意）就是 3D 頁的那個場址；和後端的 `same_layout` 同一個規則。 */
+export function isSiteLayout(status: Farm3DStatus, positions: [number, number][]): boolean {
+  const site = status.positions_m;
+  if (site.length === 0 || site.length !== positions.length) return false;
+  const centred = (points: [number, number][]) => {
+    const [x, y] = [0, 1].map(i => points.reduce((sum, p) => sum + p[i], 0) / points.length);
+    return points.map(p => [p[0] - x, p[1] - y]);
+  };
+  const [a, b] = [centred(site), centred(positions)];
+  return a.every((p, i) => Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) <= status.same_place_m);
 }
 
 /** 一台機組在 3D 畫面上的狀態；只由 PLC 看得到的東西決定（後端 `scene_state`）。 */

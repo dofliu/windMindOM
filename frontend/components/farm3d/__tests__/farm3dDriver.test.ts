@@ -56,6 +56,13 @@ describe('Farm3DDriver.missingNames', () => {
     expect(Farm3DDriver.missingNames(win)).toEqual(['__rp.LAND.van', '#rpMapSkip']);
   });
 
+  it('上色的函式與風向的換算也檢查（舊版匯入工具整理的沒有）', () => {
+    const { win } = fakePage();
+    delete (win.__rp?.LAND as unknown as Record<string, unknown>).paint;
+    delete (win.__rp?.WAKE as unknown as Record<string, unknown>).sdir;
+    expect(Farm3DDriver.missingNames(win)).toEqual(['__rp.WAKE.sdir', '__rp.LAND.paint']);
+  });
+
   it('整個物件都沒有時不會出錯', () => {
     const { win } = fakePage();
     delete win.__rp;
@@ -192,6 +199,74 @@ describe('換模式', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('研究台的一次結果', () => {
+  const wind = { from: 119, speed: 9 };
+
+  it('每台都在轉、吹這次的風、停在中午；3D 頁自己的尾流研究不開', async () => {
+    const page = fakePage();
+    const driver = new Farm3DDriver(page.win, PACK);
+    expect(await driver.startResult(wind)).toBe(true);
+    const farm = page.farms[0];
+    expect([...new Set(farm.WS)]).toEqual([45]);
+    expect([...new Set(farm.FWS)]).toEqual([45]);
+    expect([...new Set(farm.FWD)]).toEqual([60]); // 每 2 度一格
+    expect([...new Set(farm.ST)]).toEqual([0]);
+    expect(farm.LV).toBeUndefined();
+    expect(page.S).toMatchObject({ h: 36, hold: 1 });
+    expect(page.calls).not.toContain('wake');
+    expect(page.app.classList.contains('wmom-live')).toBe(true);
+    expect(page.views).toHaveLength(1);
+  });
+
+  it('依場址的順序上色；沒有顏色的恢復原狀', async () => {
+    const page = fakePage();
+    const driver = new Farm3DDriver(page.win, PACK);
+    await driver.startResult(wind);
+    driver.paint(['#cce3fd', '#0e3d7e']);
+    expect(page.paints).toEqual({ 1: 0xcce3fd, 2: 0x0e3d7e, 3: null });
+  });
+
+  it.each([
+    ['運維', (driver: Farm3DDriver) => driver.startLive('風場')],
+    ['研究', (driver: Farm3DDriver) => driver.startResearch()],
+    ['開發', (driver: Farm3DDriver) => driver.showDevelopment()],
+  ])('換到%s時顏色拿掉', async (_, leave) => {
+    const page = fakePage();
+    const driver = new Farm3DDriver(page.win, PACK);
+    await driver.startResult(wind);
+    driver.paint(['#cce3fd', '#0e3d7e', '#0e3d7e']);
+    await leave(driver);
+    expect(page.paints).toEqual({ 1: null, 2: null, 3: null });
+  });
+
+  it('即時資料不會寫進結果的畫面', async () => {
+    const page = fakePage();
+    const driver = new Farm3DDriver(page.win, PACK);
+    await driver.startResult(wind);
+    driver.feed(snapshot('2026-01-05T08:30:00', [turbine('WT001', 'trip'), turbine('WT002'), turbine('WT003')]));
+    expect(page.rings).toEqual({});
+    expect(page.S.h).toBe(36);
+  });
+
+  it('風的箭頭跟著鏡頭轉，和鏡頭在哪裡無關', () => {
+    const page = fakePage();
+    const driver = new Farm3DDriver(page.win, PACK);
+    const camera = page.win.__owf?.camera as unknown as { matrixWorldInverse: { elements: number[] } };
+    // 從正上方往下看、北在上：西風往右、北風往下
+    camera.matrixWorldInverse.elements = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, -500, 1];
+    expect(driver.windAngle(270)).toBeCloseTo(0);
+    expect(driver.windAngle(0)).toBeCloseTo(90);
+    camera.matrixWorldInverse.elements[12] = 9000; // 移開，方向不變
+    camera.matrixWorldInverse.elements[14] = 500;
+    expect(driver.windAngle(0)).toBeCloseTo(90);
+    // 鏡頭轉 90 度（東在上）：西風往上
+    camera.matrixWorldInverse.elements = [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, -500, 1];
+    expect(driver.windAngle(270)).toBeCloseTo(-90);
+    (page.win.__rp as unknown as { WAKE: { Q: unknown } }).WAKE.Q = null;
+    expect(driver.windAngle(270)).toBeNull();
   });
 });
 

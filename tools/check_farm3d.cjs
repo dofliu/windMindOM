@@ -5,7 +5,8 @@
  * 只看不改：不注入故障、不動工單、不改設定。外網全部擋掉，等於拔掉網路線。
  *
  * 檢查：打得開、沒有程式錯誤；每台機組的轉速、葉片角、機艙方向、狀態和後端給的一樣；三種模式切過去再切回來；
- * 3D 頁少了連接程式要用的名字時畫面會說明。
+ * 研究台的結果畫在對的風機上（用編的一次結果，在瀏覽器裡換掉研究台的回應，伺服器不會多出實驗）；3D 頁少了連接
+ * 程式要用的名字時畫面會說明。
  *
  * 需要 Playwright 與它的 Chromium（`npm i -D playwright && npx playwright install chromium`，裝在別的資料夾也可以，
  * 用 NODE_PATH 指過去）。有強制登入時用環境變數給帳號，不要寫在命令列：
@@ -56,12 +57,79 @@ function differences(shown, scene) {
   return out;
 }
 
+/** 編的一次結果：排列就是 3D 的場址，第 1 台少發 0 %、之後每台多 5 %。 */
+function madeUpRun(positions) {
+  const named = name => ({ name_zh: name, name_en: name });
+  const source = { text: '', url: null, license: null };
+  const losses = positions.map((_, i) => i * 5);
+  const model = { id: 'pywake_jensen', mean_mw: 1, loss_pct: 30, turbine_loss_pct: losses };
+  const head = { id: 1, card: 'wake_layout', title: 'check', status: 'done', created_at: '2027-01-01T00:00:00+00:00', created_by: null, rerun_of: null, seconds: 1, error: null };
+  const turbine = { id: 't', ...named('turbine'), rotor_diameter_m: 71, rated_kw: 2000, citable: false, source };
+  const wind = { kind: 'steady', direction_deg: 270, speed_m_s: 9, ti: 0.1, wobble_deg: 3 };
+  const farm = { id: 'site', ...named('site') };
+  return {
+    losses,
+    summary: { ...head, farms: [farm], turbine, wind, losses_pct: [{ [model.id]: 30 }] },
+    run: {
+      ...head,
+      versions: null,
+      inputs: { farms: [{ ...farm, positions_m: positions, source }], turbine, wind, models: [model.id], notes: [] },
+      result: { yearly: false, directions_deg: null, comparison: null, farms: [{ id: 'site', turbines: positions.length, free_mw: 1, models: [model] }] },
+    },
+  };
+}
+
+/** 按第一個按鈕，開場地圖一出來就按第二個：3D 頁要能中途放棄。 */
+const switchDuringMap = ([first, second]) => new Promise(resolve => {
+  const press = names => [...document.querySelectorAll('button')].find(b => names.includes(b.textContent)).click();
+  const app = document.querySelector('iframe').contentWindow.document.getElementById('app');
+  press(first);
+  const watch = () => {
+    if (!app.classList.contains('rp-map')) return window.setTimeout(watch, 5);
+    press(second);
+    return resolve();
+  };
+  watch();
+});
+
+/** 3D 頁現在畫的是不是風場（不是開場的地圖）。 */
+const drawsFarm = () => new Promise(resolve => {
+  const { renderer, scene } = document.querySelector('iframe').contentWindow.__owf;
+  const draw = renderer.render;
+  const seen = new Set();
+  renderer.render = (...args) => { seen.add(args[0]); return draw.apply(renderer, args); };
+  window.setTimeout(() => { renderer.render = draw; resolve(seen.has(scene)); }, 1500);
+});
+
+/** 3D 場景裡，每台機組的機身（幾塊）與地面的光圈是不是標籤那個顏色；標籤依場址的順序。 */
+const readPaint = () => {
+  const win = document.querySelector('iframe').contentWindow;
+  const labels = [...document.querySelectorAll('button[aria-pressed]')].filter(b => b.textContent.includes('%'));
+  return win.__rp.D.wt.map(({ x, z }, i) => {
+    const swatch = labels[i].querySelector('span');
+    const color = window.getComputedStyle(swatch).backgroundColor.match(/\d+/g).reduce((sum, part) => sum * 256 + Number(part), 0);
+    let body = 0;
+    let ring = false;
+    win.__owf.scene.traverse(o => {
+      const at = o.matrixWorld.elements;
+      if (!o.isMesh || o.material.color?.getHex() !== color || Math.hypot(at[12] - x, at[14] - z) >= 60) return;
+      if (o.geometry.type === 'RingGeometry') ring = ring || o.visible;
+      else body += 1;
+    });
+    return { text: labels[i].textContent, color, body, ring };
+  });
+};
+
 async function openApp(context) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
   const scenes = [];
+  const site = { positions: [] }; // 3D 場址每台機組的位置（m）
   page.on('response', async response => {
+    if (response.url().endsWith('/api/farm3d/status') && response.ok()) {
+      site.positions = (await response.json().catch(() => null))?.positions_m ?? [];
+    }
     if (!response.url().includes('/api/farm3d/live') || !response.ok()) return;
     scenes.push(await response.json().catch(() => null));
   });
@@ -73,7 +141,7 @@ async function openApp(context) {
     await password.fill(PASSWORD);
     await password.press('Enter');
   }
-  return { page, errors, scenes };
+  return { page, errors, scenes, site };
 }
 
 const mode = (page, zh, en) => page.getByRole('button', { name: new RegExp(`^(${zh}|${en})$`) }).first();
@@ -101,7 +169,7 @@ async function main() {
   };
 
   try {
-    const { page, errors, scenes } = await openApp(await newContext());
+    const { page, errors, scenes, site } = await openApp(await newContext());
     await frameReady(page, isLive);
     check(true, '外網擋掉時打得開，而且接上即時的風場');
 
@@ -125,6 +193,25 @@ async function main() {
     await sleep(1500);
     await shot(page, '2_research');
 
+    // 研究台的結果：每台的標籤是自己的數字，那台的機身與光圈是標籤的顏色
+    const made = madeUpRun(site.positions);
+    for (const [url, json] of [[/\/api\/research\/runs$/, { runs: [made.summary] }], [/\/api\/research\/runs\/1$/, made.run]]) {
+      await page.route(url, route => route.fulfill({ json }));
+    }
+    await page.getByRole('button', { name: /^(研究台|Research bench)$/ }).last().click();
+    await page.getByRole('button', { name: /^(打開第 1 號|Open run 1)$/ }).click();
+    await page.getByRole('button', { name: /^(在 3D 上看|Show in 3D)$/ }).click();
+    await frameReady(page, () => {
+      const rp = document.querySelector('iframe').contentWindow.__rp;
+      return rp.on && !rp.WK.on && rp.S.h === 36;
+    });
+    await sleep(2500);
+    const painted = await page.evaluate(readPaint);
+    const wrong = painted.flatMap((t, i) => (t.text === `${i + 1}${made.losses[i].toFixed(1)} %` && t.body >= 2 && t.ring ? [] : [`第 ${i + 1} 台 ${JSON.stringify(t)}`]));
+    check(painted.length === made.losses.length && wrong.length === 0, '研究台的結果畫在對的風機上', wrong.slice(0, 3).join('；'));
+    check(new Set(painted.map(t => t.color)).size === painted.length, '少發的不一樣，顏色就不一樣');
+    await shot(page, '2b_result');
+
     await mode(page, '開發', 'Development').click();
     await frameReady(page, () => {
       const win = document.querySelector('iframe').contentWindow;
@@ -136,6 +223,10 @@ async function main() {
     await mode(page, '運維', 'Operations').click();
     await frameReady(page, isLive);
     check(true, '切回運維又接上即時的風場');
+
+    await page.evaluate(switchDuringMap, [['研究', 'Research'], ['運維', 'Operations']]);
+    await frameReady(page, isLive);
+    check(await page.evaluate(drawsFarm), '開場地圖還在時就換模式，之後畫的是風場');
     check(errors.length === 0, '沒有程式錯誤', errors.slice(0, 3).join('；'));
     await page.close();
 

@@ -25,7 +25,7 @@ from modules.auth.accounts import AccountError, AccountUnavailable, check_token_
 from modules.auth.dependencies import is_auth_enforced, require_authenticated
 from modules.auth.tokens import TokenError, decode_access_token
 from server.farm3d_page import PAGE_NAME, Farm3DPage, load_page
-from server.farm_layout import parse_layout, same_layout
+from server.farm_layout import SAME_PLACE_M, FarmLayout, parse_layout, positions_record, same_layout
 from server.input_checks import InputError
 from server.scenario_pack import JsonValue, stop_reason
 from shared.alarm_codes import find_alarm
@@ -150,15 +150,19 @@ def farm3d_file(name: str, request: Request) -> Response:
 # ── 狀態 ──────────────────────────────────────────────────────────────────────
 
 
+def _site_layout(page: Optional[Farm3DPage]) -> Optional[FarmLayout]:
+    """3D 頁場址的排列；沒有匯入、或座標不能用時是 None。"""
+    if page is None:
+        return None
+    try:
+        return parse_layout({"positions": [{"lat": lat, "lon": lon} for lat, lon in page.positions]})
+    except InputError:
+        return None
+
+
 def _farm_is_the_site(broker: "DataBroker", page: Optional[Farm3DPage]) -> bool:
     """目前風場的座標是不是 3D 頁的那個場址（沒有匯入 3D 頁時不是）。"""
-    if page is None:
-        return False
-    try:
-        site = parse_layout({"positions": [{"lat": lat, "lon": lon} for lat, lon in page.positions]})
-    except InputError:
-        return False
-    return same_layout(site, broker.active_farm_layout())
+    return same_layout(_site_layout(page), broker.active_farm_layout())
 
 
 @router.get("/api/farm3d/status", dependencies=[Depends(require_authenticated())])
@@ -167,15 +171,20 @@ def farm3d_status() -> Dict[str, JsonValue]:
 
     Returns:
         ``imported``（有匯入）、``outdated``（要用新版的匯入工具再匯入一次）、``imported_at``、``site_pack``（場址資料的
-        檔名）、``turbine_count``、``positions``（場址座標，建立風場用）、``farm_matches``。
+        檔名）、``turbine_count``、``positions``（場址座標，建立風場用）、``positions_m``（同一批座標換成公尺）與
+        ``same_place_m``（差多少以內算同一個位置）——前端用來判斷研究台的一次計算是不是這個場址，和
+        ``same_layout`` 同一個規則、``farm_matches``。
     """
     page = load_page()
     if page is None:
         return {"imported": False, "outdated": False, "imported_at": None, "site_pack": None, "turbine_count": 0,
-                "positions": [], "farm_matches": False}
+                "positions": [], "positions_m": [], "same_place_m": SAME_PLACE_M, "farm_matches": False}
+    site = _site_layout(page)
     return {"imported": True, "outdated": page.outdated, "imported_at": page.imported_at,
             "site_pack": page.site_pack, "turbine_count": len(page.positions),
             "positions": [{"lat": lat, "lon": lon} for lat, lon in page.positions],
+            "positions_m": (positions_record(site.positions) or []) if site is not None else [],
+            "same_place_m": SAME_PLACE_M,
             "farm_matches": _farm_is_the_site(get_broker(), page)}
 
 

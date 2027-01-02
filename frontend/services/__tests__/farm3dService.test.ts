@@ -2,7 +2,7 @@
 
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { activateFarm, createSiteFarm, decodePack, fetchSitePack, requestPagePass } from '../farm3dService';
+import { activateFarm, createSiteFarm, decodePack, fetchSitePack, isSiteLayout, requestPagePass, type Farm3DStatus } from '../farm3dService';
 
 const reply = (status: number, body: unknown = null) =>
   new Response(status === 204 ? null : typeof body === 'string' ? body : JSON.stringify(body), { status });
@@ -56,5 +56,23 @@ describe('建立場址的風場', () => {
     vi.stubGlobal('fetch', vi.fn(async () => reply(409, { detail: '正在產生情境' })));
     await expect(createSiteFarm('x', positions)).rejects.toThrow('正在產生情境');
     await expect(activateFarm('x', 0)).rejects.toThrow('正在產生情境');
+  });
+});
+
+describe('isSiteLayout', () => {
+  const site: [number, number][] = [[-50, -250], [0, 0], [50, 250]];
+  const status = { positions_m: site, same_place_m: 50 } as Farm3DStatus;
+  const moved = (dx: number, dy: number) => site.map(([x, y]): [number, number] => [x + dx, y + dy]);
+
+  it('原點不同、差一點點都算同一個排列', () => {
+    expect(isSiteLayout(status, moved(500_000, 2_600_000))).toBe(true);
+    expect(isSiteLayout(status, [[-50, -250], [30, 0], [50, 250]])).toBe(true);
+  });
+
+  it('順序不同、台數不同、位置不同、沒有場址都不算', () => {
+    expect(isSiteLayout(status, [...site].reverse())).toBe(false);
+    expect(isSiteLayout(status, site.slice(1))).toBe(false);
+    expect(isSiteLayout(status, [[-50, -250], [200, 0], [50, 250]])).toBe(false);
+    expect(isSiteLayout({ ...status, positions_m: [] }, [])).toBe(false);
   });
 });

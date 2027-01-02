@@ -129,6 +129,27 @@ PATCHES: Tuple[Patch, ...] = (
           "async function van(t) {",
           "async function van(t, quiet) { return quiet ? vanIn(t, { follow: null }, () => 0, () => {}, () => {}) "
           ": vanIn(t, cam, flyCam, toast, ro); }\n    async function vanIn(t, cam, flyCam, toast, ro) {"),
+    # 研究台的結果畫在風機上：機身與地面的光圈換成指定的顏色（光圈不閃、遠近都看得到），null＝恢復原狀
+    Patch("風機可以依數字上色",
+          "const hideZ = (w, h) => {",
+          "const paint = (w, hex) => { const m = Lx.z[w - 1], wm = z72Geo().wm; if (!m) return; m.paint = hex; "
+          "if (hex != null && !m.coat) m.coat = wm.clone(); if (m.coat) { m.coat.color.setHex(hex == null ? 0xffffff : hex); "
+          "m.g.traverse(o => { if (o.material === (hex == null ? m.coat : wm)) o.material = hex == null ? wm : m.coat; }); } };\n"
+          "    const hideZ = (w, h) => {"),
+    Patch("上色的函式給外面用", "state, hideZ, hold, G0,", "state, paint, hideZ, hold, G0,"),
+    Patch("上色的風機，地面的光圈用那個顏色",
+          "const rc = RC[m.st], ro_ = m.ring; ro_.visible = !!rc && far > .02; if (ro_.visible) { "
+          "ro_.material.color.setHex(rc); ro_.material.opacity = far * (.35 + .4 * pul); ro_.scale.setScalar(1 + far * 1.6); }",
+          "const pc = m.paint, rc = pc != null ? pc : RC[m.st], ro_ = m.ring; ro_.visible = pc != null || (!!rc && far > .02); "
+          "if (ro_.visible) { ro_.material.color.setHex(rc); ro_.material.opacity = pc != null ? 1 : far * (.35 + .4 * pul); "
+          "ro_.scale.setScalar(1 + far * (pc != null ? 3 : 1.6)); }"),
+    # 開場地圖播放中就換模式時，它換掉的繪圖函式沒有人換回來，之後一直畫地圖：記住原本的，取消時馬上換回
+    Patch("中途離開開場地圖也會畫回風場",
+          "const pr = POST.render, sz = new T3.Vector2();",
+          "const pr = POST.own = POST.own || POST.render, sz = new T3.Vector2();"),
+    Patch("取消開場地圖時換回風場的繪圖",
+          "function cancel() { if (RUN.res) { RUN.skip = true; } }",
+          "function cancel() { if (POST.own) POST.render = POST.own; if (RUN.res) { RUN.skip = true; } }"),
     Patch("「運維模式」改叫「回放與關卡」（運維是即時的那一個）", "運維模式", "回放與關卡", every=True),
     Patch("匯入的資料不標成真實資料（中文）", "真實資料回放", "資料回放", every=True),
 )
@@ -138,7 +159,7 @@ PATCHES: Tuple[Patch, ...] = (
 REQUIRED: Tuple[str, ...] = (
     "window.__rp = RP;", "window.__owf={", "id=\"boot\"", "id=\"rpMapSkip\"", "id=\"overlay\"", "id=\"app\"",
     "return { start, stop, tick, hud,", "LAND, WAKE, FLOW, WK,",
-    "return { enter, exit, frame, van, crane, clear, state,", "'rpWake'",
+    "return { enter, exit, frame, van, crane, clear, state,", "'rpWake'", "theta, sdir, build3D,",
 )
 
 _FONT_LINK = re.compile(r'<link\b[^>]*href="https://fonts\.googleapis\.com/[^"]*"[^>]*>\s*')

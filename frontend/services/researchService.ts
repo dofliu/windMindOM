@@ -81,8 +81,8 @@ export interface WakeParams {
   wind: WakeWind;
 }
 
-/** 實際算的風：填的那幾個數字，全年的再加上名稱與出處。 */
-export type RunWind = WakeWind & Partial<Named> & { source?: Source };
+/** 實際算的風：填的那幾個數字，全年的再加上名稱、出處與各扇區的機率（第一個是正北，順時針）。 */
+export type RunWind = WakeWind & Partial<Named> & { source?: Source; sector_probability?: number[] };
 
 export interface RunSummary {
   id: number;
@@ -138,6 +138,15 @@ export interface ResearchRun {
     notes: { zh: string; en: string }[];
   };
   result: WakeResult | null;
+}
+
+/** 畫在 3D 風機上的那一次結果：哪一次、哪一個排列、哪一個模型。 */
+export interface SceneResult {
+  run: ResearchRun;
+  farm: number;
+  model: string;
+  /** 模型的名稱。 */
+  models: (Named & { id: string })[];
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
