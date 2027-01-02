@@ -1,0 +1,10 @@
+from api import c
+s,st=c('GET','/api/farm3d/status'); print(s,st['turbine_count'],st['imported'])
+print(c('POST','/api/farms',{'name':'示範風場','farm_id':'demo13','preset':'z72_2mw','turbine_count':st['turbine_count'],'layout':{'positions':st['positions']}})[0])
+print(c('POST','/api/farms/demo13/activate',{'backfill_days':1})[1])
+print(c('POST','/api/source/select',{'mode':'simulation'})[1])
+print('gen',c('PUT','/api/operations/fault-generator',{'enabled':True,'mean_days_between_faults':3.0,'max_hours_to_full':6.0})[0])
+print('crew',c('PUT','/api/operations/crew',{'enabled':True,'response_minutes':60,'repair_minutes':120,'crews':2})[0])
+print('insp',c('GET','/api/operations/inspection-plan')[1])
+print('ev',c('GET','/api/operations/farm-events')[1])
+print(c('GET','/api/operations/backfill'))
